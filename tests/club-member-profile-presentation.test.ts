@@ -27,6 +27,15 @@ test("member profile keeps management and cash controls on the current membershi
   assert.doesNotMatch(layout, /Manage membership<\/strong>/);
 });
 
+test("create-order action appears once beside Payments & Purchases, not in Current Membership", () => {
+  const layout = read("components/club-member-profile-layout.tsx");
+  const membership = layout.slice(layout.indexOf("CURRENT MEMBERSHIP"), layout.indexOf("Membership history"));
+  const payments = layout.slice(layout.indexOf("PAYMENTS &amp; PURCHASES"));
+  assert.doesNotMatch(membership, /Create order for this member/);
+  assert.match(payments, /PAYMENTS &amp; PURCHASES[\s\S]*canManageOrders[\s\S]*Create order for this member/);
+  assert.equal((layout.match(/Create order for this member/g) ?? []).length, 1);
+});
+
 test("member profile layout keeps mobile columns fluid without fixed minimum viewport widths", () => {
   const styles = read("components/club-member-profile-layout.module.css");
   assert.match(styles, /grid-template-columns: minmax\(0, 1fr\)/);
