@@ -130,6 +130,11 @@ test("signed payment webhooks map lifecycle and ignore unsupported events", () =
   for (const action of ["created", "submitted", "confirmed", "paid_out", "failed", "cancelled", "charged_back", "retry_scheduled"]) {
     assert.equal(goCardlessPaymentEvent({ id: "EV1", resource_type: "payments", action, created_at: "2027-01-01T00:00:00Z", links: { payment: "PM1" } })?.status, action);
   }
+  // GoCardless Dashboard test webhooks use the same Event structure: an event
+  // id/time, resource_type/action, and resource links. A `confirmed` payment is
+  // accepted as an observation even when it is not an R12-created collection.
+  const dashboardTestEvent = { id: "EVTEST8XP9DCPK", resource_type: "payments", action: "confirmed", created_at: "2026-12-01T16:00:00.000Z", links: { payment: "PMTEST123", customer: "CUTEST123", mandate: "MDTEST123", organisation: "ORTEST123" }, details: {} };
+  assert.deepEqual(goCardlessPaymentEvent(dashboardTestEvent), { reference: "PMTEST123", status: "confirmed", occurredAt: "2026-12-01T16:00:00.000Z", failureReason: null, retryExpected: false });
   assert.equal(goCardlessPaymentEvent({ id: "EV1", resource_type: "payments", action: "resubmission_requested", created_at: "2027-01-01T00:00:00Z", links: { payment: "PM1" } })?.status, "retry_scheduled");
   assert.equal(goCardlessPaymentEvent({ id: "EV1", resource_type: "payments", action: "customer_approval_granted", created_at: "2027-01-01T00:00:00Z", links: { payment: "PM1" } })?.status, "submitted");
   assert.equal(goCardlessMandateEvent({ id: "EV2", resource_type: "mandates", action: "cancelled", created_at: "2027-01-01T00:00:00Z", links: { mandate: "MD1" } })?.status, "cancelled");
@@ -165,6 +170,8 @@ test("webhook and staff surfaces use recurring reconciliation state", () => {
   assert.match(webhook, /club_reconcile_gocardless_collection_event/);
   assert.match(webhook, /club_reconcile_gocardless_mandate_event/);
   assert.match(webhook, /verifyGoCardlessSignature/);
+  assert.match(webhook, /reason: signature \? "signature_unmatched" : "signature_missing"/);
+  assert.match(webhook, /reason: "payload_invalid"/);
   assert.match(webhook, /accountOwnsPayment/);
   assert.match(webhook, /accountOwnsArrangement/);
   assert.match(webhook, /club_record_gocardless_account_event/);

@@ -4,7 +4,7 @@ import { adminSupabase } from "@/lib/supabase-admin";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext } from "@/lib/club-server-context";
 import { MADHOUSE_ORGANISATION_ID } from "@/lib/stripe-live-test";
-import { classifyGoCardlessMatches, readGoCardlessAccountConfig, retrieveGoCardlessAccountResources, type GoCardlessAccountKey, type GoCardlessLocalReference } from "@/lib/gocardless-account-reconciliation";
+import { classifyGoCardlessMatches, GoCardlessAccountReadError, readGoCardlessAccountConfig, retrieveGoCardlessAccountResources, type GoCardlessAccountKey, type GoCardlessLocalReference } from "@/lib/gocardless-account-reconciliation";
 
 type AccountStatus = { account: GoCardlessAccountKey; configured: boolean; resources?: { customers: number; mandates: number; subscriptions: number; payments: number }; error?: string };
 
@@ -25,13 +25,29 @@ export async function readGoCardlessReconciliationAction(organisationId: string)
   if (status.some(item => !item.configured)) return { ok: false as const, error: "Configure both account-specific GoCardless credentials before matching; a missing account could make a reference collision look unique.", accounts: status };
 
   const admin = adminSupabase();
-  const [arrangementsResult, obligationsResult, paymentsResult, ...snapshots] = await Promise.all([
+  const [arrangementsResult, obligationsResult, paymentsResult] = await Promise.all([
     admin.from("club_membership_billing_arrangements").select("id,customer_id,membership_id,provider_account_key,provider_customer_reference,provider_subscription_reference,amount_minor,currency,next_due_at,state").eq("organisation_id", organisationId).eq("provider_type", "gocardless"),
     admin.from("club_membership_billing_obligations").select("id,arrangement_id,last_payment_reference").eq("organisation_id", organisationId).eq("provider_type", "gocardless"),
     admin.from("club_membership_billing_payments").select("obligation_id,provider_reference").eq("organisation_id", organisationId),
-    ...accounts.map(account => retrieveGoCardlessAccountResources(account)),
   ]);
   if (arrangementsResult.error || obligationsResult.error || paymentsResult.error) return { ok: false as const, error: "R12 billing references could not be read. No records were changed." };
+  const snapshotResults = await Promise.allSettled(accounts.map(account => retrieveGoCardlessAccountResources(account)));
+  const accountReadErrors = snapshotResults.flatMap((result, index) => result.status === "rejected" ? [{
+    account: accounts[index],
+    failures: result.reason instanceof GoCardlessAccountReadError ? result.reason.failures : [],
+  }] : []);
+  if (accountReadErrors.length) {
+    const accountStatus = accounts.map(account => {
+      const failure = accountReadErrors.find(row => row.account === account);
+      const snapshot = snapshotResults.find((row, index) => accounts[index] === account);
+      if (snapshot?.status === "fulfilled") return { account, configured: true, resources: Object.fromEntries(Object.entries(snapshot.value.resources).map(([key, values]) => [key, values.length])) as AccountStatus["resources"] };
+      return { account, configured: true, error: failure?.failures.length
+        ? failure.failures.map(item => `${item.resource}: HTTP ${item.status ?? "unknown"}`).join(", ")
+        : "Provider account read failed." };
+    });
+    return { ok: false as const, error: "At least one GoCardless account rejected or failed a read request. Matching is paused until both accounts can be read; no records were changed.", accounts: accountStatus };
+  }
+  const snapshots = snapshotResults.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
 
   const obligations = obligationsResult.data ?? [];
   const arrangementForObligation = new Map(obligations.map(row => [row.id, row.arrangement_id]));

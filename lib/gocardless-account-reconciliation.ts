@@ -33,6 +33,15 @@ type ProviderRecord = Record<string, unknown>;
 type ProviderPage = { data?: ProviderRecord[]; meta?: { cursors?: { after?: string | null } } };
 type ResourceType = "customers" | "mandates" | "subscriptions" | "payments";
 const resourceTypes: ResourceType[] = ["customers", "mandates", "subscriptions", "payments"];
+
+export class GoCardlessAccountReadError extends Error {
+  constructor(
+    public readonly account: GoCardlessAccountKey,
+    public readonly failures: Array<{ resource: ResourceType; status: number | null }>,
+  ) {
+    super("GoCardless account read failed");
+  }
+}
 const recordId = (value: unknown) => typeof value === "string" ? value : null;
 const linkId = (value: unknown) => value && typeof value === "object" && "id" in value ? recordId((value as { id?: unknown }).id) : recordId(value);
 const safeAmount = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -63,7 +72,13 @@ async function listResource(config: GoCardlessAccountConfig, resource: ResourceT
 
 export async function retrieveGoCardlessAccountResources(account: GoCardlessAccountKey, fetcher: typeof fetch = fetch) {
   const config = readGoCardlessAccountConfig(account);
-  const pages = await Promise.all(resourceTypes.map(resource => listResource(config, resource, fetcher)));
+  const pageResults = await Promise.allSettled(resourceTypes.map(resource => listResource(config, resource, fetcher)));
+  const failures = pageResults.flatMap((result, index) => result.status === "rejected" ? [{
+    resource: resourceTypes[index],
+    status: typeof result.reason?.status === "number" ? result.reason.status as number : null,
+  }] : []);
+  if (failures.length) throw new GoCardlessAccountReadError(account, failures);
+  const pages = pageResults.map(result => result.status === "fulfilled" ? result.value : []);
   const [customers, mandates, subscriptions, payments] = pages;
   const normalize = (resource: ProviderRecord): GoCardlessResource => {
     const links = resource.links && typeof resource.links === "object" ? resource.links as Record<string, unknown> : {};
@@ -107,13 +122,25 @@ export function classifyGoCardlessMatches(
       ["mandate", snapshot.resources.mandates, row => row.providerMandateReference],
       // The R12 provider_subscription_reference stores a GoCardless mandate
       // ID in this integration. It is not a GoCardless subscription resource ID.
+      // Existing arrangements store the mandate ID, not the provider's
+      // subscription resource ID. Bind the subscription only through its
+      // explicit mandate + customer links and the account-scoped local row.
       ["subscription", snapshot.resources.subscriptions, () => null],
     ];
     for (const [resourceType, resources, reference] of resourceMap) for (const resource of resources) {
-      const referenceMatches = local.filter(row => reference(row) === resource.id);
+      const referenceMatches = resourceType === "subscription"
+        ? local.filter(row => row.providerMandateReference === resource.mandateId && row.providerCustomerReference === resource.customerId)
+        : local.filter(row => reference(row) === resource.id);
       let matches = referenceMatches.filter(row => row.accountKey === snapshot.account);
-      const relationshipConflict = resourceType === "mandate" && referenceMatches.some(row => !resource.customerId || row.providerCustomerReference !== resource.customerId);
+      const relationshipConflict = resourceType === "mandate"
+        ? referenceMatches.some(row => !resource.customerId || row.providerCustomerReference !== resource.customerId)
+        : resourceType === "subscription"
+          ? !resource.mandateId || !resource.customerId || referenceMatches.some(row => row.providerMandateReference !== resource.mandateId || row.providerCustomerReference !== resource.customerId)
+          : false;
       if (resourceType === "mandate" && resource.customerId) matches = matches.filter(row => row.providerCustomerReference === resource.customerId);
+      if (resourceType === "subscription" && resource.mandateId && resource.customerId) {
+        matches = matches.filter(row => row.providerMandateReference === resource.mandateId && row.providerCustomerReference === resource.customerId);
+      }
       const accountCollision = (accountOccurrences.get(resource.id)?.size ?? 0) > 1 || referenceMatches.some(row => row.accountKey !== null && row.accountKey !== snapshot.account);
       const unassignedExact = referenceMatches.length === 1 && referenceMatches[0].accountKey === null && !relationshipConflict && !accountCollision;
       const classification = accountCollision || relationshipConflict || matches.length > 1 || (referenceMatches.length > 0 && matches.length === 0 && !unassignedExact) ? "ambiguous" : matches.length === 1 ? "matched" : unassignedExact ? "needs_account_link" : "unmatched";

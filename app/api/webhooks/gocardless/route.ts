@@ -44,13 +44,22 @@ export async function POST(request: NextRequest) {
     .some(name => !!process.env[name]?.trim());
   const legacySecret = process.env.GOCARDLESS_WEBHOOK_SECRET;
   const legacyVerified = !account && !accountSecretsConfigured && !!legacySecret && verifyGoCardlessSignature(body, signature, legacySecret);
-  if (!account && !legacyVerified) return NextResponse.json({ error: "GoCardless account signature is missing or invalid" }, { status: 400 });
+  if (!account && !legacyVerified) {
+    console.warn("GoCardless webhook rejected", {
+      reason: signature ? "signature_unmatched" : "signature_missing",
+      accountSecretsConfigured,
+      legacySecretConfigured: !!legacySecret?.trim(),
+      bodyBytes: Buffer.byteLength(body, "utf8"),
+    });
+    return NextResponse.json({ error: "GoCardless account signature is missing or invalid" }, { status: 400 });
+  }
 
   let events: AccountWebhookEvent[];
   try {
     const value = JSON.parse(body) as { events?: AccountWebhookEvent[] };
     events = Array.isArray(value.events) ? value.events : [];
   } catch {
+    console.warn("GoCardless webhook rejected", { reason: "payload_invalid", bodyBytes: Buffer.byteLength(body, "utf8") });
     return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
   }
 

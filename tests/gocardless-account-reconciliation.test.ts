@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifyGoCardlessMatches, readGoCardlessAccountConfig, retrieveGoCardlessAccountResources, type GoCardlessLocalReference } from "../lib/gocardless-account-reconciliation";
+import { classifyGoCardlessMatches, GoCardlessAccountReadError, readGoCardlessAccountConfig, retrieveGoCardlessAccountResources, type GoCardlessLocalReference } from "../lib/gocardless-account-reconciliation";
 import { identifyGoCardlessWebhookAccount } from "../lib/gocardless-account-webhooks";
 import { createHmac } from "node:crypto";
 
@@ -51,6 +51,24 @@ test("read-only account retrieval follows provider cursors and returns only reda
   }
 });
 
+test("read-only provider rejection is identified by account/resource without leaking credentials", async () => {
+  const names = ["GOCARDLESS_CARLTON_ACCESS_TOKEN", "GOCARDLESS_CARLTON_WEBHOOK_SECRET", "GOCARDLESS_CARLTON_ENVIRONMENT"];
+  const original = names.map(name => process.env[name]);
+  process.env.GOCARDLESS_CARLTON_ACCESS_TOKEN = "private-test-token";
+  process.env.GOCARDLESS_CARLTON_WEBHOOK_SECRET = "private-test-secret";
+  process.env.GOCARDLESS_CARLTON_ENVIRONMENT = "sandbox";
+  try {
+    await assert.rejects(retrieveGoCardlessAccountResources("carlton", (async () => new Response("{}", { status: 401 })) as typeof fetch), error => {
+      assert.ok(error instanceof GoCardlessAccountReadError);
+      assert.equal(error.account, "carlton");
+      assert.equal(error.failures.length, 4);
+      assert.ok(error.failures.every(failure => failure.status === 401));
+      assert.equal(error.message.includes("private-test"), false);
+      return true;
+    });
+  } finally { names.forEach((name, index) => { if (original[index] === undefined) delete process.env[name]; else process.env[name] = original[index]; }); }
+});
+
 test("exact provider-reference matching never auto-accepts duplicate or cross-account matches", () => {
   const one = { account: "carlton" as const, resources: {
     customers: [{ id: "CU-1", status: "active", customerId: null, mandateId: null, subscriptionId: null, amountMinor: null, currency: null, chargeDate: null }],
@@ -66,12 +84,15 @@ test("exact provider-reference matching never auto-accepts duplicate or cross-ac
   assert.equal(classifyGoCardlessMatches([one], []).find(row => row.providerId === "MD-1")?.classification, "unmatched");
   assert.equal(classifyGoCardlessMatches([one], [{ ...sampleLocal, accountKey: null }]).find(row => row.providerId === "MD-1")?.classification, "needs_account_link");
   assert.equal(classifyGoCardlessMatches([one, otherAccount], [{ ...sampleLocal, accountKey: null }]).find(row => row.providerId === "MD-1")?.classification, "ambiguous");
-  assert.equal(classifyGoCardlessMatches([one], [sampleLocal]).find(row => row.resourceType === "subscription")?.classification, "unmatched");
+  assert.equal(classifyGoCardlessMatches([one], [sampleLocal]).find(row => row.resourceType === "subscription")?.classification, "matched");
+  const detachedSubscription = { ...one, resources: { ...one.resources, subscriptions: [{ ...one.resources.subscriptions[0], customerId: "CU-other" }] } };
+  assert.equal(classifyGoCardlessMatches([detachedSubscription], [sampleLocal]).find(row => row.resourceType === "subscription")?.classification, "unmatched");
+  assert.equal(classifyGoCardlessMatches([one], [sampleLocal, { ...sampleLocal, arrangementId: "arr-2" }]).find(row => row.resourceType === "subscription")?.classification, "ambiguous");
 });
 
 test("GoCardless webhook signature selects exactly one account and rejects shared or invalid secrets", () => {
-  const body = JSON.stringify({ events: [] });
-  const digest = (secret: string) => createHmac("sha256", secret).update(body).digest("hex");
+  const body = JSON.stringify({ events: [{ id: "EVTEST8XP9DCPK", created_at: "2026-12-01T16:00:00.000Z", action: "confirmed", resource_type: "payments", links: { payment: "PMTEST123", customer: "CUTEST123", mandate: "MDTEST123", organisation: "ORTEST123" }, details: {} }] });
+  const digest = (secret: string) => createHmac("sha256", secret).update(body, "utf8").digest("hex");
   const env = { NODE_ENV: "test", GOCARDLESS_CARLTON_WEBHOOK_SECRET: "carlton-secret", GOCARDLESS_ROTHERHAM_WEBHOOK_SECRET: "rotherham-secret" } as NodeJS.ProcessEnv;
   assert.equal(identifyGoCardlessWebhookAccount(body, digest("carlton-secret"), env), "carlton");
   assert.equal(identifyGoCardlessWebhookAccount(body, digest("rotherham-secret"), env), "rotherham");
