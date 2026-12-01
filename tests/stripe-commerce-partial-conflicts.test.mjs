@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const migration = readFileSync(
-  "supabase/migrations/2026-12-01-stripe-commerce-partial-conflict-fix.sql",
+  "supabase/migrations/2027-02-17-stripe-commerce-partial-conflict-fix.sql",
   "utf8",
 );
 const commerce = readFileSync(
