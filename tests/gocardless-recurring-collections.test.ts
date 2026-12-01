@@ -10,6 +10,7 @@ import { verifyGoCardlessSignature } from "../lib/join-provider-crypto";
 
 const migration = readFileSync("supabase/migrations/2026-12-02-gocardless-recurring-collections.sql", "utf8");
 const accountRoutingMigration = readFileSync("supabase/migrations/2026-12-01-gocardless-account-routing.sql", "utf8");
+const accountLinkRoleFix = readFileSync("supabase/migrations/2027-02-18-gocardless-arrangement-link-role-context.sql", "utf8");
 const webhook = readFileSync("app/api/webhooks/gocardless/route.ts", "utf8");
 const mandateReturn = readFileSync("app/api/club/join/gocardless/complete/route.ts", "utf8");
 const memberProfile = readFileSync("app/club/members/[userId]/page.tsx", "utf8");
@@ -159,6 +160,10 @@ test("database lifecycle is duplicate-safe, ordered, success-once, and calendar-
   assert.match(migration, /club_membership_billing_obligations set provider_subscription_reference=p_mandate_id/);
   assert.match(migration, /a\.provider_account_key in \('carlton','rotherham'\)[\s\S]*ob\.provider_account_key=a\.provider_account_key/);
   assert.doesNotMatch(migration, /insert into public.club_membership_billing_obligations[\s\S]*from public.club_membership_billing_arrangements a[\s\S]*where a.provider_type='gocardless' and a.frequency='monthly' and a.state='active'/);
+  assert.ok(accountLinkRoleFix.includes("auth\\.role"));
+  assert.ok(accountLinkRoleFix.includes("service_role"));
+  assert.ok(accountLinkRoleFix.includes("actor_role") && accountLinkRoleFix.includes("club_members") && accountLinkRoleFix.includes("active"));
+  assert.match(accountLinkRoleFix, /after_fn\.prosecdef is distinct from before_fn\.prosecdef/);
   assert.match(accountRoutingMigration, /gocardless_account_key[\s\S]*join public\.club_locations/);
   assert.match(accountRoutingMigration, /Existing provider arrangements remain unclassified/);
   assert.match(accountRoutingMigration, /club_set_gocardless_arrangement_account/);
