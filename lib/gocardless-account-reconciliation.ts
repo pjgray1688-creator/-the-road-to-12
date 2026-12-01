@@ -16,7 +16,7 @@ export type GoCardlessLocalReference = {
   state: string;
 };
 export type GoCardlessResource = { id: string; status: string; customerId: string | null; mandateId: string | null; subscriptionId: string | null; amountMinor: number | null; currency: string | null; chargeDate: string | null };
-export type GoCardlessMatch = { account: GoCardlessAccountKey; resourceType: "customer" | "mandate" | "subscription" | "payment"; providerId: string; status: string; classification: "matched" | "unmatched" | "ambiguous"; localArrangementIds: string[]; accountCollision: boolean; amountMinor: number | null; currency: string | null; chargeDate: string | null };
+export type GoCardlessMatch = { account: GoCardlessAccountKey; resourceType: "customer" | "mandate" | "subscription" | "payment"; providerId: string; status: string; classification: "matched" | "unmatched" | "ambiguous" | "needs_account_link"; localArrangementIds: string[]; accountCollision: boolean; amountMinor: number | null; currency: string | null; chargeDate: string | null };
 
 const accountPrefix: Record<GoCardlessAccountKey, string> = { carlton: "GOCARDLESS_CARLTON", rotherham: "GOCARDLESS_ROTHERHAM" };
 
@@ -114,8 +114,9 @@ export function classifyGoCardlessMatches(
       let matches = referenceMatches.filter(row => row.accountKey === snapshot.account);
       const relationshipConflict = resourceType === "mandate" && referenceMatches.some(row => !resource.customerId || row.providerCustomerReference !== resource.customerId);
       if (resourceType === "mandate" && resource.customerId) matches = matches.filter(row => row.providerCustomerReference === resource.customerId);
-      const accountCollision = (accountOccurrences.get(resource.id)?.size ?? 0) > 1 || referenceMatches.some(row => row.accountKey !== snapshot.account);
-      const classification = accountCollision || relationshipConflict || matches.length > 1 || (referenceMatches.length > 0 && matches.length === 0) ? "ambiguous" : matches.length === 1 ? "matched" : "unmatched";
+      const accountCollision = (accountOccurrences.get(resource.id)?.size ?? 0) > 1 || referenceMatches.some(row => row.accountKey !== null && row.accountKey !== snapshot.account);
+      const unassignedExact = referenceMatches.length === 1 && referenceMatches[0].accountKey === null && !relationshipConflict && !accountCollision;
+      const classification = accountCollision || relationshipConflict || matches.length > 1 || (referenceMatches.length > 0 && matches.length === 0 && !unassignedExact) ? "ambiguous" : matches.length === 1 ? "matched" : unassignedExact ? "needs_account_link" : "unmatched";
       rows.push({ account: snapshot.account, resourceType, providerId: resource.id, status: resource.status, classification, localArrangementIds: referenceMatches.map(row => row.arrangementId), accountCollision, amountMinor: resource.amountMinor, currency: resource.currency, chargeDate: resource.chargeDate });
     }
     for (const resource of snapshot.resources.payments) {

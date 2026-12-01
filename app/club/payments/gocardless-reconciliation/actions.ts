@@ -78,9 +78,87 @@ export async function readGoCardlessReconciliationAction(organisationId: string)
       matched: matches.filter(row => row.classification === "matched").length,
       unmatched: matches.filter(row => row.classification === "unmatched").length,
       ambiguous: matches.filter(row => row.classification === "ambiguous").length,
+      needsAccountLink: matches.filter(row => row.classification === "needs_account_link").length,
     },
     matches: matches.slice(0, 500),
-    readOnly: true as const,
-    note: "Provider records are fetched live and compared only by exact customer, mandate and payment references. No R12 data, billing state or provider resources are changed.",
+    previewOnly: true as const,
+    note: "Provider records are fetched live and compared only by exact customer, mandate and payment references. No membership, payment or provider resource is changed by this preview.",
   };
+}
+
+/** Bind an existing, exact-reference R12 billing arrangement to its verified
+ * GoCardless account. This never creates an arrangement, obligation or payment. */
+export async function linkVerifiedGoCardlessArrangement(input: {
+  organisationId: string;
+  account: GoCardlessAccountKey;
+  arrangementId: string;
+  providerMandateId: string;
+  reason: string;
+}) {
+  const client = await serverSupabase();
+  const { data: { user } } = await client.auth.getUser();
+  if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account." };
+  const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
+  if (!context || input.organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) {
+    return { ok: false as const, error: "Only Madhouse owners and authorised managers can link a verified arrangement." };
+  }
+  const reason = input.reason.trim();
+  if (!reason || reason.length < 10 || reason.length > 500) return { ok: false as const, error: "Enter a brief verification reason (10–500 characters)." };
+  if (!/^[0-9a-f-]{36}$/i.test(input.arrangementId) || !/^MD[A-Za-z0-9_-]+$/.test(input.providerMandateId)) {
+    return { ok: false as const, error: "The selected provider reference is invalid." };
+  }
+
+  try {
+    const admin = adminSupabase();
+    const [arrangementResult, ...snapshots] = await Promise.all([
+      admin.from("club_membership_billing_arrangements")
+        .select("id,organisation_id,membership_id,user_id,customer_id,provider_account_key,provider_type,provider_customer_reference,provider_subscription_reference")
+        .eq("id", input.arrangementId).eq("organisation_id", input.organisationId).maybeSingle(),
+      ...(["carlton", "rotherham"] as const).map(account => retrieveGoCardlessAccountResources(account)),
+    ]);
+    const arrangement = arrangementResult.data;
+    if (arrangementResult.error || !arrangement || arrangement.provider_type !== "gocardless"
+      || !arrangement.customer_id || !arrangement.provider_customer_reference
+      || arrangement.provider_subscription_reference !== input.providerMandateId
+      || (arrangement.provider_account_key !== null && arrangement.provider_account_key !== input.account)) {
+      return { ok: false as const, error: "The R12 arrangement no longer matches this exact provider reference. Refresh the comparison; no records were changed." };
+    }
+    const customerId = arrangement.provider_customer_reference;
+    const accountSnapshot = snapshots.find(snapshot => snapshot.account === input.account);
+    const otherSnapshot = snapshots.find(snapshot => snapshot.account !== input.account);
+    const mandateMatches = accountSnapshot?.resources.mandates.filter(row => row.id === input.providerMandateId) ?? [];
+    const customerMatches = accountSnapshot?.resources.customers.filter(row => row.id === customerId) ?? [];
+    const linkedSubscriptions = accountSnapshot?.resources.subscriptions.filter(row => row.mandateId === input.providerMandateId && row.customerId === customerId) ?? [];
+    const crossAccountCollision = otherSnapshot?.resources.mandates.some(row => row.id === input.providerMandateId)
+      || otherSnapshot?.resources.customers.some(row => row.id === customerId)
+      || otherSnapshot?.resources.subscriptions.some(row => row.mandateId === input.providerMandateId || row.customerId === customerId);
+    if (mandateMatches.length !== 1 || customerMatches.length !== 1 || linkedSubscriptions.length !== 1 || crossAccountCollision
+      || mandateMatches[0].customerId !== customerId || mandateMatches[0].status !== "active" || linkedSubscriptions[0].status !== "active") {
+      return { ok: false as const, error: "The live provider records are not a unique active customer, mandate and subscription set in this account. No records were changed." };
+    }
+
+    const [holderResult, customerIdentityResult] = await Promise.all([
+      admin.from("club_membership_holders").select("user_id").eq("membership_id", arrangement.membership_id).eq("user_id", arrangement.user_id).maybeSingle(),
+      admin.from("club_customers").select("id,user_id").eq("id", arrangement.customer_id).eq("organisation_id", input.organisationId).maybeSingle(),
+    ]);
+    if (holderResult.error || customerIdentityResult.error || !holderResult.data
+      || customerIdentityResult.data?.user_id !== arrangement.user_id) {
+      return { ok: false as const, error: "The R12 customer, membership holder and billing identity do not agree. Send this record for manual review." };
+    }
+
+    const { data, error } = await admin.rpc("club_link_verified_gocardless_arrangement", {
+      p_actor_user_id: user.id,
+      p_organisation_id: input.organisationId,
+      p_arrangement_id: input.arrangementId,
+      p_account_key: input.account,
+      p_provider_customer_reference: customerId,
+      p_provider_mandate_reference: input.providerMandateId,
+      p_provider_status: mandateMatches[0].status,
+      p_reason: reason,
+    });
+    if (error || !data) return { ok: false as const, error: "The audited account link was not saved. Refresh the comparison or ask an owner to review it." };
+    return { ok: true as const, alreadyLinked: !!(data as { already_linked?: boolean }).already_linked };
+  } catch {
+    return { ok: false as const, error: "GoCardless could not be checked safely. No records were changed." };
+  }
 }

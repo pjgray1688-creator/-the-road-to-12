@@ -64,7 +64,8 @@ test("exact provider-reference matching never auto-accepts duplicate or cross-ac
   assert.equal(classifyGoCardlessMatches([one, otherAccount], [sampleLocal]).find(row => row.providerId === "MD-1")?.classification, "ambiguous");
   assert.equal(classifyGoCardlessMatches([one], [sampleLocal, { ...sampleLocal, arrangementId: "arr-2" }]).find(row => row.providerId === "MD-1")?.classification, "ambiguous");
   assert.equal(classifyGoCardlessMatches([one], []).find(row => row.providerId === "MD-1")?.classification, "unmatched");
-  assert.equal(classifyGoCardlessMatches([one], [{ ...sampleLocal, accountKey: null }]).find(row => row.providerId === "MD-1")?.classification, "ambiguous");
+  assert.equal(classifyGoCardlessMatches([one], [{ ...sampleLocal, accountKey: null }]).find(row => row.providerId === "MD-1")?.classification, "needs_account_link");
+  assert.equal(classifyGoCardlessMatches([one, otherAccount], [{ ...sampleLocal, accountKey: null }]).find(row => row.providerId === "MD-1")?.classification, "ambiguous");
   assert.equal(classifyGoCardlessMatches([one], [sampleLocal]).find(row => row.resourceType === "subscription")?.classification, "unmatched");
 });
 
