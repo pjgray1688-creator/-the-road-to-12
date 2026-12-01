@@ -56,21 +56,15 @@ update public.club_membership_billing_arrangements a set
   coverage_paid_through_at=coalesce(a.coverage_paid_through_at,j.paid_through_at,a.next_due_at),
   initial_paid_through_at=coalesce(a.initial_paid_through_at,j.paid_through_at,a.next_due_at)
 from public.club_membership_join_requests j
-where a.membership_id=j.membership_id and a.provider_type='gocardless';
+where a.membership_id=j.membership_id and a.provider_type='gocardless'
+  and a.provider_account_key in ('carlton','rotherham')
+  and j.gocardless_account_key=a.provider_account_key
+  and j.gocardless_mandate_id=a.provider_subscription_reference;
 
--- Ensure the first future period exists without creating a second membership or arrangement.
-insert into public.club_membership_billing_obligations(
-  organisation_id,arrangement_id,membership_id,user_id,customer_id,provider_type,payment_method_family,
-  provider_customer_reference,provider_subscription_reference,amount_minor,currency,frequency,next_due_at,period_key,
-  coverage_start_at,coverage_end_at
-)
-select a.organisation_id,a.id,a.membership_id,a.user_id,a.customer_id,a.provider_type,a.payment_method_family,
-  a.provider_customer_reference,a.provider_subscription_reference,a.amount_minor,a.currency,a.frequency,a.next_due_at,
-  to_char(a.next_due_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),a.next_due_at,
-  public.club_next_membership_billing_due(a.next_due_at,a.frequency)
-from public.club_membership_billing_arrangements a
-where a.provider_type='gocardless' and a.frequency='monthly' and a.state='active'
-on conflict(arrangement_id,period_key) do nothing;
+-- Do not backfill collection obligations for existing arrangements here.
+-- Those arrangements may be managed directly in a provider dashboard. New
+-- R12-owned collection schedules are created only by the authenticated R12
+-- joining lifecycle and are account-scoped by the later routing migration.
 
 create or replace function public.club_claim_due_gocardless_collections(p_limit integer default 25,p_worker_id text default null,p_claim_ttl_seconds integer default 900)
 returns setof public.club_membership_billing_obligations language plpgsql security definer set search_path=pg_catalog,public as $$
@@ -84,6 +78,7 @@ begin
     join public.club_memberships m on m.id=a.membership_id and m.organisation_id=a.organisation_id
     where a.provider_type='gocardless' and a.payment_method_family='direct_debit' and a.frequency='monthly'
       and a.state='active' and a.provider_authority_state='active' and a.collection_status in ('ready','pending')
+      and a.provider_account_key in ('carlton','rotherham') and ob.provider_account_key=a.provider_account_key
       and nullif(a.provider_subscription_reference,'') is not null and m.status='active'
       and ob.next_due_at<=now() and ob.provider_payment_reference is null
       and ob.state in ('upcoming','due','payment_pending')

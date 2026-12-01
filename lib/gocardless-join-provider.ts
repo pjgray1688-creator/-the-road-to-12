@@ -1,3 +1,5 @@
+import type { GoCardlessAccountKey } from "./gocardless-account-reconciliation";
+
 export type GoCardlessRedirectFlow = {
   id: string;
   redirect_url?: string;
@@ -21,7 +23,14 @@ export class GoCardlessRequestError extends Error {
   get retryable() { return this.status === 0 || this.status === 409 || this.status === 429 || this.status >= 500; }
 }
 
-function configuration() {
+function configuration(account?: GoCardlessAccountKey) {
+  if (account) {
+    const prefix = account === "carlton" ? "GOCARDLESS_CARLTON" : "GOCARDLESS_ROTHERHAM";
+    const token = process.env[`${prefix}_ACCESS_TOKEN`]?.trim();
+    const environment = process.env[`${prefix}_ENVIRONMENT`]?.trim().toLowerCase();
+    if (!token || !["sandbox", "live"].includes(environment ?? "")) throw new Error(`${account} GoCardless account is not configured`);
+    return { token, baseUrl: environment === "live" ? "https://api.gocardless.com" : "https://api-sandbox.gocardless.com" };
+  }
   const token = process.env.GOCARDLESS_ACCESS_TOKEN;
   const environment = process.env.GOCARDLESS_ENVIRONMENT ?? "sandbox";
   if (!token) throw new Error("Direct Debit setup is not configured");
@@ -30,12 +39,12 @@ function configuration() {
 }
 
 /** Validate credentials and mode before a worker claims any due collections. */
-export function assertGoCardlessConfiguration() {
-  configuration();
+export function assertGoCardlessConfiguration(account?: GoCardlessAccountKey) {
+  configuration(account);
 }
 
-async function request<T>(path: string, init: RequestInit = {}, fetcher: typeof fetch = fetch): Promise<T> {
-  const { token, baseUrl } = configuration();
+async function request<T>(path: string, init: RequestInit = {}, fetcher: typeof fetch = fetch, account?: GoCardlessAccountKey): Promise<T> {
+  const { token, baseUrl } = configuration(account);
   const response = await fetcher(`${baseUrl}${path}`, {
     ...init,
     headers: {
@@ -52,33 +61,33 @@ async function request<T>(path: string, init: RequestInit = {}, fetcher: typeof 
   return value;
 }
 
-export async function retrieveGoCardlessRedirectFlow(id: string, fetcher?: typeof fetch) {
-  const value = await request<{ redirect_flows: GoCardlessRedirectFlow }>(`/redirect_flows/${encodeURIComponent(id)}`, {}, fetcher);
+export async function retrieveGoCardlessRedirectFlow(id: string, fetcher?: typeof fetch, account?: GoCardlessAccountKey) {
+  const value = await request<{ redirect_flows: GoCardlessRedirectFlow }>(`/redirect_flows/${encodeURIComponent(id)}`, {}, fetcher, account);
   return value.redirect_flows;
 }
 
-export async function createGoCardlessRedirectFlow(input: { requestId: string; generation: number; sessionToken: string; description: string; successUrl: string }, fetcher?: typeof fetch) {
+export async function createGoCardlessRedirectFlow(input: { requestId: string; generation: number; sessionToken: string; description: string; successUrl: string }, fetcher?: typeof fetch, account?: GoCardlessAccountKey) {
   const value = await request<{ redirect_flows: GoCardlessRedirectFlow }>("/redirect_flows", {
     method: "POST",
     headers: { "Idempotency-Key": `r12-join-${input.requestId}-mandate-${input.generation}` },
     body: JSON.stringify({ redirect_flows: { description: input.description, session_token: input.sessionToken, success_redirect_url: input.successUrl } }),
-  }, fetcher);
+  }, fetcher, account);
   return value.redirect_flows;
 }
 
-export async function completeGoCardlessRedirectFlow(id: string, sessionToken: string, fetcher?: typeof fetch) {
+export async function completeGoCardlessRedirectFlow(id: string, sessionToken: string, fetcher?: typeof fetch, account?: GoCardlessAccountKey) {
   const value = await request<{ redirect_flows: GoCardlessRedirectFlow }>(`/redirect_flows/${encodeURIComponent(id)}/actions/complete`, {
     method: "POST", body: JSON.stringify({ data: { session_token: sessionToken } }),
-  }, fetcher);
+  }, fetcher, account);
   return value.redirect_flows;
 }
 
-export async function retrieveGoCardlessMandate(id: string, fetcher?: typeof fetch) {
-  const value = await request<{ mandates: GoCardlessMandate }>(`/mandates/${encodeURIComponent(id)}`, {}, fetcher);
+export async function retrieveGoCardlessMandate(id: string, fetcher?: typeof fetch, account?: GoCardlessAccountKey) {
+  const value = await request<{ mandates: GoCardlessMandate }>(`/mandates/${encodeURIComponent(id)}`, {}, fetcher, account);
   return value.mandates;
 }
 
-export async function createGoCardlessPayment(input: { obligationId: string; arrangementId: string; mandateId: string; amountMinor: number; currency: string; description: string }, fetcher?: typeof fetch) {
+export async function createGoCardlessPayment(input: { obligationId: string; arrangementId: string; mandateId: string; amountMinor: number; currency: string; description: string }, fetcher?: typeof fetch, account?: GoCardlessAccountKey) {
   if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0 || !/^[A-Z]{3}$/.test(input.currency) || !input.mandateId.startsWith("MD")) {
     throw new Error("Invalid recurring collection request");
   }
@@ -92,6 +101,6 @@ export async function createGoCardlessPayment(input: { obligationId: string; arr
       metadata: { obligation_id: input.obligationId, arrangement_id: input.arrangementId },
       links: { mandate: input.mandateId },
     } }),
-  }, fetcher);
+  }, fetcher, account);
   return value.payments;
 }

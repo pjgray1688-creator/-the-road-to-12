@@ -2,23 +2,100 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyGoCardlessSignature } from "@/lib/join-provider-crypto";
 import { goCardlessJoinEvent } from "@/lib/join-provider-events";
 import { goCardlessMandateEvent, goCardlessPaymentEvent, type GoCardlessWebhookEvent } from "@/lib/gocardless-recurring";
+import { identifyGoCardlessWebhookAccount } from "@/lib/gocardless-account-webhooks";
 import { adminSupabase } from "@/lib/supabase-admin";
+import { MADHOUSE_ORGANISATION_ID } from "@/lib/stripe-live-test";
 
 export const runtime = "nodejs";
 
+type AccountWebhookEvent = GoCardlessWebhookEvent & {
+  links?: GoCardlessWebhookEvent["links"] & { customer?: string; subscription?: string };
+  amount?: number;
+  currency?: string;
+  charge_date?: string;
+};
+const resourceTypes = new Set(["payments", "mandates", "subscriptions", "customers"]);
+const amountMinor = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+
+async function accountOwnsArrangement(admin: ReturnType<typeof adminSupabase>, account: "carlton" | "rotherham", mandateId: string) {
+  const { data, error } = await admin.from("club_membership_billing_arrangements")
+    .select("id").eq("organisation_id", MADHOUSE_ORGANISATION_ID).eq("provider_type", "gocardless")
+    .eq("provider_subscription_reference", mandateId).eq("provider_account_key", account).maybeSingle();
+  if (error) throw error;
+  return !!data;
+}
+
+async function accountOwnsPayment(admin: ReturnType<typeof adminSupabase>, account: "carlton" | "rotherham", paymentId: string) {
+  const { data, error } = await admin.from("club_membership_billing_obligations")
+    .select("id").eq("organisation_id", MADHOUSE_ORGANISATION_ID).eq("provider_type", "gocardless")
+    .eq("provider_payment_reference", paymentId).eq("provider_account_key", account).maybeSingle();
+  if (error) throw error;
+  return !!data;
+}
+
 export async function POST(request: NextRequest) {
   const body = await request.text();
-  const secret = process.env.GOCARDLESS_WEBHOOK_SECRET;
-  if (!secret) return NextResponse.json({ error: "GoCardless webhook is not configured" }, { status: 503 });
-  if (!verifyGoCardlessSignature(body, request.headers.get("webhook-signature"), secret)) return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
-  let events: GoCardlessWebhookEvent[];
-  try { const value = JSON.parse(body) as { events?: GoCardlessWebhookEvent[] }; events = Array.isArray(value.events) ? value.events : []; }
-  catch { return NextResponse.json({ error: "Invalid payload" }, { status: 400 }); }
+  const signature = request.headers.get("webhook-signature");
+  const account = identifyGoCardlessWebhookAccount(body, signature);
+  // Keep the previously configured endpoint operational during account-secret
+  // rollout. The legacy secret path performs only the established lifecycle
+  // reconciliation and does not attribute events to either new account.
+  const accountSecretsConfigured = ["GOCARDLESS_CARLTON_WEBHOOK_SECRET", "GOCARDLESS_ROTHERHAM_WEBHOOK_SECRET"]
+    .some(name => !!process.env[name]?.trim());
+  const legacySecret = process.env.GOCARDLESS_WEBHOOK_SECRET;
+  const legacyVerified = !account && !accountSecretsConfigured && !!legacySecret && verifyGoCardlessSignature(body, signature, legacySecret);
+  if (!account && !legacyVerified) return NextResponse.json({ error: "GoCardless account signature is missing or invalid" }, { status: 400 });
+
+  let events: AccountWebhookEvent[];
+  try {
+    const value = JSON.parse(body) as { events?: AccountWebhookEvent[] };
+    events = Array.isArray(value.events) ? value.events : [];
+  } catch {
+    return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
+  }
+
   try {
     const admin = adminSupabase();
     for (const event of events) {
+      if (!event || typeof event.id !== "string" || typeof event.created_at !== "string" || !Number.isFinite(Date.parse(event.created_at))) continue;
+      const resourceType = event.resource_type;
+      if (account && resourceTypes.has(resourceType)) {
+        const resourceId = resourceType === "payments" ? event.links?.payment
+          : resourceType === "mandates" ? event.links?.mandate
+            : resourceType === "subscriptions" ? event.links?.subscription
+              : event.links?.customer;
+        if (resourceId) {
+          const payment = goCardlessPaymentEvent(event);
+          const mandate = goCardlessMandateEvent(event);
+          const { error } = await admin.rpc("club_record_gocardless_account_event", {
+            p_organisation_id: MADHOUSE_ORGANISATION_ID,
+            p_account_key: account,
+            p_event_id: event.id,
+            p_resource_type: resourceType,
+            p_action: event.action,
+            p_resource_id: resourceId,
+            p_customer_id: event.links?.customer ?? null,
+            p_mandate_id: event.links?.mandate ?? null,
+            p_subscription_id: event.links?.subscription ?? null,
+            p_provider_status: payment?.status ?? mandate?.status ?? event.action,
+            p_amount_minor: amountMinor(event.amount),
+            p_currency: typeof event.currency === "string" ? event.currency.toUpperCase() : null,
+            p_charge_date: typeof event.charge_date === "string" ? event.charge_date : null,
+            p_occurred_at: event.created_at,
+          });
+          if (error) {
+            console.error("GoCardless account event observation failed", { account, eventId: event.id, resourceType, code: error.code });
+            throw error;
+          }
+        }
+      }
+
+      // Preserve the existing signed provider lifecycle. Account observations
+      // are an additional audit trail; they do not replace membership/payment
+      // reconciliation or create new provider resources.
       const payment = goCardlessPaymentEvent(event);
       if (payment) {
+        if (account && !(await accountOwnsPayment(admin, account, payment.reference))) continue;
         const { error } = await admin.rpc("club_reconcile_gocardless_collection_event", {
           p_provider_event_key: event.id, p_provider_payment_id: payment.reference, p_provider_status: payment.status,
           p_occurred_at: payment.occurredAt, p_failure_reason: payment.failureReason, p_retry_expected: payment.retryExpected,
@@ -33,6 +110,12 @@ export async function POST(request: NextRequest) {
         const lookup = await admin.rpc("club_find_join_request_by_provider_reference", { p_provider_type: "gocardless", p_provider_reference: parsed.reference });
         if (lookup.error) throw lookup.error;
         if (lookup.data) {
+          if (account) {
+            const { data: joinAccount, error: accountError } = await admin.from("club_membership_join_requests")
+              .select("gocardless_account_key").eq("id", lookup.data).eq("organisation_id", MADHOUSE_ORGANISATION_ID).maybeSingle();
+            if (accountError) throw accountError;
+            if (joinAccount?.gocardless_account_key !== account) continue;
+          }
           const { error } = await admin.rpc("club_record_join_provider_event", {
             p_request_id: lookup.data, p_provider_type: "gocardless", p_provider_event_key: event.id, p_event_type: parsed.eventType,
             p_amount_minor: null, p_provider_reference: parsed.reference, p_occurred_at: parsed.occurredAt,
@@ -40,15 +123,18 @@ export async function POST(request: NextRequest) {
           if (error) throw error;
         }
       }
-      // Joining confirmation may create the arrangement, so reconcile its
-      // mandate only after the join event has been applied.
+      if (account && !(await accountOwnsArrangement(admin, account, mandate.reference))) continue;
       const recurring = await admin.rpc("club_reconcile_gocardless_mandate_event", {
         p_provider_event_key: event.id, p_mandate_id: mandate.reference, p_provider_status: mandate.status, p_occurred_at: mandate.occurredAt,
       });
       if (recurring.error) throw recurring.error;
     }
     return new NextResponse(null, { status: 204 });
-  } catch {
+  } catch (error) {
+    console.error("GoCardless webhook reconciliation failed", {
+      account: account ?? "legacy",
+      code: (error as { code?: unknown } | null)?.code ?? "UNKNOWN",
+    });
     return NextResponse.json({ error: "GoCardless events could not be recorded" }, { status: 500 });
   }
 }

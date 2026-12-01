@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { createGoCardlessRedirectFlow, retrieveGoCardlessRedirectFlow } from "@/lib/gocardless-join-provider";
+import { assertGoCardlessConfiguration, createGoCardlessRedirectFlow, retrieveGoCardlessRedirectFlow } from "@/lib/gocardless-join-provider";
 import { siteUrl } from "@/lib/site-url";
 import { createStripeCheckoutSession, retrieveStripeCheckoutSession } from "@/lib/stripe-join-provider";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
@@ -148,7 +148,13 @@ export async function startJoinCardCheckoutAction(requestId: string): Promise<Pr
 
 export async function startJoinDirectDebitAction(requestId: string): Promise<ProviderActionResult> {
   try {
-    if (!process.env.GOCARDLESS_ACCESS_TOKEN) throw new Error("Direct Debit setup is not configured");
+    const supabase = await serverSupabase();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) throw new Error("Sign in to continue with Direct Debit setup.");
+    const { data: accountValue, error: accountError } = await supabase.rpc("club_get_my_join_gocardless_account", { p_request_id: requestId });
+    if (accountError || (accountValue !== "carlton" && accountValue !== "rotherham")) throw new Error("The gym payment account could not be confirmed. Please contact the gym.");
+    const account = accountValue;
+    assertGoCardlessConfiguration(account);
     let context = await prepareProvider(requestId, "gocardless");
     if (context.gocardless_mandate_id) return { ok: true, pending: true, message: "GoCardless is confirming your Direct Debit mandate." };
     const cookieStore = await cookies();
@@ -157,7 +163,7 @@ export async function startJoinDirectDebitAction(requestId: string): Promise<Pro
     let saved: { flowId: string; token: string } | undefined;
     try { saved = stored ? JSON.parse(stored) as { flowId: string; token: string } : undefined; } catch { saved = undefined; }
     if (context.gocardless_redirect_flow_id && saved?.flowId === context.gocardless_redirect_flow_id && saved.token) {
-      const existing = await retrieveGoCardlessRedirectFlow(context.gocardless_redirect_flow_id);
+      const existing = await retrieveGoCardlessRedirectFlow(context.gocardless_redirect_flow_id, fetch, account);
       if (existing.links?.mandate) return { ok: true, pending: true, message: "GoCardless is confirming your Direct Debit mandate." };
       if (existing.redirect_url) return { ok: true, url: existing.redirect_url };
     }
@@ -167,7 +173,7 @@ export async function startJoinDirectDebitAction(requestId: string): Promise<Pro
       requestId, generation: context.gocardless_flow_generation, sessionToken: token,
       description: `${context.product_name} recurring Direct Debit`,
       successUrl: `${siteUrl()}/api/club/join/gocardless/complete?request_id=${encodeURIComponent(requestId)}`,
-    });
+    }, fetch, account);
     if (!flow.id || !flow.redirect_url) throw new Error("GoCardless returned an invalid mandate flow.");
     await storeProviderResource({ requestId, provider: "gocardless", primaryReference: flow.id });
     cookieStore.set(cookieName, JSON.stringify({ flowId: flow.id, token }), { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 });

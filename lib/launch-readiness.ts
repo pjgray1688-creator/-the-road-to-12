@@ -38,12 +38,23 @@ export function launchReadiness(env: NodeJS.ProcessEnv = process.env): Readiness
       { key: `stripe${name}LiveCheckout`, label: `${label} live Checkout release gate`, state: liveEnabled ? "configured" : "disabled", detail: liveEnabled ? "Live Checkout is enabled. Retain account-owner verification and one controlled account-specific payment record." : "Live Checkout creation is blocked until the account owner verifies this legal entity and its Stripe account routing." },
     ];
   };
-  const environment = env.GOCARDLESS_ENVIRONMENT?.trim().toLowerCase();
   const smtp = inspectSmtpConfiguration(env);
   const emailProvider = env.R12_EMAIL_PROVIDER?.trim().toLowerCase();
   const emailState: ReadinessState = emailProvider !== "smtp" ? "missing" : smtp.state === "configured" ? "configured" : smtp.state;
   const productionGoCardless = env.NODE_ENV === "production";
-  const goCardlessState: ReadinessState = !environment ? "missing" : !["sandbox", "live"].includes(environment) || (productionGoCardless && environment !== "live") ? "invalid" : "configured";
+  const goCardlessChecks = (["CARLTON", "ROTHERHAM"] as const).flatMap((venue) => {
+    const prefix = `GOCARDLESS_${venue}`;
+    const mode = env[`${prefix}_ENVIRONMENT`]?.trim().toLowerCase();
+    const token = env[`${prefix}_ACCESS_TOKEN`];
+    const webhook = env[`${prefix}_WEBHOOK_SECRET`];
+    const key = venue.toLowerCase();
+    const modeState: ReadinessState = !mode ? "missing" : !["sandbox", "live"].includes(mode) || (productionGoCardless && mode !== "live") ? "invalid" : "configured";
+    return [
+      presence(`goCardless${venue}Token`, `GoCardless ${key} API token`, token),
+      { key: `goCardless${venue}Environment`, label: `GoCardless ${key} environment`, state: modeState, detail: !mode ? "Set sandbox or live explicitly; production must be live." : modeState === "invalid" ? "Use exactly sandbox or live; production requires live." : `Selected mode: ${mode}.` },
+      presence(`goCardless${venue}Webhook`, `GoCardless ${key} webhook signing secret`, webhook),
+    ] as ReadinessCheck[];
+  });
   const supabaseUrl = supabaseUrlState(env.NEXT_PUBLIC_SUPABASE_URL);
   return [
     { key: "appBaseUrl", label: "R12 application base URL", state: app.status, detail: `${app.effectiveUrl}${app.detail ? ` · ${app.detail}` : ` · source: ${app.source}`}` },
@@ -55,9 +66,8 @@ export function launchReadiness(env: NodeJS.ProcessEnv = process.env): Readiness
     ...stripeChecks("PRODUCTS_SERVICES", "Madhouse Products and Services Limited"),
     { key: "stripeMerchantIsolation", label: "Stripe legal-entity account isolation", state: env.STRIPE_FRANCHISE_ACCOUNT_ID && env.STRIPE_PRODUCTS_SERVICES_ACCOUNT_ID && env.STRIPE_FRANCHISE_ACCOUNT_ID !== env.STRIPE_PRODUCTS_SERVICES_ACCOUNT_ID ? "configured" : "invalid", detail: "The two configured Stripe account IDs must be present and distinct; live account identity is verified separately." },
     presence("madhouseClassStripeWebhook", "Products & Services class webhook signing secret", env.STRIPE_PRODUCTS_SERVICES_CLASS_WEBHOOK_SECRET),
-    presence("goCardlessToken", "GoCardless access token", env.GOCARDLESS_ACCESS_TOKEN),
-    { key: "goCardlessEnvironment", label: "GoCardless environment", state: goCardlessState, detail: !environment ? "Set sandbox or live explicitly; production must be live." : goCardlessState === "invalid" ? productionGoCardless ? "Production requires GOCARDLESS_ENVIRONMENT=live." : "Use exactly sandbox or live." : `Selected environment: ${environment}.` },
-    presence("goCardlessWebhook", "GoCardless webhook signing secret", env.GOCARDLESS_WEBHOOK_SECRET),
+    ...goCardlessChecks,
+    { key: "goCardlessCollectionsWorker", label: "GoCardless R12 collection worker", state: env.R12_GOCARDLESS_COLLECTIONS_ENABLED === "true" ? "configured" : "disabled", detail: env.R12_GOCARDLESS_COLLECTIONS_ENABLED === "true" ? "The worker switch is enabled; only account-bound R12 arrangements are eligible." : "Disabled by default. Existing externally managed collections are never collected by R12." },
     eitherPresence("billingWorker", "Billing worker bearer secret", [env.R12_BILLING_WORKER_SECRET, env.CRON_SECRET]),
     eitherPresence("notificationWorker", "Notification worker bearer secret", [env.R12_NOTIFICATION_WORKER_SECRET, env.CRON_SECRET]),
     presence("vercelCronSecret", "Vercel Cron authentication secret", env.CRON_SECRET),

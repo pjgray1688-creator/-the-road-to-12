@@ -1,0 +1,131 @@
+import { GoCardlessRequestError } from "./gocardless-join-provider";
+
+export type GoCardlessAccountKey = "carlton" | "rotherham";
+export type GoCardlessAccountConfig = { account: GoCardlessAccountKey; token: string; webhookSecret: string; environment: "live" | "sandbox"; baseUrl: string };
+export type GoCardlessLocalReference = {
+  accountKey: GoCardlessAccountKey | null;
+  arrangementId: string;
+  customerId: string | null;
+  membershipId: string;
+  providerCustomerReference: string | null;
+  providerMandateReference: string | null;
+  providerPaymentReferences: string[];
+  amountMinor: number;
+  currency: string;
+  nextDueAt: string;
+  state: string;
+};
+export type GoCardlessResource = { id: string; status: string; customerId: string | null; mandateId: string | null; subscriptionId: string | null; amountMinor: number | null; currency: string | null; chargeDate: string | null };
+export type GoCardlessMatch = { account: GoCardlessAccountKey; resourceType: "customer" | "mandate" | "subscription" | "payment"; providerId: string; status: string; classification: "matched" | "unmatched" | "ambiguous"; localArrangementIds: string[]; accountCollision: boolean; amountMinor: number | null; currency: string | null; chargeDate: string | null };
+
+const accountPrefix: Record<GoCardlessAccountKey, string> = { carlton: "GOCARDLESS_CARLTON", rotherham: "GOCARDLESS_ROTHERHAM" };
+
+export function readGoCardlessAccountConfig(account: GoCardlessAccountKey, env: NodeJS.ProcessEnv = process.env): GoCardlessAccountConfig {
+  const prefix = accountPrefix[account];
+  const token = env[`${prefix}_ACCESS_TOKEN`]?.trim();
+  const webhookSecret = env[`${prefix}_WEBHOOK_SECRET`]?.trim();
+  const environment = env[`${prefix}_ENVIRONMENT`]?.trim().toLowerCase();
+  if (!token || !webhookSecret || !["live", "sandbox"].includes(environment ?? "")) throw new Error(`${account} GoCardless configuration is incomplete`);
+  return { account, token, webhookSecret, environment: environment as "live" | "sandbox", baseUrl: environment === "live" ? "https://api.gocardless.com" : "https://api-sandbox.gocardless.com" };
+}
+
+type ProviderRecord = Record<string, unknown>;
+type ProviderPage = { data?: ProviderRecord[]; meta?: { cursors?: { after?: string | null } } };
+type ResourceType = "customers" | "mandates" | "subscriptions" | "payments";
+const resourceTypes: ResourceType[] = ["customers", "mandates", "subscriptions", "payments"];
+const recordId = (value: unknown) => typeof value === "string" ? value : null;
+const linkId = (value: unknown) => value && typeof value === "object" && "id" in value ? recordId((value as { id?: unknown }).id) : recordId(value);
+const safeAmount = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+
+async function listResource(config: GoCardlessAccountConfig, resource: ResourceType, fetcher: typeof fetch): Promise<ProviderRecord[]> {
+  const result: ProviderRecord[] = [];
+  const cursors = new Set<string>();
+  let cursor: string | undefined;
+  for (let page = 0; page < 100; page++) {
+    const query = new URLSearchParams({ limit: "500" });
+    if (cursor) query.set("after", cursor);
+    const response = await fetcher(`${config.baseUrl}/${resource}?${query}`, {
+      headers: { Authorization: `Bearer ${config.token}`, Accept: "application/json", "GoCardless-Version": "2015-07-06" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw new GoCardlessRequestError(`${resource} retrieval failed`, response.status);
+    const body = await response.json() as ProviderPage;
+    result.push(...(Array.isArray(body.data) ? body.data : []));
+    const next = body.meta?.cursors?.after;
+    if (!next || !body.data?.length) return result;
+    if (cursors.has(next)) throw new Error(`GoCardless ${resource} pagination repeated a cursor`);
+    cursors.add(next);
+    cursor = next;
+  }
+  throw new Error(`GoCardless ${resource} exceeded the safe pagination limit`);
+}
+
+export async function retrieveGoCardlessAccountResources(account: GoCardlessAccountKey, fetcher: typeof fetch = fetch) {
+  const config = readGoCardlessAccountConfig(account);
+  const pages = await Promise.all(resourceTypes.map(resource => listResource(config, resource, fetcher)));
+  const [customers, mandates, subscriptions, payments] = pages;
+  const normalize = (resource: ProviderRecord): GoCardlessResource => {
+    const links = resource.links && typeof resource.links === "object" ? resource.links as Record<string, unknown> : {};
+    return {
+      id: recordId(resource.id) ?? "",
+      status: typeof resource.status === "string" ? resource.status : "unknown",
+      customerId: linkId(links.customer),
+      mandateId: linkId(links.mandate),
+      subscriptionId: linkId(links.subscription),
+      amountMinor: safeAmount(resource.amount),
+      currency: typeof resource.currency === "string" ? resource.currency.toUpperCase() : null,
+      chargeDate: typeof resource.charge_date === "string" ? resource.charge_date : null,
+    };
+  };
+  return {
+    account,
+    resources: {
+      customers: customers.map(normalize),
+      mandates: mandates.map(normalize),
+      subscriptions: subscriptions.map(normalize),
+      payments: payments.map(normalize),
+    },
+  };
+}
+
+export function classifyGoCardlessMatches(
+  snapshots: Array<{ account: GoCardlessAccountKey; resources: Record<ResourceType, GoCardlessResource[]> }>,
+  local: GoCardlessLocalReference[],
+): GoCardlessMatch[] {
+  const accountOccurrences = new Map<string, Set<GoCardlessAccountKey>>();
+  for (const snapshot of snapshots) for (const type of resourceTypes) for (const item of snapshot.resources[type]) {
+    if (!item.id) continue;
+    const accounts = accountOccurrences.get(item.id) ?? new Set<GoCardlessAccountKey>();
+    accounts.add(snapshot.account);
+    accountOccurrences.set(item.id, accounts);
+  }
+  const rows: GoCardlessMatch[] = [];
+  for (const snapshot of snapshots) {
+    const resourceMap: Array<[GoCardlessMatch["resourceType"], GoCardlessResource[], (row: GoCardlessLocalReference) => string | null]> = [
+      ["customer", snapshot.resources.customers, row => row.providerCustomerReference],
+      ["mandate", snapshot.resources.mandates, row => row.providerMandateReference],
+      // The R12 provider_subscription_reference stores a GoCardless mandate
+      // ID in this integration. It is not a GoCardless subscription resource ID.
+      ["subscription", snapshot.resources.subscriptions, () => null],
+    ];
+    for (const [resourceType, resources, reference] of resourceMap) for (const resource of resources) {
+      const referenceMatches = local.filter(row => reference(row) === resource.id);
+      let matches = referenceMatches.filter(row => row.accountKey === snapshot.account);
+      const relationshipConflict = resourceType === "mandate" && referenceMatches.some(row => !resource.customerId || row.providerCustomerReference !== resource.customerId);
+      if (resourceType === "mandate" && resource.customerId) matches = matches.filter(row => row.providerCustomerReference === resource.customerId);
+      const accountCollision = (accountOccurrences.get(resource.id)?.size ?? 0) > 1 || referenceMatches.some(row => row.accountKey !== snapshot.account);
+      const classification = accountCollision || relationshipConflict || matches.length > 1 || (referenceMatches.length > 0 && matches.length === 0) ? "ambiguous" : matches.length === 1 ? "matched" : "unmatched";
+      rows.push({ account: snapshot.account, resourceType, providerId: resource.id, status: resource.status, classification, localArrangementIds: referenceMatches.map(row => row.arrangementId), accountCollision, amountMinor: resource.amountMinor, currency: resource.currency, chargeDate: resource.chargeDate });
+    }
+    for (const resource of snapshot.resources.payments) {
+      const referenceMatches = local.filter(row => row.providerPaymentReferences.includes(resource.id));
+      const matches = referenceMatches.filter(row => row.accountKey === snapshot.account);
+      const accountCollision = (accountOccurrences.get(resource.id)?.size ?? 0) > 1 || referenceMatches.some(row => row.accountKey !== snapshot.account);
+      const relationshipConflict = referenceMatches.some(row => !resource.mandateId || row.providerMandateReference !== resource.mandateId || !resource.customerId || row.providerCustomerReference !== resource.customerId);
+      const classification = accountCollision || relationshipConflict || matches.length > 1 || (referenceMatches.length > 0 && matches.length === 0) ? "ambiguous" : matches.length === 1 ? "matched" : "unmatched";
+      rows.push({ account: snapshot.account, resourceType: "payment", providerId: resource.id, status: resource.status, classification, localArrangementIds: referenceMatches.map(row => row.arrangementId), accountCollision, amountMinor: resource.amountMinor, currency: resource.currency, chargeDate: resource.chargeDate });
+    }
+  }
+  return rows;
+}

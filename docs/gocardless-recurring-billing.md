@@ -1,16 +1,16 @@
 # GoCardless recurring membership billing
 
-This worker collects due monthly Madhouse membership obligations after the paid joining flow has established an active GoCardless mandate. It does not activate memberships and it never calculates amounts from a browser request.
+This worker is disabled unless `R12_GOCARDLESS_COLLECTIONS_ENABLED=true`. It can collect only R12-created obligations whose venue account is explicitly bound to Carlton or Rotherham. Existing externally managed arrangements remain unbound and cannot be claimed. It does not activate memberships and never calculates amounts from a browser request.
 
 ## Required server configuration
 
-- `GOCARDLESS_ACCESS_TOKEN`
-- `GOCARDLESS_WEBHOOK_SECRET`
-- `GOCARDLESS_ENVIRONMENT` (`sandbox` or `live`)
+- `GOCARDLESS_CARLTON_ACCESS_TOKEN`, `GOCARDLESS_CARLTON_WEBHOOK_SECRET`, `GOCARDLESS_CARLTON_ENVIRONMENT`
+- `GOCARDLESS_ROTHERHAM_ACCESS_TOKEN`, `GOCARDLESS_ROTHERHAM_WEBHOOK_SECRET`, `GOCARDLESS_ROTHERHAM_ENVIRONMENT`
+- `R12_GOCARDLESS_COLLECTIONS_ENABLED` (leave unset/false until collection creation is separately approved)
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `R12_BILLING_WORKER_SECRET` (or the existing `CRON_SECRET` fallback)
 
-All of these values are server-only. The worker fails before claiming work when GoCardless is not configured.
+All provider values are server-only. The worker fails before claiming work unless both venue accounts have separate valid tokens and explicit `sandbox` or `live` modes.
 
 ## Scheduler
 
@@ -20,10 +20,10 @@ The route processes at most 25 due obligations per invocation. One rejected memb
 
 ## Provider webhook
 
-Register the existing signed endpoint as the GoCardless webhook URL:
+Register this URL separately in both GoCardless accounts, with each account's distinct signing secret:
 
 `POST /api/webhooks/gocardless`
 
 Enable payment and mandate events. Payment events reconcile pending, confirmed/paid, failed, cancelled, charged-back and provider-retry states. Mandate failed, cancelled, expired or replaced events block new collections and expose an action-required state; the existing hosted mandate flow provides the replacement path.
 
-The migration for this worker is `supabase/migrations/2026-12-02-gocardless-recurring-collections.sql`. It must be applied deliberately before enabling the scheduler. Do not point local tests at a real GoCardless environment.
+The account-binding migration is `supabase/migrations/2026-12-01-gocardless-account-routing.sql`; the event-observation migration is `supabase/migrations/2026-12-01-gocardless-dual-account-webhook-observations.sql`. The pending worker migration is `supabase/migrations/2026-12-02-gocardless-recurring-collections.sql`; it must be reviewed and applied deliberately after the account-binding migration. It no longer seeds obligations for existing arrangements and only claims account-bound R12 obligations. Keep the worker switch off during provider setup. Do not point local tests at a real GoCardless environment.

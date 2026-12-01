@@ -9,15 +9,44 @@ import { goCardlessMandateEvent, goCardlessPaymentEvent, runGoCardlessCollection
 import { verifyGoCardlessSignature } from "../lib/join-provider-crypto";
 
 const migration = readFileSync("supabase/migrations/2026-12-02-gocardless-recurring-collections.sql", "utf8");
+const accountRoutingMigration = readFileSync("supabase/migrations/2026-12-01-gocardless-account-routing.sql", "utf8");
 const webhook = readFileSync("app/api/webhooks/gocardless/route.ts", "utf8");
 const mandateReturn = readFileSync("app/api/club/join/gocardless/complete/route.ts", "utf8");
 const memberProfile = readFileSync("app/club/members/[userId]/page.tsx", "utf8");
 
 function withGoCardlessToken<T>(fn: () => Promise<T>) {
   const original = process.env.GOCARDLESS_ACCESS_TOKEN;
+  const originalEnabled = process.env.R12_GOCARDLESS_COLLECTIONS_ENABLED;
+  const accountNames = ["GOCARDLESS_CARLTON_ACCESS_TOKEN", "GOCARDLESS_CARLTON_WEBHOOK_SECRET", "GOCARDLESS_CARLTON_ENVIRONMENT", "GOCARDLESS_ROTHERHAM_ACCESS_TOKEN", "GOCARDLESS_ROTHERHAM_WEBHOOK_SECRET", "GOCARDLESS_ROTHERHAM_ENVIRONMENT"];
+  const accountValues = accountNames.map(name => process.env[name]);
   process.env.GOCARDLESS_ACCESS_TOKEN = "not-a-real-token";
-  return fn().finally(() => { if (original === undefined) delete process.env.GOCARDLESS_ACCESS_TOKEN; else process.env.GOCARDLESS_ACCESS_TOKEN = original; });
+  for (const [index, name] of accountNames.entries()) process.env[name] = index % 3 === 2 ? "sandbox" : `test-${name.toLowerCase()}`;
+  process.env.R12_GOCARDLESS_COLLECTIONS_ENABLED = "true";
+  return fn().finally(() => {
+    if (original === undefined) delete process.env.GOCARDLESS_ACCESS_TOKEN; else process.env.GOCARDLESS_ACCESS_TOKEN = original;
+    if (originalEnabled === undefined) delete process.env.R12_GOCARDLESS_COLLECTIONS_ENABLED; else process.env.R12_GOCARDLESS_COLLECTIONS_ENABLED = originalEnabled;
+    accountNames.forEach((name, index) => { if (accountValues[index] === undefined) delete process.env[name]; else process.env[name] = accountValues[index]; });
+  });
 }
+
+test("collection worker is disabled by default and performs no claim or provider request", async () => {
+  const original = process.env.R12_GOCARDLESS_COLLECTIONS_ENABLED;
+  delete process.env.R12_GOCARDLESS_COLLECTIONS_ENABLED;
+  let rpcCalls = 0;
+  let paymentCalls = 0;
+  try {
+    const result = await runGoCardlessCollections({ rpc: async () => { rpcCalls++; throw new Error("must remain disabled"); } }, async () => {
+      paymentCalls++;
+      throw new Error("must remain disabled");
+    });
+    assert.deepEqual(result, { enabled: false, claimed: 0, created: 0, resumable: 0, failed: 0 });
+    assert.equal(rpcCalls, 0);
+    assert.equal(paymentCalls, 0);
+  } finally {
+    if (original === undefined) delete process.env.R12_GOCARDLESS_COLLECTIONS_ENABLED;
+    else process.env.R12_GOCARDLESS_COLLECTIONS_ENABLED = original;
+  }
+});
 
 test("due collection sends the trusted claim amount with a stable provider idempotency key", async () => {
   const token = process.env.GOCARDLESS_ACCESS_TOKEN; const environment = process.env.GOCARDLESS_ENVIRONMENT;
@@ -37,20 +66,20 @@ test("due collection sends the trusted claim amount with a stable provider idemp
 
 test("worker persists provider IDs and one provider failure does not stop another member", async () => withGoCardlessToken(async () => {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
-  const rows = ["one", "two"].map(id => ({ id, arrangement_id: `arr-${id}`, membership_id: `member-${id}`, amount_minor: 4200, currency: "GBP", provider_subscription_reference: `MD-${id}`, period_key: "2027-01-01" }));
+  const rows = ["one", "two"].map((id, index) => ({ id, arrangement_id: `arr-${id}`, membership_id: `member-${id}`, amount_minor: 4200, currency: "GBP", provider_subscription_reference: `MD-${id}`, provider_account_key: index ? "rotherham" : "carlton", period_key: "2027-01-01" }));
   const client = { rpc: async (name: string, args: Record<string, unknown>) => { calls.push({ name, args }); return name === "club_claim_due_gocardless_collections" ? { data: rows, error: null } : { data: {}, error: null }; } };
   const result = await runGoCardlessCollections(client, async input => {
     if (input.obligationId === "one") throw new GoCardlessRequestError("validation rejected", 422);
     return { id: "PM-two", amount: 4200, currency: "GBP", status: "pending_submission", charge_date: "2027-01-05" };
   }, "worker-test");
-  assert.deepEqual(result, { claimed: 2, created: 1, resumable: 0, failed: 1 });
+  assert.deepEqual(result, { enabled: true, claimed: 2, created: 1, resumable: 0, failed: 1 });
   assert.equal(calls.some(call => call.name === "club_fail_gocardless_collection_attempt" && call.args.p_obligation_id === "one"), true);
   assert.equal(calls.some(call => call.name === "club_store_gocardless_collection" && call.args.p_provider_payment_id === "PM-two"), true);
 }));
 
 test("ambiguous provider failures remain resumable and reuse the same logical claim", async () => withGoCardlessToken(async () => {
   const calls: string[] = [];
-  const client = { rpc: async (name: string) => { calls.push(name); return name === "club_claim_due_gocardless_collections" ? { data: [{ id: "same-obligation", arrangement_id: "a", membership_id: "m", amount_minor: 1000, currency: "GBP", provider_subscription_reference: "MD1", period_key: "2027-01" }], error: null } : { data: {}, error: null }; } };
+  const client = { rpc: async (name: string) => { calls.push(name); return name === "club_claim_due_gocardless_collections" ? { data: [{ id: "same-obligation", arrangement_id: "a", membership_id: "m", amount_minor: 1000, currency: "GBP", provider_subscription_reference: "MD1", provider_account_key: "carlton", period_key: "2027-01" }], error: null } : { data: {}, error: null }; } };
   const result = await runGoCardlessCollections(client, async () => { throw new GoCardlessRequestError("timeout", 0); }, "worker-test");
   assert.equal(result.resumable, 1);
   assert.equal(calls.includes("club_fail_gocardless_collection_attempt"), false);
@@ -60,26 +89,39 @@ test("ambiguous provider failures remain resumable and reuse the same logical cl
 
 test("provider configuration and worker endpoint fail closed", async () => {
   const token = process.env.GOCARDLESS_ACCESS_TOKEN; const environment = process.env.GOCARDLESS_ENVIRONMENT; const worker = process.env.R12_BILLING_WORKER_SECRET; const cron = process.env.CRON_SECRET;
+  const enabled = process.env.R12_GOCARDLESS_COLLECTIONS_ENABLED;
   delete process.env.GOCARDLESS_ACCESS_TOKEN; delete process.env.GOCARDLESS_ENVIRONMENT; delete process.env.R12_BILLING_WORKER_SECRET; delete process.env.CRON_SECRET;
+  process.env.R12_GOCARDLESS_COLLECTIONS_ENABLED = "true";
   try {
     const client = { rpc: async () => { throw new Error("must not claim"); } };
-    await assert.rejects(runGoCardlessCollections(client), /Direct Debit setup is not configured/);
+    await assert.rejects(runGoCardlessCollections(client), /carlton GoCardless account is not configured/);
     const response = await runWorkerRoute(new NextRequest("https://app.test/api/internal/membership-billing-worker"));
     assert.equal(response.status, 503);
     process.env.R12_BILLING_WORKER_SECRET = "worker-test-secret";
     const unauthorised = await runWorkerRoute(new NextRequest("https://app.test/api/internal/membership-billing-worker"));
     assert.equal(unauthorised.status, 401);
-  } finally { if (token !== undefined) process.env.GOCARDLESS_ACCESS_TOKEN = token; if (environment !== undefined) process.env.GOCARDLESS_ENVIRONMENT = environment; if (worker !== undefined) process.env.R12_BILLING_WORKER_SECRET = worker; else delete process.env.R12_BILLING_WORKER_SECRET; if (cron !== undefined) process.env.CRON_SECRET = cron; }
+  } finally {
+    if (token !== undefined) process.env.GOCARDLESS_ACCESS_TOKEN = token; else delete process.env.GOCARDLESS_ACCESS_TOKEN;
+    if (environment !== undefined) process.env.GOCARDLESS_ENVIRONMENT = environment; else delete process.env.GOCARDLESS_ENVIRONMENT;
+    for (const name of ["GOCARDLESS_CARLTON_ACCESS_TOKEN", "GOCARDLESS_CARLTON_WEBHOOK_SECRET", "GOCARDLESS_CARLTON_ENVIRONMENT", "GOCARDLESS_ROTHERHAM_ACCESS_TOKEN", "GOCARDLESS_ROTHERHAM_WEBHOOK_SECRET", "GOCARDLESS_ROTHERHAM_ENVIRONMENT"]) delete process.env[name];
+    if (worker !== undefined) process.env.R12_BILLING_WORKER_SECRET = worker; else delete process.env.R12_BILLING_WORKER_SECRET;
+    if (cron !== undefined) process.env.CRON_SECRET = cron; else delete process.env.CRON_SECRET;
+    if (enabled !== undefined) process.env.R12_GOCARDLESS_COLLECTIONS_ENABLED = enabled; else delete process.env.R12_GOCARDLESS_COLLECTIONS_ENABLED;
+  }
 });
 
 test("invalid GoCardless mode fails before the worker claims collection rows", async () => {
-  const token = process.env.GOCARDLESS_ACCESS_TOKEN; const environment = process.env.GOCARDLESS_ENVIRONMENT;
-  process.env.GOCARDLESS_ACCESS_TOKEN = "not-real"; process.env.GOCARDLESS_ENVIRONMENT = "production";
+  const accountNames = ["GOCARDLESS_CARLTON_ACCESS_TOKEN", "GOCARDLESS_CARLTON_WEBHOOK_SECRET", "GOCARDLESS_CARLTON_ENVIRONMENT", "GOCARDLESS_ROTHERHAM_ACCESS_TOKEN", "GOCARDLESS_ROTHERHAM_WEBHOOK_SECRET", "GOCARDLESS_ROTHERHAM_ENVIRONMENT"];
+  const accountValues = accountNames.map(name => process.env[name]);
+  const enabled = process.env.R12_GOCARDLESS_COLLECTIONS_ENABLED;
+  process.env.GOCARDLESS_CARLTON_ACCESS_TOKEN = "not-real"; process.env.GOCARDLESS_CARLTON_WEBHOOK_SECRET = "secret"; process.env.GOCARDLESS_CARLTON_ENVIRONMENT = "production";
+  process.env.GOCARDLESS_ROTHERHAM_ACCESS_TOKEN = "not-real"; process.env.GOCARDLESS_ROTHERHAM_WEBHOOK_SECRET = "secret"; process.env.GOCARDLESS_ROTHERHAM_ENVIRONMENT = "sandbox";
+  process.env.R12_GOCARDLESS_COLLECTIONS_ENABLED = "true";
   let claimed = false;
   try {
-    await assert.rejects(runGoCardlessCollections({ rpc: async () => { claimed = true; return { data: [], error: null }; } }), /environment must be sandbox or live/);
+    await assert.rejects(runGoCardlessCollections({ rpc: async () => { claimed = true; return { data: [], error: null }; } }), /carlton GoCardless account is not configured/);
     assert.equal(claimed, false);
-  } finally { if (token !== undefined) process.env.GOCARDLESS_ACCESS_TOKEN = token; else delete process.env.GOCARDLESS_ACCESS_TOKEN; if (environment !== undefined) process.env.GOCARDLESS_ENVIRONMENT = environment; else delete process.env.GOCARDLESS_ENVIRONMENT; }
+  } finally { accountNames.forEach((name,index)=>{if(accountValues[index]===undefined) delete process.env[name]; else process.env[name]=accountValues[index];}); if (enabled !== undefined) process.env.R12_GOCARDLESS_COLLECTIONS_ENABLED = enabled; else delete process.env.R12_GOCARDLESS_COLLECTIONS_ENABLED; }
 });
 
 test("signed payment webhooks map lifecycle and ignore unsupported events", () => {
@@ -110,6 +152,11 @@ test("database lifecycle is duplicate-safe, ordered, success-once, and calendar-
   assert.match(migration, /p_provider_status<>'active'.*state='cancelled'/s);
   assert.match(migration, /club_prepare_recurring_mandate_attempt/);
   assert.match(migration, /club_membership_billing_obligations set provider_subscription_reference=p_mandate_id/);
+  assert.match(migration, /a\.provider_account_key in \('carlton','rotherham'\)[\s\S]*ob\.provider_account_key=a\.provider_account_key/);
+  assert.doesNotMatch(migration, /insert into public.club_membership_billing_obligations[\s\S]*from public.club_membership_billing_arrangements a[\s\S]*where a.provider_type='gocardless' and a.frequency='monthly' and a.state='active'/);
+  assert.match(accountRoutingMigration, /gocardless_account_key[\s\S]*join public\.club_locations/);
+  assert.match(accountRoutingMigration, /Existing provider arrangements remain unclassified/);
+  assert.match(accountRoutingMigration, /club_set_gocardless_arrangement_account/);
   assert.doesNotMatch(migration, /update public\.club_members\s+set/i);
   assert.doesNotMatch(migration, /coach_permissions|coach_client/);
 });
@@ -118,6 +165,10 @@ test("webhook and staff surfaces use recurring reconciliation state", () => {
   assert.match(webhook, /club_reconcile_gocardless_collection_event/);
   assert.match(webhook, /club_reconcile_gocardless_mandate_event/);
   assert.match(webhook, /verifyGoCardlessSignature/);
+  assert.match(webhook, /accountOwnsPayment/);
+  assert.match(webhook, /accountOwnsArrangement/);
+  assert.match(webhook, /club_record_gocardless_account_event/);
+  assert.match(webhook, /accountSecretsConfigured/);
   assert.ok(webhook.indexOf("club_record_join_provider_event") < webhook.indexOf("club_reconcile_gocardless_mandate_event"), "join activation must create the arrangement before mandate reconciliation");
   assert.match(mandateReturn, /club_reconcile_gocardless_mandate_event/);
   assert.match(memberProfile, /provider_status/);

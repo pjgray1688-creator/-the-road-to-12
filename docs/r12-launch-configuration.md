@@ -62,7 +62,8 @@ Set the following server-side values in the Production environment:
 - Supported one-off shop/service purchases use the separate `STRIPE_PRODUCTS_SERVICES_SECRET_KEY`, `STRIPE_PRODUCTS_SERVICES_WEBHOOK_SECRET`, `STRIPE_PRODUCTS_SERVICES_ACCOUNT_ID=acct_...`, and `STRIPE_PRODUCTS_SERVICES_MODE=test|live`; all four belong to Madhouse Products and Services Limited (17383213). There is no generic Stripe key fallback.
 - Live Checkout verifies a signed, operator-approved version-2 account binding that includes the configured account ID, displayed Stripe account name, sole-trader transition state, and SHA-256 fingerprint of that exact installed API key. This is required because Stripe returns `403 more_permissions_required` for `GET /v1/account` with the current restricted keys and Accounts: Read is not available in the key UI. Do not substitute Connect's `GET /v1/accounts/:id`, trust the account-ID setting by itself, or remove the binding check. Test-mode checkout continues to use the read-only self-account identity check. Product ownership and exact Stripe Product/Price IDs must be explicitly configured in the catalogue; categories and gym sites never infer a merchant.
 - After the signed binding verifies and an authorised live checkout test is approved, enable each merchant independently with `STRIPE_FRANCHISE_LIVE_ENABLED=true` or `STRIPE_PRODUCTS_SERVICES_LIVE_ENABLED=true`. A missing binding, signature, public key, or live-enabled flag intentionally blocks session creation; the controlled £1-test approval variables do not enable ordinary customer Checkout.
-- `GOCARDLESS_ACCESS_TOKEN`, `GOCARDLESS_WEBHOOK_SECRET`, and `GOCARDLESS_ENVIRONMENT=live` after the live provider setup is verified. The integration defaults to sandbox if the environment is omitted; set it explicitly.
+- Carlton and Rotherham use separate GoCardless accounts. Set `GOCARDLESS_CARLTON_ACCESS_TOKEN`, `GOCARDLESS_CARLTON_WEBHOOK_SECRET`, `GOCARDLESS_CARLTON_ENVIRONMENT=live`, and the corresponding `GOCARDLESS_ROTHERHAM_ACCESS_TOKEN`, `GOCARDLESS_ROTHERHAM_WEBHOOK_SECRET`, `GOCARDLESS_ROTHERHAM_ENVIRONMENT=live`. The account is selected from the authenticated joining request's venue; there is no fallback between venue tokens.
+- `R12_GOCARDLESS_COLLECTIONS_ENABLED` is a separate explicit worker switch. Leave it unset or set it to `false` while existing collections remain externally managed. Only R12-created arrangements with a verified account binding can be claimed by a future enabled worker.
 - `CRON_SECRET` for Vercel Cron requests. Billing and notification workers also accept their dedicated `R12_BILLING_WORKER_SECRET` / `R12_NOTIFICATION_WORKER_SECRET` for trusted manual calls.
 - `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` for protected server workers. Keep the service-role key server-only.
 
@@ -87,7 +88,7 @@ Application SMTP is implemented using Node's TLS/network APIs; delivery remains 
 
 | Worker | Route | Auth env var | Schedule | Purpose | External dependency |
 | --- | --- | --- | --- | --- | --- |
-| Membership billing collections | `GET /api/internal/membership-billing-worker` | `CRON_SECRET` (dedicated secret accepted for manual calls) | Daily at 06:00 UTC, `0 6 * * *` | Claims due GoCardless obligations and creates/reconciles collections idempotently | GoCardless live credentials and applied recurring-collections migration |
+| Membership billing collections | `GET /api/internal/membership-billing-worker` | `CRON_SECRET` (dedicated secret accepted for manual calls) | Daily at 06:00 UTC, `0 6 * * *` | Disabled unless `R12_GOCARDLESS_COLLECTIONS_ENABLED=true`; then only account-bound R12-created obligations can be collected | Both venue-scoped GoCardless credentials and approved account-routing migrations; the Dec 2 worker migration is not applied by this change |
 | Queued supplier imports | `GET /api/internal/supplier-import-worker` | `CRON_SECRET` | No automatic schedule; trusted manual call only | Claims explicitly queued supplier-import jobs; direct Active Sports sync is separate and synchronous | Applied supplier-import worker migrations; queued work waits until this endpoint is invoked |
 | Notification delivery | `GET /api/internal/notification-worker` | `CRON_SECRET` (dedicated secret accepted for server-side queue nudges) | Post-response nudge after important queue actions; daily 06:15 UTC Cron safety sweep (`15 6 * * *`) | Materialises due notification intents and drains bounded outbox batches | SpaceMail SMTP credentials and authenticated sender domain |
 
@@ -100,7 +101,8 @@ Workers are safe to invoke repeatedly: billing uses durable claims and stable pr
 - Madhouse Franchise Stripe webhook: `https://app.r12.live/api/webhooks/stripe`
 - Madhouse Products & Services Stripe webhook: `https://app.r12.live/api/webhooks/stripe/products-services`
 - Products & Services class Stripe webhook: `https://app.r12.live/api/webhooks/stripe/classes` (separate endpoint signing secret, same merchant account)
-- GoCardless webhook: `https://app.r12.live/api/webhooks/gocardless`
+- Carlton GoCardless webhook: `https://app.r12.live/api/webhooks/gocardless`
+- Rotherham GoCardless webhook: `https://app.r12.live/api/webhooks/gocardless` (same URL, different account-specific signing secret; the signature identifies the sending account)
 - GoCardless redirect callback: `https://app.r12.live/api/club/join/gocardless/complete`
 - Membership billing worker: `GET https://app.r12.live/api/internal/membership-billing-worker`
 - Queued supplier import worker: `GET https://app.r12.live/api/internal/supplier-import-worker`
@@ -130,13 +132,13 @@ Before an operator performs a test purchase:
 
 No live charge, Stripe product/price mutation, webhook registration or production migration is part of repository validation. These steps require an explicitly authorised test-mode purchase and non-production credentials. Class checkout uses its own endpoint signing secret under `STRIPE_PRODUCTS_SERVICES_CLASS_WEBHOOK_SECRET`; keep live class checkout disabled until separately approved.
 
-Configure GoCardless webhook events for mandate and payment lifecycle changes used by the integration. Copy the webhook secret for the selected environment into `GOCARDLESS_WEBHOOK_SECRET`; sandbox and live have separate credentials and webhook endpoints/configuration.
+Configure the same GoCardless webhook URL separately in the Carlton and Rotherham live accounts, selecting the mandate and payment lifecycle events used by the integration. Store each endpoint's distinct signing secret in its matching venue variable. Do not share the access tokens or webhook secrets between accounts.
 
 ## Sandbox-to-live checklist
 
-1. Configure production Vercel variables, including the canonical app URL, explicit GoCardless live mode, SpaceMail SMTP credentials/sender identities, `R12_EMAIL_PROVIDER=smtp`, and a restricted test-recipient allowlist; redeploy through the normal release workflow.
+1. Configure production Vercel variables, including the canonical app URL, both venue-specific GoCardless live tokens/secrets/modes, and `R12_GOCARDLESS_COLLECTIONS_ENABLED=false`; add SpaceMail SMTP credentials/sender identities, `R12_EMAIL_PROVIDER=smtp`, and a restricted test-recipient allowlist; redeploy through the normal release workflow.
 2. Create/verify separate Stripe live keys and endpoints for both legal entities, store each endpoint's signing secret in its matching Vercel variables, and confirm each key via API is the configured entity's account before any sales are enabled.
-3. Create/verify the GoCardless live access token and live webhook endpoint; store both secrets and explicitly set `GOCARDLESS_ENVIRONMENT=live`.
+3. In each live GoCardless account, create/review its own API token and register `https://app.r12.live/api/webhooks/gocardless` with mandate and payment events. Add the separate Carlton and Rotherham token/signing secret values to their correspondingly named Vercel variables. The R12 collection worker remains disabled unless separately authorised.
 4. Verify `CRON_SECRET` is configured and both daily cron jobs appear in the Vercel dashboard. Before real invitations, review all templates at `/club/staff/email-preview` and send only to an allowlisted internal address. Confirm email delivery state and the daily queue delay are acceptable. Queued supplier imports require a trusted manual/scheduler invocation until automatic polling is deliberately configured.
 5. Configure Supabase Auth SMTP separately with the approved sender/domain setup, Site URL and redirect allow-list.
 6. Open Club → Staff → Preview & test emails as an authorised manager/owner. Verify staff and member templates using an allowlisted internal recipient before issuing invites.

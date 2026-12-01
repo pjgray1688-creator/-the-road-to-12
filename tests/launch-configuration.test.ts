@@ -21,12 +21,12 @@ test("app URL prefers R12_APP_BASE_URL and pins production callbacks to the cano
 test("launch readiness reports missing and invalid settings without returning their values", () => {
   const checks = launchReadiness({
     NODE_ENV: "production", R12_APP_BASE_URL: "https://the-road-to-12.vercel.app", STRIPE_FRANCHISE_SECRET_KEY: "sk_test_private",
-    STRIPE_FRANCHISE_WEBHOOK_SECRET: "whsec_private", GOCARDLESS_ENVIRONMENT: "production", GOCARDLESS_ACCESS_TOKEN: "token_private",
+    STRIPE_FRANCHISE_WEBHOOK_SECRET: "whsec_private", GOCARDLESS_CARLTON_ENVIRONMENT: "production", GOCARDLESS_CARLTON_ACCESS_TOKEN: "token_private",
   } as NodeJS.ProcessEnv);
   assert.equal(checks.find(check => check.key === "stripeFRANCHISESecret")?.state, "invalid");
   assert.equal(checks.find(check => check.key === "stripeFRANCHISEMode")?.state, "missing");
   assert.equal(checks.find(check => check.key === "stripeFRANCHISEAccount")?.state, "missing");
-  assert.equal(checks.find(check => check.key === "goCardlessEnvironment")?.state, "invalid");
+  assert.equal(checks.find(check => check.key === "goCardlessCARLTONEnvironment")?.state, "invalid");
   assert.equal(checks.find(check => check.key === "billingWorker")?.state, "missing");
   assert.equal(checks.find(check => check.key === "emailProvider")?.state, "missing");
   assert.equal(checks.find(check => check.key === "memberActivationGate")?.state, "disabled");
@@ -54,9 +54,11 @@ test("Stripe readiness keeps each legal merchant mode, key, account and webhook 
   assert.doesNotMatch(JSON.stringify(testChecks), /sk_test_private|acct_franchise|whsec_services|whsec_classes/);
 });
 
-test("production readiness requires the GoCardless live mode and validates Supabase public configuration", () => {
-  const checks = launchReadiness({ NODE_ENV: "production", GOCARDLESS_ENVIRONMENT: "sandbox", NEXT_PUBLIC_SUPABASE_URL: "http://localhost:54321", NEXT_PUBLIC_SUPABASE_ANON_KEY: "public" } as NodeJS.ProcessEnv);
-  assert.equal(checks.find(check => check.key === "goCardlessEnvironment")?.state, "invalid");
+test("production readiness requires each GoCardless account to use live mode and validates Supabase public configuration", () => {
+  const checks = launchReadiness({ NODE_ENV: "production", GOCARDLESS_CARLTON_ENVIRONMENT: "sandbox", GOCARDLESS_ROTHERHAM_ENVIRONMENT: "live", NEXT_PUBLIC_SUPABASE_URL: "http://localhost:54321", NEXT_PUBLIC_SUPABASE_ANON_KEY: "public" } as NodeJS.ProcessEnv);
+  assert.equal(checks.find(check => check.key === "goCardlessCARLTONEnvironment")?.state, "invalid");
+  assert.equal(checks.find(check => check.key === "goCardlessROTHERHAMEnvironment")?.state, "configured");
+  assert.equal(checks.find(check => check.key === "goCardlessCollectionsWorker")?.state, "disabled");
   assert.equal(checks.find(check => check.key === "supabaseUrl")?.state, "invalid");
   assert.equal(checks.find(check => check.key === "supabaseAnon")?.state, "configured");
 });

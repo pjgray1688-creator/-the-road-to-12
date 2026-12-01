@@ -1,28 +1,33 @@
 import { assertGoCardlessConfiguration, createGoCardlessPayment, GoCardlessRequestError } from "@/lib/gocardless-join-provider";
+import type { GoCardlessAccountKey } from "@/lib/gocardless-account-reconciliation";
 
 export type RecurringCollectionClaim = {
   id: string; arrangement_id: string; membership_id: string; amount_minor: number; currency: string;
-  provider_subscription_reference: string; period_key: string;
+  provider_subscription_reference: string; provider_account_key: GoCardlessAccountKey; period_key: string;
 };
 
 type RpcResult = { data: unknown; error: { message?: string } | null };
 type RpcClient = { rpc(name: string, args: Record<string, unknown>): PromiseLike<RpcResult> };
-type PaymentCreator = typeof createGoCardlessPayment;
+type PaymentCreator = (input: Parameters<typeof createGoCardlessPayment>[0], fetcher?: typeof fetch, account?: GoCardlessAccountKey) => ReturnType<typeof createGoCardlessPayment>;
 
 export function billingWorkerId() { return `billing-${crypto.randomUUID()}`; }
 
 export async function runGoCardlessCollections(client: RpcClient, createPayment: PaymentCreator = createGoCardlessPayment, workerId = billingWorkerId()) {
-  assertGoCardlessConfiguration();
+  if (process.env.R12_GOCARDLESS_COLLECTIONS_ENABLED !== "true") {
+    return { enabled: false as const, claimed: 0, created: 0, resumable: 0, failed: 0 };
+  }
+  assertGoCardlessConfiguration("carlton");
+  assertGoCardlessConfiguration("rotherham");
   const claimed = await client.rpc("club_claim_due_gocardless_collections", { p_limit: 25, p_worker_id: workerId, p_claim_ttl_seconds: 900 });
   if (claimed.error) throw new Error(claimed.error.message || "Due collections could not be claimed");
   const rows = Array.isArray(claimed.data) ? claimed.data as RecurringCollectionClaim[] : [];
-  const summary = { claimed: rows.length, created: 0, resumable: 0, failed: 0 };
+  const summary = { enabled: true as const, claimed: rows.length, created: 0, resumable: 0, failed: 0 };
   for (const row of rows) {
     try {
       const payment = await createPayment({
         obligationId: row.id, arrangementId: row.arrangement_id, mandateId: row.provider_subscription_reference,
         amountMinor: row.amount_minor, currency: row.currency, description: `R12 membership ${row.period_key}`,
-      });
+      }, fetch, row.provider_account_key);
       if (!payment.id?.startsWith("PM") || payment.amount !== row.amount_minor || payment.currency !== row.currency) throw new Error("GoCardless returned an invalid payment");
       const stored = await client.rpc("club_store_gocardless_collection", {
         p_obligation_id: row.id, p_worker_id: workerId, p_provider_payment_id: payment.id,
@@ -43,7 +48,7 @@ export async function runGoCardlessCollections(client: RpcClient, createPayment:
   return summary;
 }
 
-export type GoCardlessWebhookEvent = { id: string; created_at: string; resource_type: string; action: string; details?: { cause?: string; description?: string; will_attempt_retry?: boolean }; links?: { payment?: string; mandate?: string } };
+export type GoCardlessWebhookEvent = { id: string; created_at: string; resource_type: string; action: string; details?: { cause?: string; description?: string; will_attempt_retry?: boolean }; links?: { payment?: string; mandate?: string; customer?: string; subscription?: string } };
 
 export function goCardlessPaymentEvent(event: GoCardlessWebhookEvent) {
   const reference = event.links?.payment;

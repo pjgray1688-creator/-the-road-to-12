@@ -17,6 +17,9 @@ export async function GET(request: NextRequest) {
     const supabase = await serverSupabase();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user?.email_confirmed_at) return NextResponse.redirect(new URL(`/account?mode=signIn&next=${encodeURIComponent(request.nextUrl.pathname + request.nextUrl.search)}`, siteUrl()));
+    const { data: accountValue, error: accountError } = await supabase.rpc("club_get_my_join_gocardless_account", { p_request_id: requestId });
+    if (accountError || (accountValue !== "carlton" && accountValue !== "rotherham")) throw new Error("Direct Debit account could not be confirmed");
+    const account = accountValue;
     const { data, error } = await supabase.rpc("club_prepare_recurring_mandate_attempt", { p_request_id: requestId, p_replace_reference: null });
     if (error || !data) throw new Error("Joining attempt is unavailable");
     const context = data as Context;
@@ -24,7 +27,7 @@ export async function GET(request: NextRequest) {
     const stored = request.cookies.get(cookieName)?.value;
     const session = stored ? JSON.parse(stored) as { flowId: string; token: string } : null;
     if (!session || session.flowId !== flowId || context.gocardless_redirect_flow_id !== flowId || !session.token) throw new Error("Direct Debit return could not be verified");
-    const flow = await completeGoCardlessRedirectFlow(flowId, session.token);
+    const flow = await completeGoCardlessRedirectFlow(flowId, session.token, fetch, account);
     const mandateId = flow.links?.mandate;
     if (!mandateId || !flow.links?.customer || !flow.links?.customer_bank_account) throw new Error("GoCardless did not create a complete mandate record");
     const admin = adminSupabase();
@@ -35,7 +38,7 @@ export async function GET(request: NextRequest) {
     if (storeError) throw storeError;
     const { error: bindError } = await admin.rpc("club_bind_replacement_gocardless_mandate", { p_request_id: requestId, p_mandate_id: mandateId, p_customer_id: flow.links.customer });
     if (bindError) throw bindError;
-    const mandate = await retrieveGoCardlessMandate(mandateId);
+    const mandate = await retrieveGoCardlessMandate(mandateId, fetch, account);
     if (mandate.status === "active") {
       const { error: eventError } = await admin.rpc("club_record_join_provider_event", {
         p_request_id: requestId, p_provider_type: "gocardless", p_provider_event_key: `redirect-flow:${flowId}:active`,
