@@ -1,6 +1,30 @@
 -- Tighten overlap detection after the audited Stripe history migration.
 -- Existing attempt rows are not evidence of a completed R12 payment.
 begin;
+-- Reclassify historical Stripe rows using outcome evidence, including any
+-- refund/dispute events already represented by the commerce event ledger.
+update public.club_provider_financial_transactions t
+set r12_duplicate=false
+where t.provider_type='stripe' and t.event_kind='payment' and t.r12_duplicate
+  and t.payment_intent_reference is not null
+  and not exists(select 1 from public.club_payment_attempts a
+    where a.stripe_merchant_entity=t.provider_account_key and a.stripe_payment_intent_id=t.payment_intent_reference and a.status='paid')
+  and not exists(select 1 from public.club_membership_join_requests j
+    where j.stripe_merchant_entity=t.provider_account_key and j.stripe_payment_intent_id=t.payment_intent_reference
+      and j.upfront_payment_state='confirmed' and not j.stripe_initial_charge_reversed)
+  and not exists(select 1 from public.club_stripe_commerce_events e
+    where e.merchant_entity=t.provider_account_key and e.payment_intent_id=t.payment_intent_reference and e.event_type='checkout_paid');
+
+update public.club_provider_financial_transactions t
+set r12_duplicate=true
+where t.provider_type='stripe' and not t.r12_duplicate and t.payment_intent_reference is not null
+  and ((t.event_kind='refund' and exists(select 1 from public.club_stripe_commerce_events e
+      where e.merchant_entity=t.provider_account_key and e.payment_intent_id=t.payment_intent_reference
+        and e.event_type='charge_refunded' and coalesce(e.refunded_minor,0)>=t.amount_minor))
+    or (t.event_kind='dispute' and exists(select 1 from public.club_stripe_commerce_events e
+      where e.merchant_entity=t.provider_account_key and e.payment_intent_id=t.payment_intent_reference
+        and e.event_type in ('dispute_opened','dispute_closed'))));
+
 do $fix$
 declare fn regprocedure; definition text; patched text;
   old_block text; new_block text;

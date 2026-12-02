@@ -23,7 +23,7 @@ begin
   end if;
   select checksum into existing from public.r12_schema_migrations
     where migration_name='supabase/migrations/2027-03-04-stripe-financial-history-deduplication-safety.sql';
-  if existing is not null and existing<>'82965500ce5ed684bd15b1292924190f8d4717642d84a270b61dcf459987da17' then
+  if existing is not null and existing<>'31bfc710e04a734073bbd4fab9be28d8a00d1b84394796bb97a946371c74e3b7' then
     raise exception 'Stripe deduplication safety migration checksum mismatch';
   end if;
 end;
@@ -31,13 +31,13 @@ $preflight$;
 insert into public.r12_schema_migrations(migration_name,checksum,source,note)
 values
  ('supabase/migrations/2027-03-03-stripe-provider-financial-history.sql','c3f91aa27203e075c7c65472faacb1b7cbdcadbf53bf597e2625aac000bd2139','manual-supabase-sql-editor','Stripe provider financial history after independent postflight'),
- ('supabase/migrations/2027-03-04-stripe-financial-history-deduplication-safety.sql','82965500ce5ed684bd15b1292924190f8d4717642d84a270b61dcf459987da17','manual-supabase-sql-editor','Stripe commerce overlap safeguards after independent postflight')
+ ('supabase/migrations/2027-03-04-stripe-financial-history-deduplication-safety.sql','31bfc710e04a734073bbd4fab9be28d8a00d1b84394796bb97a946371c74e3b7','manual-supabase-sql-editor','Stripe commerce overlap safeguards after independent postflight')
 on conflict (migration_name) do nothing;
 do $verify$
 begin
   if (select count(*) from public.r12_schema_migrations where
     (migration_name='supabase/migrations/2027-03-03-stripe-provider-financial-history.sql' and checksum='c3f91aa27203e075c7c65472faacb1b7cbdcadbf53bf597e2625aac000bd2139')
-    or (migration_name='supabase/migrations/2027-03-04-stripe-financial-history-deduplication-safety.sql' and checksum='82965500ce5ed684bd15b1292924190f8d4717642d84a270b61dcf459987da17'))<>2 then
+    or (migration_name='supabase/migrations/2027-03-04-stripe-financial-history-deduplication-safety.sql' and checksum='31bfc710e04a734073bbd4fab9be28d8a00d1b84394796bb97a946371c74e3b7'))<>2 then
     raise exception 'Stripe migration ledger registration failed';
   end if;
 end;
