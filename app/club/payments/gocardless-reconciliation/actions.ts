@@ -4,7 +4,7 @@ import { adminSupabase } from "@/lib/supabase-admin";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext } from "@/lib/club-server-context";
 import { MADHOUSE_ORGANISATION_ID } from "@/lib/stripe-live-test";
-import { buildGoCardlessMandateOnlyCandidates, classifyGoCardlessMatches, groupGoCardlessProviderRecords, GoCardlessAccountReadError, normalizeGoCardlessImportSourceRow, prepareGoCardlessFinancialImport, readGoCardlessAccountConfig, retrieveGoCardlessAccountResources, type GoCardlessAccountKey, type GoCardlessImportSourceRow, type GoCardlessLocalReference } from "@/lib/gocardless-account-reconciliation";
+import { buildGoCardlessMandateOnlyCandidates, classifyGoCardlessMatches, groupGoCardlessProviderRecords, GoCardlessAccountReadError, normalizeGoCardlessImportSourceRow, prepareGoCardlessFinancialImport, readGoCardlessAccountConfig, resolveGoCardlessImportCustomerIdentity, retrieveGoCardlessAccountResources, type GoCardlessAccountKey, type GoCardlessImportSourceRow, type GoCardlessLocalReference } from "@/lib/gocardless-account-reconciliation";
 
 type AccountStatus = { account: GoCardlessAccountKey; configured: boolean; resources?: { customers: number; mandates: number; subscriptions: number; payments: number }; reads?: Awaited<ReturnType<typeof retrieveGoCardlessAccountResources>>["reads"]; error?: string };
 type CompleteIdentityEvidence = {
@@ -37,7 +37,7 @@ async function readAllPages<T>(readPage: (from: number, to: number) => Promise<{
  * recheck. Profiles define the person/venue; import rows only corroborate it. */
 async function loadCompleteIdentityEvidence(organisationId: string): Promise<CompleteIdentityEvidence> {
   const admin = adminSupabase();
-  const [customerResult, sourceResult, locationResult] = await Promise.all([
+  const [customerResult, sourceResult, locationResult, identityResult] = await Promise.all([
     readAllPages(async (from, to) => await admin.from("club_customers")
       .select("id,user_id,display_name,first_name,last_name,email,preferred_location_id", { count: "exact" })
       .eq("organisation_id", organisationId).order("id", { ascending: true }).range(from, to)),
@@ -47,20 +47,28 @@ async function loadCompleteIdentityEvidence(organisationId: string): Promise<Com
     readAllPages(async (from, to) => await admin.from("club_locations")
       .select("id,name", { count: "exact" }).eq("organisation_id", organisationId)
       .order("id", { ascending: true }).range(from, to)),
+    readAllPages(async (from, to) => await admin.from("club_member_import_identities")
+      .select("source_member_reference,customer_id", { count: "exact" })
+      .eq("organisation_id", organisationId).eq("source_system", "clubmanager")
+      .order("id", { ascending: true }).range(from, to)),
   ]);
-  const failure = customerResult.error ?? sourceResult.error ?? locationResult.error;
+  const failure = customerResult.error ?? sourceResult.error ?? locationResult.error ?? identityResult.error;
   if (failure) return { customers: [], sourceRows: [], customerCount: customerResult.count, sourceRowCount: sourceResult.count, error: failure.code ?? "READ_FAILED" };
   const customers = customerResult.rows as CompleteIdentityEvidence["customers"];
   const source = sourceResult.rows as Array<{ imported_customer_id: string | null; home_location_id: string | null; normalized_values: unknown; raw_values: unknown }>;
   const locations = new Map((locationResult.rows as Array<{ id: string; name: string }>).map(row => [row.id, row.name]));
+  const identities = (identityResult.rows as Array<{ source_member_reference: string; customer_id: string }>).map(row => ({
+    sourceMemberReference: row.source_member_reference, customerId: row.customer_id,
+  }));
   const customersById = new Map(customers.map(customer => [customer.id, customer]));
   const normalizedRows = source.map(row => {
     const values = row.normalized_values && typeof row.normalized_values === "object" ? row.normalized_values as Record<string, unknown> : {};
     const raw = row.raw_values && typeof row.raw_values === "object" ? row.raw_values as Record<string, unknown> : {};
-    const customer = row.imported_customer_id ? customersById.get(row.imported_customer_id) : null;
     const sourceLocation = row.home_location_id ? locations.get(row.home_location_id) ?? null : null;
-    const preferredLocation = customer?.preferred_location_id ? locations.get(customer.preferred_location_id) ?? null : null;
     const imported = normalizeGoCardlessImportSourceRow(row.imported_customer_id, values, raw);
+    const resolvedIdentity = resolveGoCardlessImportCustomerIdentity(row.imported_customer_id, imported.legacyReference, identities);
+    const customer = resolvedIdentity.customerId ? customersById.get(resolvedIdentity.customerId) : null;
+    const preferredLocation = customer?.preferred_location_id ? locations.get(customer.preferred_location_id) ?? null : null;
     const customerName = customer?.display_name?.trim() || [customer?.first_name, customer?.last_name].filter(Boolean).join(" ").trim();
     const normalizeName = (value: string) => value.normalize("NFKC").toLocaleLowerCase("en-GB").replace(/[^a-z0-9]/g, "");
     const sourceNameConflicts = Boolean(customerName && imported.memberLabel && normalizeName(customerName) !== normalizeName(imported.memberLabel));
@@ -77,7 +85,7 @@ async function loadCompleteIdentityEvidence(organisationId: string): Promise<Com
     return { ...imported, memberLabel: customer ? customerName || null : imported.memberLabel || null,
       email: customer ? customer.email?.trim() || null : imported.email || null,
       homeLocation: preferredLocation || sourceLocation || imported.homeLocation || null,
-      evidenceConflict: sourceNameConflicts || sourceEmailConflicts || sourceVenueConflicts,
+      evidenceConflict: resolvedIdentity.conflict || sourceNameConflicts || sourceEmailConflicts || sourceVenueConflicts,
       venueEvidenceConflict: sourceVenueConflicts };
   });
   // Profiles without retained import rows remain in the identity dataset but

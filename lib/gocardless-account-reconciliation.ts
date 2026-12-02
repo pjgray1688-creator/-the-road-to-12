@@ -110,6 +110,22 @@ export function normalizeGoCardlessImportSourceRow(
   };
 }
 
+/** Resolve an import row to an existing Club customer only through its saved
+ * imported_customer_id or the unique ClubManager legacy-reference crosswalk.
+ * A disagreement is surfaced as a conflict and never silently reassigned. */
+export function resolveGoCardlessImportCustomerIdentity(
+  importedCustomerId: string | null,
+  legacyReference: string | null,
+  identities: Array<{ sourceMemberReference: string; customerId: string }>,
+): { customerId: string | null; conflict: boolean } {
+  const matches = legacyReference?.trim()
+    ? [...new Set(identities.filter(row => row.sourceMemberReference === legacyReference.trim()).map(row => row.customerId))]
+    : [];
+  if (matches.length > 1) return { customerId: importedCustomerId, conflict: true };
+  if (importedCustomerId && matches.length === 1 && importedCustomerId !== matches[0]) return { customerId: importedCustomerId, conflict: true };
+  return { customerId: importedCustomerId ?? matches[0] ?? null, conflict: false };
+}
+
 /** Current provider lifecycle states are retained as one mutable transaction
  * snapshot keyed by provider account and payment ID. Never emit a second row
  * when confirmed changes to paid_out. */

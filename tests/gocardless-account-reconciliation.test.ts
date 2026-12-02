@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildGoCardlessMandateOnlyCandidates, classifyGoCardlessMatches, groupGoCardlessProviderRecords, GoCardlessAccountReadError, normalizeGoCardlessImportSourceRow, normalizeGoCardlessPaymentSnapshot, normalizeGoCardlessPaymentSnapshotResult, prepareGoCardlessFinancialImport, readGoCardlessAccountConfig, retrieveGoCardlessAccountResources, type GoCardlessImportSourceRow, type GoCardlessLocalReference } from "../lib/gocardless-account-reconciliation";
+import { buildGoCardlessMandateOnlyCandidates, classifyGoCardlessMatches, groupGoCardlessProviderRecords, GoCardlessAccountReadError, normalizeGoCardlessImportSourceRow, normalizeGoCardlessPaymentSnapshot, normalizeGoCardlessPaymentSnapshotResult, prepareGoCardlessFinancialImport, readGoCardlessAccountConfig, resolveGoCardlessImportCustomerIdentity, retrieveGoCardlessAccountResources, type GoCardlessImportSourceRow, type GoCardlessLocalReference } from "../lib/gocardless-account-reconciliation";
 import { identifyGoCardlessWebhookAccount } from "../lib/gocardless-account-webhooks";
 import { isSyntheticGoCardlessPaymentEvent } from "../lib/gocardless-recurring";
 import { createHmac } from "node:crypto";
@@ -223,6 +223,15 @@ test("Production-shaped profiles generate a review candidate when import homeLoc
   assert.equal(group.identityCandidates[0].bulkSafe, false);
   assert.equal(group.identityCandidates[0].bulkReviewEligible, true);
   assert.equal(group.identityReviewState, "candidate");
+});
+
+test("legacy import identity crosswalk attaches source rows to one actual Club customer without guessing", () => {
+  const identities = [{ sourceMemberReference: "MAD10999", customerId: "customer-verified" }];
+  assert.deepEqual(resolveGoCardlessImportCustomerIdentity(null, "MAD10999", identities), { customerId: "customer-verified", conflict: false });
+  assert.deepEqual(resolveGoCardlessImportCustomerIdentity("customer-verified", "MAD10999", identities), { customerId: "customer-verified", conflict: false });
+  assert.deepEqual(resolveGoCardlessImportCustomerIdentity("other-customer", "MAD10999", identities), { customerId: "other-customer", conflict: true });
+  assert.deepEqual(resolveGoCardlessImportCustomerIdentity(null, "UNKNOWN", identities), { customerId: null, conflict: false });
+  assert.deepEqual(resolveGoCardlessImportCustomerIdentity(null, "MAD10999", [...identities, { sourceMemberReference: "MAD10999", customerId: "second-customer" }]), { customerId: null, conflict: true });
 });
 
 test("corroborated match suggestions reject shared emails, household markers, duplicate provider customers and venue mismatch", () => {

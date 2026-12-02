@@ -34,6 +34,8 @@ test("matching preview and approval use a complete paginated Club profile and im
   assert.match(action, /\.order\("id", \{ ascending: true \}\)\.range\(from, to\)/);
   assert.match(action, /club_customers[\s\S]*preferred_location_id/);
   assert.match(action, /club_member_import_rows[\s\S]*home_location_id/);
+  assert.match(action, /club_member_import_identities[\s\S]*source_member_reference,customer_id/);
+  assert.match(action, /resolveGoCardlessImportCustomerIdentity/);
   assert.match(action, /async function readIdentityEvidence\(organisationId: string\)[\s\S]*loadCompleteIdentityEvidence\(organisationId\)/);
   assert.doesNotMatch(action, /limit\(5000\)/);
   assert.match(action, /matchingSummary: buildMatchingSummary/);
