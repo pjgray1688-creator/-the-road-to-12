@@ -24,6 +24,16 @@ test("member booking uses authenticated entitlement, reusable-credit, Stripe, an
   assert.match(manifest, /2027-01-04-madhouse-class-booking-fail-closed\.sql/);
 });
 
+test("class checkout failure diagnostics report only a safe server stage and provider metadata", () => {
+  assert.match(memberAction, /stage: checkoutStage/);
+  assert.match(memberAction, /stripeStatus: stripeError\?\.status/);
+  assert.match(memberAction, /stripePermission: stripeError\?\.missingPermission/);
+  assert.match(memberAction, /class_booking_checkout_attach/);
+  assert.match(memberAction, /class_booking_abort/);
+  assert.doesNotMatch(memberAction, /console\.error\([^\n]*(?:secretKey|authorization|session\.url|error\.message)/i);
+  assert.match(memberAction, /STRIPE_PRODUCTS_SERVICES_CLASS_WEBHOOK_SECRET|createStripeClassCheckoutSession/);
+});
+
 test("member timetable displays confirmed PAYG options and credit choices", () => {
   assert.match(memberUi, /PAYG pricing is temporarily unavailable/);
   assert.match(memberUi, /Use included weekly class/);
@@ -32,6 +42,8 @@ test("member timetable displays confirmed PAYG options and credit choices", () =
   assert.match(memberUi, /Cash on arrival/);
   assert.doesNotMatch(memberUi, /Stripe|Cash · £10 due/);
   assert.doesNotMatch(memberUi, /disabled title=/);
+  assert.match(memberUi, /<div className="member-class-payment-options"><h3>Book this class<\/h3>\{message \? <p className="error-text" role="alert">/);
+  assert.doesNotMatch(memberUi, /member-class-list">\s*\{message && <p className="error-text" role="alert">/);
 });
 
 test("no membership class entitlement or transformation class credit is inferred", () => {

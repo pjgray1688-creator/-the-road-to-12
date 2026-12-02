@@ -5,8 +5,10 @@ import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext } from "@/lib/club-server-context";
 import type { ClubClassBooking } from "@/lib/club-operations";
 import { createStripeClassCheckoutSession, expireStripeClassCheckoutSession, retrieveStripeClassCheckoutSession } from "@/lib/stripe-join-provider";
+import { StripeMerchantApiError, StripeMerchantNetworkError } from "@/lib/stripe-merchant";
 import { siteUrl } from "@/lib/site-url";
 type Result = { ok: true; booking: ClubClassBooking } | { ok: false; error: string };
+const safeCode = (value: unknown) => typeof value === "string" && /^[0-9A-Z_]{1,64}$/.test(value) ? value : undefined;
 async function context() { const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser(); if (!user) return undefined; const organisation = await resolveClubOrganisationContext(client, user.id); return organisation ? { ...organisation, client, userId: user.id } : undefined; }
 export async function bookMemberClassAction(input: { sessionId: string; funding: "included" | "class_credit" | "stripe" | "cash" }): Promise<Result & { checkoutUrl?: string; message?: string }> {
   try {
@@ -26,19 +28,48 @@ export async function bookMemberClassAction(input: { sessionId: string; funding:
       }
       const checkoutId = row.stripe_checkout_session_id ? String(row.stripe_checkout_session_id) : undefined;
       if (checkoutId) {
+        let checkoutStage = "stripe_session_retrieve";
+        try {
         const existing = await retrieveStripeClassCheckoutSession(checkoutId);
         if (existing.status === "open" && existing.url) return { ok: true, booking, checkoutUrl: existing.url };
         if (existing.status === "complete") return { ok: true, booking, message: "Stripe is verifying payment. Your booking will confirm after the signed webhook arrives." };
         return { ok: false, error: "The previous Stripe checkout is no longer open. Ask reception to release the pending reservation before trying again." };
+        } catch (error) {
+          console.error("Member class checkout recovery failed", {
+            stage: checkoutStage,
+            stripeStatus: error instanceof StripeMerchantApiError ? error.safe.status : undefined,
+            stripeType: error instanceof StripeMerchantApiError ? error.safe.type : undefined,
+            stripeCode: error instanceof StripeMerchantApiError ? error.safe.code : undefined,
+            stripePermission: error instanceof StripeMerchantApiError ? error.safe.missingPermission : undefined,
+            networkFailure: error instanceof StripeMerchantNetworkError,
+          });
+          return { ok: false, error: "The existing secure checkout could not be verified. Please try again later or ask reception for help." };
+        }
       }
+      let checkoutStage = "stripe_session_create";
       try {
         const session = await createStripeClassCheckoutSession({ bookingId: booking.id, sessionId: booking.sessionId, amountMinor: Number(row.payment_amount_minor), currency: String(row.payment_currency), successUrl: `${siteUrl()}/club/classes?payment=returned`, cancelUrl: `${siteUrl()}/club/classes?payment=cancelled` });
-        if (!session.id || !session.url || session.amount_total !== 1000 || session.payment_status !== "unpaid") throw new Error("Stripe checkout did not match the class price.");
+        checkoutStage = "stripe_session_validate";
+        if (!session.id || !session.url || session.amount_total !== 1000 || session.payment_status !== "unpaid") throw new Error("class_session_contract_mismatch");
+        checkoutStage = "class_booking_checkout_attach";
         const { error: attachError } = await resolved.client.rpc("club_attach_class_stripe_checkout", { p_booking_id: booking.id, p_checkout_id: session.id, p_payment_intent_id: session.payment_intent });
-        if (attachError) throw new Error("Checkout could not be linked to the booking.");
+        if (attachError) throw Object.assign(new Error("class_checkout_attach_failed"), { code: attachError.code });
         return { ok: true, booking, checkoutUrl: session.url };
-      } catch {
-        await resolved.client.rpc("club_abort_class_stripe_booking", { p_booking_id: booking.id, p_reason: "checkout_creation_failed" });
+      } catch (error) {
+        const stripeError = error instanceof StripeMerchantApiError ? error.safe : undefined;
+        console.error("Member class Stripe checkout failed", {
+          stage: checkoutStage,
+          code: safeCode((error as { code?: unknown } | null)?.code),
+          stripeStatus: stripeError?.status,
+          stripeType: stripeError?.type,
+          stripeCode: stripeError?.code,
+          stripePermission: stripeError?.missingPermission,
+          networkFailure: error instanceof StripeMerchantNetworkError,
+          contractMismatch: error instanceof Error && error.message === "class_session_contract_mismatch",
+        });
+        checkoutStage = "class_booking_abort";
+        const { error: abortError } = await resolved.client.rpc("club_abort_class_stripe_booking", { p_booking_id: booking.id, p_reason: "checkout_creation_failed" });
+        if (abortError) console.error("Member class pending reservation cleanup failed", { stage: checkoutStage, code: safeCode(abortError.code) });
         return { ok: false, error: "Stripe checkout could not be started. No booking was confirmed; no payment was recorded." };
       }
     }
