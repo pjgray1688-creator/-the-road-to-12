@@ -44,7 +44,7 @@ begin
       or attribute_count <> key_count or not has_predicate then
       raise exception 'Stripe conflict repair preflight: unique index properties differ';
     end if;
-    select array_agg(a.attname order by k.ordinality)
+    select array_agg(a.attname::text order by k.ordinality)
       into actual_columns
     from pg_index i
     cross join lateral unnest(i.indkey::smallint[]) with ordinality as k(attnum, ordinality)
@@ -70,7 +70,7 @@ begin
       and i.indisunique and i.indisvalid and i.indpred is null
       and i.indnkeyatts=2 and i.indnatts=2
       and (
-        select array_agg(a.attname order by k.ordinality)
+        select array_agg(a.attname::text order by k.ordinality)
         from unnest(i.indkey::smallint[]) with ordinality as k(attnum, ordinality)
         left join pg_attribute a on a.attrelid=i.indrelid and a.attnum=k.attnum
         where k.ordinality<=i.indnkeyatts
