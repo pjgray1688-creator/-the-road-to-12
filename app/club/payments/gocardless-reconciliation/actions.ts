@@ -64,15 +64,29 @@ export async function readGoCardlessReconciliationAction(organisationId: string)
   }
   const membershipChoicesResult = await admin.from("club_memberships").select("id,product_id,status")
     .eq("organisation_id", organisationId).eq("status", "active").limit(1500);
-  if (membershipChoicesResult.error) return { ok: false as const, error: "Membership choices could not be read. No records were changed.", accounts: accountStatuses };
+  let membershipChoicesAvailable = !membershipChoicesResult.error;
+  let membershipChoicesFailure: string | null = null;
+  if (membershipChoicesResult.error) {
+    membershipChoicesFailure = "active_memberships";
+    console.error("GoCardless reconciliation member-choice read failed", { stage: membershipChoicesFailure, code: safeSqlState(membershipChoicesResult.error) });
+  }
   const membershipChoices = membershipChoicesResult.data ?? [];
   const membershipIds = membershipChoices.map(row => row.id);
-  const [holdersResult, customersResult, productsResult] = await Promise.all([
+  const [holdersResult, customersResult, productsResult] = membershipChoicesAvailable ? await Promise.all([
     membershipIds.length ? admin.from("club_membership_holders").select("membership_id,user_id").eq("organisation_id", organisationId).in("membership_id", membershipIds) : Promise.resolve({ data: [], error: null }),
     admin.from("club_customers").select("id,user_id,display_name").eq("organisation_id", organisationId).not("user_id", "is", null).limit(1500),
     admin.from("club_products").select("id,name").eq("organisation_id", organisationId).limit(1000),
-  ]);
-  if (holdersResult.error || customersResult.error || productsResult.error) return { ok: false as const, error: "Verified membership choices could not be read. No records were changed.", accounts: accountStatuses };
+  ]) : [
+    { data: [], error: null }, { data: [], error: null }, { data: [], error: null },
+  ] as const;
+  const choiceReadFailure = holdersResult.error ? ["membership_holders", holdersResult.error] as const
+    : customersResult.error ? ["linked_customers", customersResult.error] as const
+      : productsResult.error ? ["membership_products", productsResult.error] as const : null;
+  if (choiceReadFailure) {
+    membershipChoicesAvailable = false;
+    membershipChoicesFailure = choiceReadFailure[0];
+    console.error("GoCardless reconciliation member-choice read failed", { stage: membershipChoicesFailure, code: safeSqlState(choiceReadFailure[1]) });
+  }
   const customersByUser = new Map<string, Array<{ id: string; display_name: string | null }>>();
   for (const customer of customersResult.data ?? []) {
     if (!customer.user_id) continue;
@@ -177,6 +191,8 @@ export async function readGoCardlessReconciliationAction(organisationId: string)
     },
     matches: matches.slice(0, 500),
     memberChoices,
+    membershipChoicesAvailable,
+    membershipChoicesUnavailableMessage: membershipChoicesAvailable ? null : "Provider records were retrieved, but verified R12 membership choices are unavailable. Arrangement and payment import actions are disabled until this is resolved.",
     importCandidates,
     previewOnly: true as const,
     note: "Provider records are fetched live and compared only by exact provider references. Explicitly reviewed arrangement registration and confirmed historical-payment import are separate audited actions; neither contacts the provider to create a collection.",

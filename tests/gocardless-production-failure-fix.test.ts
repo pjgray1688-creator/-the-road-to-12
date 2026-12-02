@@ -23,7 +23,13 @@ test("reconciliation identifies the failed local read and still reports independ
   assert.match(reconciliation, /GoCardless reconciliation billing read failed/);
   assert.match(reconciliation, /stage, code: safeSqlState\(error\)/);
   assert.match(reconciliation, /accounts: accountStatuses/);
+  assert.match(reconciliation, /GoCardless reconciliation member-choice read failed/);
+  assert.match(reconciliation, /membershipChoicesAvailable,/);
+  assert.match(reconciliation, /membershipChoicesUnavailableMessage/);
+  assert.doesNotMatch(reconciliation, /membershipChoicesResult\.error\) return \{ ok: false/);
   assert.doesNotMatch(reconciliation, /console\.(?:error|warn)\([^\n]*error\.message/i);
+  assert.match(readFileSync("components/gocardless-reconciliation-panel.tsx", "utf8"), /result\.membershipChoicesAvailable \? result\.importCandidates/);
+  assert.match(readFileSync("components/gocardless-reconciliation-panel.tsx", "utf8"), /account\.resources \? `Customers/);
 });
 
 test("read grant is limited to service_role and the existing three billing reference tables", () => {
