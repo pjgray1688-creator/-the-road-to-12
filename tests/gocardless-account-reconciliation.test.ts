@@ -34,8 +34,8 @@ test("read-only account retrieval follows provider cursors and returns only reda
     const url = new URL(String(input));
     calls.push(`${url.pathname}${url.search}`);
     const kind = url.pathname.split("/").pop()!;
-    if (url.searchParams.has("after")) return Response.json({ [kind]: [{ id: `${kind}-2`, status: "active", links: { customer: "CU-2", mandate: "MD-2" }, email: "must-not-leak@example.test" }], meta: { cursors: { after: null } } });
-    return Response.json({ [kind]: [{ id: `${kind}-1`, status: "active", amount: 1500, currency: "gbp", charge_date: "2026-12-02", links: { customer: "CU-1", mandate: "MD-1", subscription: "SB-1" }, email: "must-not-leak@example.test" }], meta: { cursors: { after: "cursor-1" } } });
+    if (url.searchParams.has("after")) return Response.json({ [kind]: [{ id: `${kind}-2`, status: "active", links: { customer: "CU-2", mandate: "MD-2" }, email: "must-not-leak@example.test", metadata: { MemberNumber: "MEMBER-2", MembershipId: "RECORD-2" } }], meta: { cursors: { after: null } } });
+    return Response.json({ [kind]: [{ id: `${kind}-1`, status: "active", amount: 1500, currency: "gbp", charge_date: "2026-12-02", links: { customer: "CU-1", mandate: "MD-1", subscription: "SB-1" }, email: "must-not-leak@example.test", metadata: { MemberId: "MAD-1" } }], meta: { cursors: { after: "cursor-1" } } });
   }) as typeof fetch;
   const original = { token: process.env.GOCARDLESS_CARLTON_ACCESS_TOKEN, secret: process.env.GOCARDLESS_CARLTON_WEBHOOK_SECRET, env: process.env.GOCARDLESS_CARLTON_ENVIRONMENT };
   process.env.GOCARDLESS_CARLTON_ACCESS_TOKEN = "fake-token";
@@ -48,6 +48,8 @@ test("read-only account retrieval follows provider cursors and returns only reda
     assert.equal(snapshot.resources.customers.length, 2);
     assert.equal(snapshot.resources.payments[0].amountMinor, 1500);
     assert.equal(snapshot.resources.customers[0].email, "must-not-leak@example.test");
+    assert.equal(snapshot.resources.customers[0].legacyMemberReference, "MAD-1");
+    assert.equal(snapshot.resources.customers[1].legacyMemberReference, null, "MembershipNumber and MembershipId are not ClubManager MemberId");
     assert.equal(snapshot.resources.payments[0].email, undefined);
     assert.equal(calls.filter(url => url.includes("after=cursor-1")).length, 4);
     assert.equal(calls.every(url => url.startsWith("/customers?") || url.startsWith("/mandates?") || url.startsWith("/subscriptions?") || url.startsWith("/payments?")), true);
@@ -117,7 +119,7 @@ test("payments without a direct customer link resolve strictly through their acc
     const candidate = buildGoCardlessMandateOnlyCandidates([{ account: snapshot.account, resources: snapshot.resources }], [source], []);
     assert.equal(candidate.length, 1);
     const metadataSource = normalizeGoCardlessImportSourceRow("club-customer-123", {
-      fullName: "A Member Example", membershipName: "Standard Monthly", billingAmount: "29.99",
+      memberId: "MAD10001", fullName: "A Member Example", membershipName: "Standard Monthly", billingAmount: "29.99",
       billingInterval: "monthly", nextPaymentDate: "2026-12-15", legacyReference: "MAD10001", homeLocation: "Madhouse Carlton",
     });
     assert.equal(buildGoCardlessMandateOnlyCandidates([{ account: snapshot.account, resources: snapshot.resources }], [metadataSource], [])[0]?.identityEvidence, "verified_provider_metadata");
@@ -157,7 +159,7 @@ test("GoCardless ClubManager MemberId metadata proposes only a unique same-venue
     subscriptions: [], payments: [],
   };
   const source = normalizeGoCardlessImportSourceRow("club-customer-2", {
-    legacyReference: "MAD200", fullName: "Member Two", membershipName: "Standard Monthly",
+    memberId: "MAD200", legacyReference: "MAD200", fullName: "Member Two", membershipName: "Standard Monthly",
     billingAmount: "25.00", billingInterval: "monthly", nextPaymentDate: "2026-12-15", homeLocation: "Madhouse Carlton",
   });
   const [group] = groupGoCardlessProviderRecords([{ account: "carlton", resources }], [source]);
@@ -171,6 +173,30 @@ test("GoCardless ClubManager MemberId metadata proposes only a unique same-venue
   assert.equal(buildGoCardlessMandateOnlyCandidates([{ account: "carlton", resources }], [{ ...source, householdReference: "HOUSE-1" }], []).length, 0);
   const conflict = { ...resources, mandates: [{ ...resources.mandates[0], legacyMemberReference: "MAD201" }] };
   assert.equal(buildGoCardlessMandateOnlyCandidates([{ account: "carlton", resources: conflict }], [source], []).length, 0);
+  const membershipNumberOnly = normalizeGoCardlessImportSourceRow("club-customer-2", {
+    membershipNumber: "MAD200", membershipRecordId: "MAD200", legacyReference: "MAD200", fullName: "Member Two", homeLocation: "Madhouse Carlton",
+  });
+  assert.equal(buildGoCardlessMandateOnlyCandidates([{ account: "carlton", resources }], [membershipNumberOnly], []).length, 0,
+    "MembershipNumber/MembershipId are not interchangeable with ClubManager MemberId");
+});
+
+test("corroborated email, full name and venue produce a review-only candidate, never a bulk-safe identity", () => {
+  const resources = {
+    customers: [{ ...baseResource("CU-CORROBORATED", "active"), displayName: "Alex Member", email: "alex@example.test" }],
+    mandates: [{ ...baseResource("MD-CORROBORATED", "active"), customerId: "CU-CORROBORATED", amountMinor: 1500, currency: "GBP", frequency: "monthly" as const }], subscriptions: [], payments: [],
+  };
+  const one = normalizeGoCardlessImportSourceRow("club-customer-a", {
+    fullName: "Alex Member", email: "ALEX@example.test", homeLocation: "Madhouse Carlton", membershipName: "Standard Monthly", billingAmount: "15.00", billingInterval: "monthly",
+  });
+  const [group] = groupGoCardlessProviderRecords([{ account: "carlton", resources }], [one]);
+  assert.equal(group.identityCandidates.length, 1);
+  assert.equal(group.identityCandidates[0].matchBasis, "corroborated_identity");
+  assert.equal(group.identityCandidates[0].bulkSafe, false);
+  assert.ok(group.identityCandidates[0].evidence.includes("Imported recurring amount and interval agree with a provider mandate"));
+  const collision = normalizeGoCardlessImportSourceRow("club-customer-b", {
+    fullName: "Alex Member", email: "alex@example.test", homeLocation: "Madhouse Carlton",
+  });
+  assert.equal(groupGoCardlessProviderRecords([{ account: "carlton", resources }], [one, collision])[0].identityCandidates.length, 0);
 });
 
 test("conflicting imported customer or legacy references remain manual review, including repeated provider mandate rows", () => {

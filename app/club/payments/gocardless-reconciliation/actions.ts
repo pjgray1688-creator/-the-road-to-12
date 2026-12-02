@@ -59,7 +59,20 @@ export async function readGoCardlessReconciliationAction(organisationId: string)
     const raw = row.raw_values && typeof row.raw_values === "object" ? row.raw_values as Record<string, unknown> : {};
     return normalizeGoCardlessImportSourceRow(typeof row.imported_customer_id === "string" ? row.imported_customer_id : null, values, raw);
   });
-  const providerGroups = groupGoCardlessProviderRecords(snapshots.map(snapshot => ({ account: snapshot.account, resources: snapshot.resources })), sourceRows);
+  const unlinkedProviderGroups = groupGoCardlessProviderRecords(snapshots.map(snapshot => ({ account: snapshot.account, resources: snapshot.resources })), sourceRows);
+  const identityLinksResult = await admin.rpc("club_list_gocardless_customer_identity_links", {
+    p_actor_user_id: user.id, p_organisation_id: organisationId,
+  });
+  const identityLinks = identityLinksResult.data && typeof identityLinksResult.data === "object"
+    ? (identityLinksResult.data as { links?: Array<{ account_key?: string; provider_customer_reference?: string; customer_id?: string }> }).links ?? []
+    : [];
+  const linkedByProvider = new Map(identityLinks.flatMap(link =>
+    (link.account_key === "carlton" || link.account_key === "rotherham") && typeof link.provider_customer_reference === "string" && typeof link.customer_id === "string"
+      ? [[`${link.account_key}:${link.provider_customer_reference}`, link.customer_id] as const] : []));
+  const providerGroups = unlinkedProviderGroups.map(group => {
+    const linkedCustomerId = linkedByProvider.get(`${group.account}:${group.customerReference}`) ?? null;
+    return { ...group, linkedCustomerId, identityCandidates: linkedCustomerId || identityLinksResult.error ? [] : group.identityCandidates };
+  });
   const failedBillingRead = [
     ["arrangements", arrangementsResult.error],
     ["obligations", obligationsResult.error],
@@ -195,6 +208,7 @@ export async function readGoCardlessReconciliationAction(organisationId: string)
     deployment: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ?? "local",
     accounts: accountSummaries,
     providerGroups,
+    identityLinksAvailable: !identityLinksResult.error,
     sourceEvidenceAvailable: !sourceRowsResult.error,
     sourceEvidenceUnavailableMessage: sourceRowsResult.error ? "Imported provider references could not be read; no reference-based suggestions are shown." : null,
     localArrangementCount: local.length,
@@ -427,6 +441,86 @@ export async function registerExternalGoCardlessArrangement(input: {
   } catch {
     return { ok: false as const, error: "Provider verification failed. No records were changed." };
   }
+}
+
+type ApprovedGoCardlessIdentity = { account: GoCardlessAccountKey; providerCustomerReference: string; customerId: string };
+
+async function readIdentityEvidence(organisationId: string) {
+  const accounts: GoCardlessAccountKey[] = ["carlton", "rotherham"];
+  const [snapshotResults, sourceResult] = await Promise.all([
+    Promise.allSettled(accounts.map(account => retrieveGoCardlessAccountResources(account))),
+    adminSupabase().from("club_member_import_rows").select("imported_customer_id,normalized_values,raw_values")
+      .eq("organisation_id", organisationId).not("imported_customer_id", "is", null).limit(5000),
+  ]);
+  if (sourceResult.error || snapshotResults.some(result => result.status === "rejected")) return null;
+  const snapshots = snapshotResults.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
+  const sourceRows = (sourceResult.data ?? []).map(row => normalizeGoCardlessImportSourceRow(
+    typeof row.imported_customer_id === "string" ? row.imported_customer_id : null,
+    row.normalized_values && typeof row.normalized_values === "object" ? row.normalized_values as Record<string, unknown> : {},
+    row.raw_values && typeof row.raw_values === "object" ? row.raw_values as Record<string, unknown> : {},
+  ));
+  const groups = groupGoCardlessProviderRecords(snapshots.map(snapshot => ({ account: snapshot.account, resources: snapshot.resources })), sourceRows);
+  return { snapshots, groups };
+}
+
+export async function approveGoCardlessCustomerIdentity(input: {
+  organisationId: string; account: GoCardlessAccountKey; providerCustomerReference: string; customerId: string;
+  matchBasis: "provider_member_metadata" | "imported_provider_references" | "corroborated_identity" | "manual_verified"; reason: string;
+}) {
+  const client = await serverSupabase();
+  const { data: { user } } = await client.auth.getUser();
+  if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account." };
+  const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
+  if (!context || input.organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) return { ok: false as const, error: "Only Madhouse owners and authorised managers can approve provider customer links." };
+  const reason = input.reason.trim();
+  if (reason.length < 10 || reason.length > 500) return { ok: false as const, error: "Enter the evidence reviewed and reason (10–500 characters)." };
+  const evidence = await readIdentityEvidence(input.organisationId);
+  if (!evidence) return { ok: false as const, error: "Provider and imported identity evidence could not be rechecked. No links were changed." };
+  const target = evidence.groups.find(group => group.account === input.account && group.customerReference === input.providerCustomerReference);
+  const candidate = target?.identityCandidates.find(row => row.customerId === input.customerId && row.matchBasis === input.matchBasis);
+  if (!candidate) return { ok: false as const, error: "That provider customer is no longer an unambiguous candidate for this member. Refresh and review again." };
+  if (evidence.snapshots.some(snapshot => snapshot.account !== input.account && snapshot.resources.customers.some(row => row.id === input.providerCustomerReference))) {
+    return { ok: false as const, error: "The provider customer reference also appears in the other account. Individual account review is required." };
+  }
+  const { data, error } = await adminSupabase().rpc("club_link_verified_gocardless_customer", {
+    p_actor_user_id: user.id, p_organisation_id: input.organisationId, p_account_key: input.account,
+    p_provider_customer_reference: input.providerCustomerReference, p_customer_id: input.customerId,
+    p_match_basis: input.matchBasis, p_reason: reason,
+  });
+  if (error || !data) return { ok: false as const, error: "The audited provider customer link was not saved. No collection was initiated." };
+  return { ok: true as const, result: data as { already_linked: boolean; transactions_associated: number } };
+}
+
+export async function bulkApproveGoCardlessCustomerIdentities(input: {
+  organisationId: string; selections: ApprovedGoCardlessIdentity[]; reason: string;
+}) {
+  const client = await serverSupabase();
+  const { data: { user } } = await client.auth.getUser();
+  if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account." };
+  const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
+  if (!context || input.organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) return { ok: false as const, error: "Only Madhouse owners and authorised managers can approve provider customer links." };
+  const reason = input.reason.trim();
+  if (reason.length < 10 || reason.length > 500 || !input.selections.length || input.selections.length > 100) return { ok: false as const, error: "The reviewed candidate batch or audit reason is invalid." };
+  const evidence = await readIdentityEvidence(input.organisationId);
+  if (!evidence) return { ok: false as const, error: "Provider and imported identity evidence could not be rechecked. No links were changed." };
+  const links = input.selections.map(selection => {
+    const group = evidence.groups.find(row => row.account === selection.account && row.customerReference === selection.providerCustomerReference);
+    const candidate = group?.identityCandidates.find(row => row.customerId === selection.customerId && row.matchBasis === "provider_member_metadata" && row.bulkSafe);
+    const accountCollision = evidence.snapshots.some(snapshot => snapshot.account !== selection.account
+      && snapshot.resources.customers.some(row => row.id === selection.providerCustomerReference));
+    return candidate && !accountCollision ? {
+      account: selection.account, provider_customer_reference: selection.providerCustomerReference,
+      customer_id: selection.customerId, match_basis: "provider_member_metadata",
+    } : null;
+  });
+  if (links.some(link => link === null) || new Set(input.selections.map(row => `${row.account}:${row.providerCustomerReference}`)).size !== input.selections.length) {
+    return { ok: false as const, error: "At least one selected match is no longer a unique, same-venue provider MemberId match. No links were changed." };
+  }
+  const { data, error } = await adminSupabase().rpc("club_link_verified_gocardless_customers_bulk", {
+    p_actor_user_id: user.id, p_organisation_id: input.organisationId, p_links: links, p_reason: reason,
+  });
+  if (error || !data) return { ok: false as const, error: "The audited provider customer batch was not saved. No collection was initiated." };
+  return { ok: true as const, result: data as { linked: number; already_linked: number; transactions_associated: number } };
 }
 
 function parseProviderDueAt(value: string): string {

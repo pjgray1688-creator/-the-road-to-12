@@ -7,6 +7,7 @@ const settlement = readFileSync("supabase/migrations/2027-02-27-gocardless-paid-
 const action = readFileSync("app/club/payments/gocardless-reconciliation/actions.ts", "utf8");
 const ui = readFileSync("components/gocardless-reconciliation-panel.tsx", "utf8");
 const referenceMigration = readFileSync("supabase/migrations/2027-03-01-gocardless-import-reference-normalization.sql", "utf8");
+const identityMigration = readFileSync("supabase/migrations/2027-03-02-gocardless-provider-customer-identity-links.sql", "utf8");
 
 test("membership-choice migration records only the four verified service-role SELECT grants", () => {
   for (const table of ["club_customers", "club_membership_holders", "club_memberships", "club_products"]) {
@@ -47,6 +48,28 @@ test("bulk payment import reports validation categories without logging provider
   assert.match(ui, /Rejected record checks/);
   assert.match(ui, /validationFailures/);
   assert.doesNotMatch(action, /console\.(?:log|error)\([^\n]*(?:payment|customer|mandate)Reference/i);
+});
+
+test("approved account-scoped GoCardless customer links associate existing transactions idempotently without coverage or collection changes", () => {
+  assert.match(identityMigration, /unique \(organisation_id,provider_type,provider_account_key,provider_customer_reference\)/i);
+  assert.match(identityMigration, /club_link_verified_gocardless_customers_bulk/);
+  assert.match(identityMigration, /club_list_gocardless_customer_identity_links/);
+  assert.match(identityMigration, /provider_transactions_associated/);
+  assert.match(identityMigration, /collection_control/);
+  assert.match(identityMigration, /coverage_changed',false/i);
+  assert.match(identityMigration, /new\.provider_type<>'gocardless'/);
+  assert.match(identityMigration, /new\.customer_id:=linked_customer_id;\s*new\.reconciliation_state:='matched'/);
+  assert.match(identityMigration, /set customer_id=p_customer_id,reconciliation_state='matched'/);
+  assert.match(identityMigration, /customer_id is not null and customer_id<>p_customer_id/i);
+  assert.match(identityMigration, /club_gocardless_source_member_id/);
+  assert.match(identityMigration, /'memberid','clubmanagermemberid','legacymemberid'/);
+  assert.match(identityMigration, /if a\.provider_type='gocardless'[\s\S]*financial_transactions_linked',transaction_count/);
+  assert.doesNotMatch(identityMigration, /provider_type='gocardless'[^;]*'MembershipNumber'|'MembershipNumber'[^;]*provider_type='gocardless'/i);
+  const memberIdHelper = identityMigration.split("create or replace function public.club_gocardless_source_member_id")[1]?.split("$$;")[0] ?? "";
+  assert.doesNotMatch(memberIdHelper, /membershipnumber|membershipid/i);
+  assert.match(action, /bulkApproveGoCardlessCustomerIdentities/);
+  assert.match(ui, /Bulk review exact provider MemberId matches/);
+  assert.match(ui, /Approve member match/);
 });
 
 test("historical provider imports require paid-out evidence and never alter membership status or collection control", () => {

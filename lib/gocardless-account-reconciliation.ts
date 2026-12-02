@@ -21,9 +21,11 @@ export type GoCardlessReadMetric = { httpStatus: number; pages: number; records:
 export type GoCardlessMatch = { account: GoCardlessAccountKey; resourceType: "customer" | "mandate" | "subscription" | "payment"; providerId: string; status: string; classification: "matched" | "unmatched" | "ambiguous" | "needs_account_link" | "import_review"; localArrangementIds: string[]; accountCollision: boolean; amountMinor: number | null; currency: string | null; chargeDate: string | null; providerCreatedAt: string | null };
 export type GoCardlessProviderGroup = {
   account: GoCardlessAccountKey; customerReference: string; displayName: string | null; email: string | null;
+  linkedCustomerId: string | null;
   sourceCustomerId: string | null; sourceLegacyReferences: string[]; sourceMatchState: "exact" | "metadata_review" | "conflict" | "none";
   sourceMemberLabels: string[]; sourceMembershipNames: string[]; sourceBillingAmounts: string[]; sourceBillingIntervals: string[]; sourceNextPaymentDates: string[];
   sourceHouseholdReferences: string[]; sourcePayerReferences: string[];
+  identityCandidates: Array<{ customerId: string; memberLabel: string; legacyReference: string | null; evidence: string[]; matchBasis: "provider_member_metadata" | "imported_provider_references" | "corroborated_identity"; bulkSafe: boolean }>;
   mandates: Array<{ id: string; status: string; sourceMatchState: "exact" | "conflict" | "none"; sourceCustomerIds: string[]; sourceLegacyReferences: string[]; sourceMemberLabels: string[] }>;
   paymentCount: number; paymentStatusCounts: Record<string, number>; totalsByCurrency: Record<string, { paidOutMinor: number; otherStatusMinor: number }>;
 };
@@ -44,7 +46,7 @@ export type GoCardlessMandateOnlyCandidate = {
 };
 
 export type GoCardlessImportSourceRow = {
-  customerId: string | null; memberLabel?: string | null; membershipName?: string | null;
+  customerId: string | null; memberLabel?: string | null; email?: string | null; memberId?: string | null; membershipNumber?: string | null; membershipRecordId?: string | null; membershipName?: string | null;
   billingAmount?: string | null; billingInterval?: string | null; nextPaymentDate?: string | null;
   householdReference?: string | null; payerReference?: string | null; branchReference?: string | null; homeLocation?: string | null;
   legacyReference: string | null; providerCustomerReference: string | null; providerMandateReference: string | null;
@@ -71,9 +73,22 @@ export function normalizeGoCardlessImportSourceRow(
     : typeof normalized.providerMandateReference === "string" ? normalized.providerMandateReference.trim() : "";
   const rawMandateRefs = textValues(raw, ["provider_subscription_reference", "provider_mandate_reference", "gocardless_mandate_id", "go_cardless_mandate_id", "mandate_reference"]);
   const rawMandateRef = rawMandateRefs.length === 1 ? rawMandateRefs[0] : null;
+  const rawValue = (keys: string[]) => {
+    const wanted = new Set(keys.map(key => key.normalize("NFKC").toLocaleLowerCase("en-GB").replace(/[^a-z0-9]/g, "")));
+    const found = Object.entries(raw).filter(([key, value]) => wanted.has(key.normalize("NFKC").toLocaleLowerCase("en-GB").replace(/[^a-z0-9]/g, "")) && typeof value === "string" && value.trim());
+    const distinct = [...new Set(found.map(([, value]) => (value as string).trim()))];
+    return distinct.length === 1 ? distinct[0] : null;
+  };
+  const normalizedMemberId = typeof normalized.memberId === "string" ? normalized.memberId.trim() : "";
+  const normalizedMembershipNumber = typeof normalized.membershipNumber === "string" ? normalized.membershipNumber.trim() : "";
+  const normalizedMembershipRecordId = typeof normalized.membershipRecordId === "string" ? normalized.membershipRecordId.trim() : "";
   return {
     customerId,
     memberLabel: typeof normalized.fullName === "string" ? normalized.fullName.trim() || null : [firstName, lastName].filter(Boolean).join(" ") || null,
+    email: typeof normalized.email === "string" ? normalized.email.trim().toLocaleLowerCase("en-GB") || null : null,
+    memberId: normalizedMemberId || rawValue(["MemberId", "ClubManagerMemberId", "member_id", "legacy_member_id"]),
+    membershipNumber: normalizedMembershipNumber || rawValue(["MembershipNumber", "MembershipNo", "MembershipNumberReference", "membership_number", "membership_no"]),
+    membershipRecordId: normalizedMembershipRecordId || rawValue(["MembershipId", "MembershipRecordId", "membership_id", "membership_record_id"]),
     membershipName: typeof normalized.membershipName === "string" ? normalized.membershipName : null,
     billingAmount: typeof normalized.billingAmount === "string" ? normalized.billingAmount : null,
     billingInterval: [normalized.billingInterval, normalized.frequency, raw.billing_interval, raw.billingInterval, raw.frequency, raw.payment_frequency].find(value => typeof value === "string") as string | undefined ?? null,
@@ -230,7 +245,7 @@ export function buildGoCardlessMandateOnlyCandidates(
       let identityEvidence: GoCardlessMandateOnlyCandidate["identityEvidence"] = "provider_references";
       if (source.length === 0 && metadataMemberReferences.length === 1) {
         const metadataMember = metadataMemberReferences[0];
-        const byLegacyReference = sourceRows.filter(row => row.legacyReference?.trim() === metadataMember);
+        const byLegacyReference = sourceRows.filter(row => row.memberId?.trim() === metadataMember);
         const identities = [...new Set(byLegacyReference.flatMap(row => row.customerId ? [row.customerId] : []))];
         const branchesMatch = metadataBranchReferences.length === 1
           ? byLegacyReference.length > 0 && byLegacyReference.every(row => row.branchReference?.trim() === metadataBranchReferences[0])
@@ -241,8 +256,10 @@ export function buildGoCardlessMandateOnlyCandidates(
         }
       }
       if (customer.length !== 1 || source.length === 0) continue;
-      const sourceLegacyKeys = [...new Set(source.flatMap(row => row.legacyReference?.trim() ? [row.legacyReference.trim().normalize("NFKC").toLocaleLowerCase("en-GB")] : []))];
-      if (metadataMemberReferences.length > 0 && (metadataMemberReferences.length !== 1 || sourceLegacyKeys.length !== 1 || sourceLegacyKeys[0] !== metadataMemberReferences[0].normalize("NFKC").toLocaleLowerCase("en-GB"))) continue;
+      const sourceMemberKeys = [...new Set(source.flatMap(row => row.memberId?.trim() ? [row.memberId.trim().normalize("NFKC").toLocaleLowerCase("en-GB")] : []))];
+      if (metadataMemberReferences.length > 0 && (metadataMemberReferences.length !== 1
+        || (sourceMemberKeys.length > 0 && (sourceMemberKeys.length !== 1
+          || sourceMemberKeys[0] !== metadataMemberReferences[0].normalize("NFKC").toLocaleLowerCase("en-GB"))))) continue;
       if (metadataBranchReferences.length > 0 && (metadataBranchReferences.length !== 1
         || source.some(row => row.branchReference?.trim() !== metadataBranchReferences[0]))) continue;
       if (identityEvidence === "verified_provider_metadata" && (
@@ -251,7 +268,10 @@ export function buildGoCardlessMandateOnlyCandidates(
         || source.some(row => row.providerMandateReference && row.providerMandateReference !== mandate.id)
       )) continue;
       const customerIds = [...new Set(source.flatMap(row => row.customerId ? [row.customerId] : []))];
-      const refs = [...new Set(source.flatMap(row => row.legacyReference?.trim() ? [row.legacyReference.trim()] : []))];
+      const refs = [...new Set(source.flatMap(row => {
+        const ref = identityEvidence === "verified_provider_metadata" ? row.memberId : row.legacyReference;
+        return ref?.trim() ? [ref.trim()] : [];
+      }))];
       const names = [...new Set(source.flatMap(row => row.memberLabel?.trim() ? [row.memberLabel.trim()] : []))];
       const products = [...new Set(source.flatMap(row => row.membershipName?.trim() ? [row.membershipName.trim()] : []))];
       const amounts = [...new Set(source.flatMap(row => row.billingAmount?.trim() ? [row.billingAmount.trim()] : []))];
@@ -280,7 +300,7 @@ export function buildGoCardlessMandateOnlyCandidates(
  * evidence for a manager review; this function never binds billing records. */
 export function groupGoCardlessProviderRecords(
   snapshots: Array<{ account: GoCardlessAccountKey; resources: Record<ResourceType, GoCardlessResource[]> }>,
-  sourceRows: Array<{ customerId: string | null; memberLabel?: string | null; membershipName?: string | null; billingAmount?: string | null; billingInterval?: string | null; nextPaymentDate?: string | null; householdReference?: string | null; payerReference?: string | null; branchReference?: string | null; homeLocation?: string | null; legacyReference: string | null; providerCustomerReference: string | null; providerMandateReference: string | null }>,
+  sourceRows: Array<{ customerId: string | null; memberLabel?: string | null; email?: string | null; memberId?: string | null; membershipNumber?: string | null; membershipRecordId?: string | null; membershipName?: string | null; billingAmount?: string | null; billingInterval?: string | null; nextPaymentDate?: string | null; householdReference?: string | null; payerReference?: string | null; branchReference?: string | null; homeLocation?: string | null; legacyReference: string | null; providerCustomerReference: string | null; providerMandateReference: string | null }>,
 ): GoCardlessProviderGroup[] {
   const groups: GoCardlessProviderGroup[] = [];
   for (const snapshot of snapshots) for (const customer of snapshot.resources.customers) {
@@ -290,8 +310,48 @@ export function groupGoCardlessProviderRecords(
       .filter((value): value is string => Boolean(value?.trim())).map(value => value.trim()))];
     const metadataBranches = [...new Set([customer.legacyBranchReference, ...linkedMandates.map(row => row.legacyBranchReference)]
       .filter((value): value is string => Boolean(value?.trim())).map(value => value.trim()))];
+    const identityCandidates: GoCardlessProviderGroup["identityCandidates"] = [];
+    const addCandidate = (rows: typeof sourceRows, evidence: string[], matchBasis: GoCardlessProviderGroup["identityCandidates"][number]["matchBasis"], bulkSafe: boolean) => {
+      const candidateIds = [...new Set(rows.flatMap(row => row.customerId ? [row.customerId] : []))];
+      const legacyIds = [...new Set(rows.flatMap(row => (row.memberId || row.legacyReference) ? [row.memberId || row.legacyReference!] : []))];
+      const names = [...new Set(rows.flatMap(row => row.memberLabel?.trim() ? [row.memberLabel.trim()] : []))];
+      const households = rows.some(row => row.householdReference?.trim() || row.payerReference?.trim());
+      if (candidateIds.length !== 1 || names.length !== 1 || legacyIds.length > 1 || households) return;
+      if (!identityCandidates.some(candidate => candidate.customerId === candidateIds[0])) identityCandidates.push({
+        customerId: candidateIds[0], memberLabel: names[0], legacyReference: legacyIds[0] ?? null,
+        evidence, matchBasis, bulkSafe,
+      });
+    };
+    const exactProviderRows = sourceRows.filter(row => row.providerCustomerReference === customer.id);
+    if (exactProviderRows.length) addCandidate(exactProviderRows, ["Imported provider customer reference matches exactly"], "imported_provider_references", false);
+    if (metadataMembers.length === 1) {
+      const reference = metadataMembers[0];
+      const rows = sourceRows.filter(row => row.memberId?.trim().normalize("NFKC").toLocaleLowerCase("en-GB") === reference.normalize("NFKC").toLocaleLowerCase("en-GB"));
+      const branchSafe = metadataBranches.length === 1
+        ? rows.length > 0 && rows.every(row => row.branchReference?.trim() === metadataBranches[0])
+        : metadataBranches.length === 0 && rows.length > 0 && rows.every(row => sameAccountSite(row.homeLocation, snapshot.account));
+      if (branchSafe) addCandidate(rows, ["Exact provider MemberId", "Venue agrees with account"], "provider_member_metadata", true);
+    }
+    const emailKey = customer.email?.trim().toLocaleLowerCase("en-GB");
+    const nameKey = customer.displayName ? normalisePersonName(customer.displayName) : "";
+    if (emailKey && nameKey) {
+      const rows = sourceRows.filter(row => row.email?.trim().toLocaleLowerCase("en-GB") === emailKey
+        && normalisePersonName(row.memberLabel ?? "") === nameKey && sameAccountSite(row.homeLocation, snapshot.account)
+        && !row.householdReference?.trim() && !row.payerReference?.trim());
+      if (rows.length) {
+        const evidence = ["Exact email", "Exact full name", "Venue agrees with account"];
+        const importedAmounts = [...new Set(rows.map(row => sourceAmountMinor(row.billingAmount)).filter((value): value is number => value !== null))];
+        const importedIntervals = [...new Set(rows.map(row => sourceFrequency(row.billingInterval)).filter((value): value is NonNullable<ReturnType<typeof sourceFrequency>> => value !== null))];
+        const mandateTerms = linkedMandates.filter(row => row.amountMinor !== null && row.currency === "GBP" && row.frequency && row.frequency !== "other");
+        if (importedAmounts.length === 1 && importedIntervals.length === 1
+          && mandateTerms.some(row => row.amountMinor === importedAmounts[0] && row.frequency === importedIntervals[0])) {
+          evidence.push("Imported recurring amount and interval agree with a provider mandate");
+        }
+        addCandidate(rows, evidence, "corroborated_identity", false);
+      }
+    }
     const metadataRows = directRows.length === 0 && metadataMembers.length === 1
-      ? sourceRows.filter(row => row.legacyReference?.trim().normalize("NFKC").toLocaleLowerCase("en-GB") === metadataMembers[0].normalize("NFKC").toLocaleLowerCase("en-GB")
+      ? sourceRows.filter(row => row.memberId?.trim().normalize("NFKC").toLocaleLowerCase("en-GB") === metadataMembers[0].normalize("NFKC").toLocaleLowerCase("en-GB")
         && !row.householdReference?.trim() && !row.payerReference?.trim()
         && (metadataBranches.length === 1 ? row.branchReference?.trim() === metadataBranches[0] : metadataBranches.length === 0 && sameAccountSite(row.homeLocation, snapshot.account)))
       : [];
@@ -327,6 +387,7 @@ export function groupGoCardlessProviderRecords(
     groups.push({
       account: snapshot.account, customerReference: customer.id,
       displayName: customer.displayName ?? null, email: customer.email ?? null,
+      linkedCustomerId: null,
       sourceCustomerId: candidateIds.length === 1 && legacyReferences.length <= 1 ? candidateIds[0] : null,
       sourceLegacyReferences: legacyReferences,
       sourceMatchState: candidateIds.length > 1 || legacyReferences.length > 1 ? "conflict" : metadataMatch && candidateIds.length === 1 ? "metadata_review" : candidateIds.length === 1 ? "exact" : "none",
@@ -337,11 +398,16 @@ export function groupGoCardlessProviderRecords(
       sourceNextPaymentDates: [...new Set(rows.flatMap(row => row.nextPaymentDate ? [row.nextPaymentDate] : []))],
       sourceHouseholdReferences: [...new Set(rows.flatMap(row => row.householdReference ? [row.householdReference] : []))],
       sourcePayerReferences: [...new Set(rows.flatMap(row => row.payerReference ? [row.payerReference] : []))],
+      identityCandidates,
       mandates,
       paymentCount: payments.length, paymentStatusCounts, totalsByCurrency,
     });
   }
   return groups;
+}
+
+function normalisePersonName(value: string) {
+  return value.normalize("NFKC").toLocaleLowerCase("en-GB").replace(/[^a-z0-9]/g, "");
 }
 
 const accountPrefix: Record<GoCardlessAccountKey, string> = { carlton: "GOCARDLESS_CARLTON", rotherham: "GOCARDLESS_ROTHERHAM" };
@@ -457,7 +523,10 @@ export async function retrieveGoCardlessAccountResources(account: GoCardlessAcco
       customerId: linkId(links.customer),
       mandateId: linkId(links.mandate),
       subscriptionId: linkId(links.subscription),
-      legacyMemberReference: trustedLegacyMetadata(resource.metadata, ["MemberId", "ClubManagerMemberId", "LegacyReference", "MemberNumber", "MemberNo", "MemberIdMetadata", "metadata.memberId", "metadata_memberId", "customerMetadata_memberId"]),
+      // Only explicit ClubManager MemberId metadata is eligible for exact
+      // identity matching. MembershipNumber, MembershipId and generic legacy
+      // labels describe different records and must not be substituted here.
+      legacyMemberReference: trustedLegacyMetadata(resource.metadata, ["MemberId", "ClubManagerMemberId", "MemberIdMetadata", "metadata.memberId", "metadata_memberId", "customerMetadata_memberId"]),
       legacyBranchReference: trustedLegacyMetadata(resource.metadata, ["BranchId", "ClubManagerBranchId", "BranchIdMetadata", "metadata.branchId", "metadata_branchId", "customerMetadata_branchId"]),
       amountMinor: safeAmount(resource.amount),
       currency: typeof resource.currency === "string" ? resource.currency.toUpperCase() : null,
