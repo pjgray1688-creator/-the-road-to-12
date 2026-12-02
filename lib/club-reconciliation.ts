@@ -1,5 +1,5 @@
-export type ReconciliationOrder = { id: string; created_at: string; location_id?: string | null; status: string; subtotal_minor: number; discount_minor: number; total_minor: number; currency: string; channel?: string };
-export type ReconciliationPayment = { id: string; order_id: string; created_at: string; method: string; amount_minor: number; status: string; stripe_merchant_entity?: string | null };
+export type ReconciliationOrder = { id: string; created_at: string; location_id?: string | null; status: string; subtotal_minor: number; discount_minor: number; total_minor: number; currency: string; channel?: string; club_order_items?: Array<{ product_name?: string; quantity?: number; reporting_category?: string | null }> };
+export type ReconciliationPayment = { id: string; order_id: string; created_at: string; method: string; amount_minor: number; currency?: string; status: string; stripe_merchant_entity?: string | null };
 export function classifyReconciliationOrders<T extends { status: string }>(orders: T[]) {
   const sales = orders.filter(order => ["paid", "fulfilled", "refunded"].includes(order.status));
   return { sales, attempts: orders.filter(order => !["paid", "fulfilled", "refunded"].includes(order.status)) };

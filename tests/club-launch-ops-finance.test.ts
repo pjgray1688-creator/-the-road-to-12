@@ -29,9 +29,10 @@ test("finance warning identifies incomplete consolidated sales without suppressi
   assert.match(page, /Total business income/);
   assert.match(page, /Franchise \/ membership income/);
   assert.match(page, /Total business income\", value: \"Incomplete\"/);
-  assert.match(page, /Financial report is incomplete/);
+  assert.match(page, /Combined income is incomplete/);
   assert.match(page, /title: "Glow Zone sales"/);
-  assert.match(page, /Products &amp; Services income excludes Glow Zone sales/);
+  assert.match(page, /Joining fees/);
+  assert.match(page, /Day and week passes/);
   assert.match(page, /club_finance_member_counts_secure/);
   assert.match(page, /Previous equivalent period/);
 });
@@ -39,9 +40,10 @@ test("finance warning identifies incomplete consolidated sales without suppressi
 test("Glow Zone is a headline KPI and is excluded from commerce income without an orphan summary", async () => {
   const [page, styles] = await Promise.all([read("app/club/payments/page.tsx"), read("app/globals.css")]);
   assert.match(page, /title: "Glow Zone sales", value: glowSalesUnavailable \? "Unavailable" : `£\$\{\(glowSalesMinor \/ 100\)\.toFixed\(2\)\}`/);
-  assert.match(page, /freshReceiptTotal\(payments\) - summary\.refundMinor;/);
-  assert.doesNotMatch(page, /freshReceiptTotal\(payments\) - summary\.refundMinor \+ glowSalesMinor/);
-  assert.match(page, /Confirmed non-balance commerce receipts[^"\n]*Glow Zone sales and membership income are excluded/);
+  assert.match(page, /Products & Services net sales/);
+  assert.match(page, /GoCardless reports £.*paid out/);
+  assert.match(page, /Unclassified provider payment/);
+  assert.doesNotMatch(page, /goCardlessPaidOutMinor\s*\+/);
   assert.doesNotMatch(page, /Glow Zone sales · Products &amp; Services/);
   assert.match(page, /title: "Total business income", value: "Incomplete"/);
   assert.match(page, /\{!attemptsOnly \? <>.*club-profile-grid club-finance-kpis.*cards\.map\(card=>/s);
@@ -49,6 +51,21 @@ test("Glow Zone is a headline KPI and is excluded from commerce income without a
   assert.match(styles, /\.club-finance-kpis>section\{min-width:0\}/);
   assert.match(styles, /\.club-profile-grid\.club-finance-kpis>section:last-child\{grid-column:auto\}/);
   assert.match(page, /if \(glowSalesResult\.error\) console\.error\("R12_FINANCE_READ_FAILED"/);
+});
+
+test("Finance RPC forward migration is in the release manifest and scopes all-location reads", async () => {
+  const [manifest, migration] = await Promise.all([
+    read("supabase/deployment/2026-11-22-madhouse-launch-migrations.txt"),
+    read("supabase/migrations/2027-03-03-madhouse-finance-reporting-rpcs.sql"),
+  ]);
+  assert.match(manifest, /2026-11-13-club-finance-revenue-breakdowns\.sql/);
+  assert.match(manifest, /2027-03-03-madhouse-finance-reporting-rpcs\.sql/);
+  assert.match(migration, /create or replace function public\.club_list_finance_reconciliation/);
+  assert.match(migration, /club_location_authorized\(p_organisation_id,o\.location_id\)/);
+  assert.match(migration, /create or replace function public\.club_list_glow_finance_report/);
+  assert.match(migration, /club_location_authorized\(p_organisation_id,s\.location_id\)/);
+  assert.match(migration, /revoke all on function public\.club_list_finance_reconciliation[^;]+ from public,anon,authenticated/);
+  assert.match(migration, /grant execute on function public\.club_list_glow_finance_report[^;]+ to authenticated/);
 });
 
 test("missing and contradictory Glow report payloads are not converted into zero revenue", () => {

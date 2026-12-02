@@ -8,6 +8,8 @@ export type ProviderFinanceTransaction = {
   charge_date?: string | null;
   provider_created_at?: string | null;
   reconciliation_state: string;
+  membership_id?: string | null;
+  arrangement_id?: string | null;
   customer_id?: string | null;
   member_name?: string | null;
 };
