@@ -130,6 +130,9 @@ test("Supabase operational rows map provider-neutral customer, session, booking 
   const session = mapClassSession({ id: "s", organisation_id: "o", location_id: "l", class_type_id: "t", instructor_assignment_id: "assignment-1", starts_at: "a", ends_at: "b", visibility: "public", status: "scheduled", recurrence_metadata: { series: "future" }, created_at: "a", updated_at: "a" });
   assert.equal(session.recurrenceMetadata?.series, "future"); assert.equal(session.instructorAssignmentId, "assignment-1");
   assert.equal(mapClassBooking({ id: "b", organisation_id: "o", session_id: "s", customer_id: "c", status: "confirmed", booked_at: "a", attendance_state: "pending", created_at: "a", updated_at: "a" }).attendanceState, "pending");
+  for (const status of ["cancelled", "waitlisted", "pending_payment", "cash_due", "payment_failed"] as const) {
+    assert.equal(mapClassBooking({ id: `b-${status}`, organisation_id: "o", session_id: "s", customer_id: "c", status, booked_at: "a", attendance_state: "pending", created_at: "a", updated_at: "a" }).status, status);
+  }
   const transaction = mapServiceTransaction({ id: "x", organisation_id: "o", location_id: "l", service_id: "v", quantity: 1, unit_price_minor: 500, currency: "GBP", payment_status: "paid", payment_method: "wallet", fulfilment_status: "pending", occurred_at: "a", created_at: "a", updated_at: "a" });
   assert.equal(transaction.paymentStatus, "paid"); assert.equal(transaction.fulfilmentStatus, "pending");
   assert.deepEqual(mapClassAvailability({ session_id: "s", capacity: 18, confirmed_count: 14, spaces_remaining: 4, waitlisted_count: 2, is_full: false }), { sessionId: "s", capacity: 18, confirmedCount: 14, spacesRemaining: 4, waitlistedCount: 2, isFull: false });

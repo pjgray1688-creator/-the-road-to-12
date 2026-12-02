@@ -23,7 +23,10 @@ const membershipStatuses: Membership["status"][] = ["active", "paused", "expired
 const customerStatuses: ClubCustomerStatus[] = ["guest", "member", "customer"];
 const sessionStatuses: ClubClassSessionStatus[] = ["scheduled", "cancelled", "completed"];
 const sessionVisibilities: ClubClassSessionVisibility[] = ["public", "members_only", "private"];
-const bookingStatuses: ClubClassBooking["status"][] = ["confirmed", "cancelled", "waitlisted"];
+// Keep this list aligned with the database constraint in
+// 2027-01-09-madhouse-class-payments-and-register.sql. Member Hub loads all
+// bookings, including reservations that have not yet been paid or have failed.
+const bookingStatuses: ClubClassBooking["status"][] = ["confirmed", "cancelled", "waitlisted", "pending_payment", "cash_due", "payment_failed"];
 const attendanceStates: ClubAttendanceState[] = ["pending", "checked_in", "attended", "no_show"];
 const paymentStatuses: ClubPaymentStatus[] = ["unpaid", "pending", "paid", "waived", "refunded"];
 const fulfilmentStatuses: ClubFulfilmentStatus[] = ["pending", "fulfilled", "cancelled", "failed"];
