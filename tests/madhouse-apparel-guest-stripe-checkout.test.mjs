@@ -8,6 +8,7 @@ const guestCheckoutSql = readFileSync("supabase/migrations/2026-11-05-madhouse-a
 const apparelSql = readFileSync("supabase/migrations/2026-11-04-madhouse-apparel-orders.sql", "utf8");
 const webhook = readFileSync("app/api/webhooks/stripe/products-services/route.ts", "utf8");
 const apparelClassificationFix = readFileSync("supabase/migrations/2027-02-20-madhouse-apparel-paid-order-classification.sql", "utf8");
+const apparelOutboxRetryMigration = readFileSync("supabase/migrations/2027-02-21-madhouse-apparel-email-outbox-retries.sql", "utf8");
 
 test("guest Apparel checkout creates a payment-mode session without creating a Stripe Customer", () => {
   assert.doesNotMatch(checkout, /stripe_customer_creation|\/customers/);
@@ -69,11 +70,16 @@ test("payment commit and Apparel notification enqueue are independent and webhoo
   assert.doesNotMatch(webhook, /if\s*\(?.*duplicate.*\)?\s*return/i);
 });
 
-test("manager notifications remain durable and retried through the existing queued outbox worker", () => {
+test("manager notifications use the durable outbox with bounded, scheduled retries", () => {
   const worker = readFileSync("app/api/internal/notification-worker/route.ts", "utf8");
   assert.match(apparelSql, /create table if not exists public\.club_madhouse_apparel_email_outbox/);
   assert.match(apparelSql, /grant all on public\.club_madhouse_apparel_order_details,[\s\S]*to service_role/);
-  assert.match(worker, /club_madhouse_apparel_email_outbox[\s\S]*\.eq\("state", "queued"\)/);
-  assert.match(worker, /state\s*=\s*delivery\.ok\s*\?\s*"sent"\s*:[\s\S]*"failed"/);
-  assert.match(worker, /update\(\{ state: "failed" \}\)/);
+  assert.match(apparelOutboxRetryMigration, /add column if not exists next_attempt_at timestamptz/i);
+  assert.match(apparelOutboxRetryMigration, /add column if not exists last_error_code text/i);
+  assert.match(worker, /\.in\("state", \["queued", "failed", "sending"\]\)/);
+  assert.match(worker, /\.lt\("attempts", NOTIFICATION_MAX_ATTEMPTS\)/);
+  assert.match(worker, /shouldRetry\(attempt, delivery\.retryable\)/);
+  assert.match(worker, /retryDelaySeconds\(attempt\)/);
+  assert.match(worker, /state\s*=\s*delivery\.ok\s*\?\s*"sent"\s*:[\s\S]*retry\s*\?\s*"queued"\s*:\s*"failed"/);
+  assert.match(worker, /last_error_code:\s*delivery\.ok\s*\?\s*null\s*:\s*delivery\.code/);
 });

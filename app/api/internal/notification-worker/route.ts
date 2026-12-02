@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { deliverNotification, notificationConfig, notificationTransportAvailable } from "@/lib/notification-provider";
 import { renderNotification, type NotificationTemplateKey } from "@/lib/notification-templates";
-import { notificationWorkerLimits, shouldRetry, retryDelaySeconds, workerId } from "@/lib/notification-worker";
+import { NOTIFICATION_MAX_ATTEMPTS, notificationWorkerLimits, shouldRetry, retryDelaySeconds, workerId } from "@/lib/notification-worker";
 import { verifyInternalWorkerAuth } from "@/lib/internal-worker-auth";
 import { renderMadhouseApparelEmail } from "@/lib/madhouse-apparel-email";
 import { deriveMemberInvitationToken, maskInvitationEmail, validInvitationSecret, verifyMemberInvitationToken, memberInvitationUrl } from "@/lib/madhouse-member-invitation-token";
@@ -32,29 +32,43 @@ export async function GET(request: NextRequest) {
     const client = admin();
     operation = "apparel_outbox";
     const { data: apparelRows, error: apparelError } = apparelSenderReady
-      ? await client.from("club_madhouse_apparel_email_outbox").select("id,order_id,event_key,recipient_email,template_key,attempts").eq("state", "queued").order("created_at", { ascending: true }).limit(30)
+      ? await client.from("club_madhouse_apparel_email_outbox").select("id,order_id,event_key,recipient_email,template_key,attempts,state").in("state", ["queued", "failed", "sending"]).lt("attempts", NOTIFICATION_MAX_ATTEMPTS).or(`next_attempt_at.is.null,next_attempt_at.lte.${new Date().toISOString()}`).order("created_at", { ascending: true }).limit(30)
       : { data: [], error: null };
     if (apparelError) throw apparelError;
     let apparelSent = 0; let apparelSuppressed = 0; let apparelFailed = 0;
     for (const candidate of apparelRows ?? []) {
       const { data: claimed, error: claimError } = await client.from("club_madhouse_apparel_email_outbox")
-        .update({ state: "sending", attempts: Number(candidate.attempts ?? 0) + 1 }).eq("id", candidate.id).eq("state", "queued").select("id").maybeSingle();
+        .update({ state: "sending", attempts: Number(candidate.attempts ?? 0) + 1, next_attempt_at: new Date(Date.now() + 15 * 60_000).toISOString() })
+        .eq("id", candidate.id).in("state", ["queued", "failed", "sending"])
+        .lt("attempts", NOTIFICATION_MAX_ATTEMPTS).or(`next_attempt_at.is.null,next_attempt_at.lte.${new Date().toISOString()}`).select("id").maybeSingle();
       if (claimError || !claimed) continue;
       const { data: context, error: contextError } = await client.rpc("club_get_madhouse_apparel_email_context", { p_order_id: candidate.order_id });
       if (contextError || !context) {
-        await client.from("club_madhouse_apparel_email_outbox").update({ state: "failed" }).eq("id", candidate.id).eq("state", "sending");
+        const attempt = Number(candidate.attempts ?? 0) + 1;
+        const retry = shouldRetry(attempt, !!contextError);
+        await client.from("club_madhouse_apparel_email_outbox").update({ state: retry ? "queued" : "failed",
+          next_attempt_at: retry ? new Date(Date.now() + retryDelaySeconds(attempt) * 1000).toISOString() : null,
+          last_error_code: contextError?.code ?? "apparel_email_context_unavailable" }).eq("id", candidate.id).eq("state", "sending");
         apparelFailed++; continue;
       }
       try {
         const message = renderMadhouseApparelEmail(candidate.template_key, context as Parameters<typeof renderMadhouseApparelEmail>[1]);
         const delivery = await deliverNotification({ id: candidate.id, recipientEmail: candidate.recipient_email, sender: "apparel", ...message });
-        const state = delivery.ok ? "sent" : delivery.state === "unavailable" ? "suppressed" : "failed";
+        const attempt = Number(candidate.attempts ?? 0) + 1;
+        const retry = !delivery.ok && delivery.state === "failed" && shouldRetry(attempt, delivery.retryable);
+        const state = delivery.ok ? "sent" : delivery.state === "unavailable" ? "suppressed" : retry ? "queued" : "failed";
         const { error: stateError } = await client.from("club_madhouse_apparel_email_outbox").update({ state, subject: message.subject,
           html_body: message.html, text_body: message.text, provider_reference: delivery.ok ? delivery.reference : null,
-          sent_at: delivery.ok ? new Date().toISOString() : null }).eq("id", candidate.id).eq("state", "sending");
+          sent_at: delivery.ok ? new Date().toISOString() : null,
+          next_attempt_at: retry ? new Date(Date.now() + retryDelaySeconds(attempt) * 1000).toISOString() : null,
+          last_error_code: delivery.ok ? null : delivery.code }).eq("id", candidate.id).eq("state", "sending");
         if (stateError) apparelFailed++; else if (delivery.ok) apparelSent++; else if (state === "suppressed") apparelSuppressed++; else apparelFailed++;
       } catch {
-        await client.from("club_madhouse_apparel_email_outbox").update({ state: "failed" }).eq("id", candidate.id).eq("state", "sending");
+        const attempt = Number(candidate.attempts ?? 0) + 1;
+        const retry = shouldRetry(attempt, true);
+        await client.from("club_madhouse_apparel_email_outbox").update({ state: retry ? "queued" : "failed",
+          next_attempt_at: retry ? new Date(Date.now() + retryDelaySeconds(attempt) * 1000).toISOString() : null,
+          last_error_code: "apparel_email_processing_failed" }).eq("id", candidate.id).eq("state", "sending");
         apparelFailed++;
       }
     }
