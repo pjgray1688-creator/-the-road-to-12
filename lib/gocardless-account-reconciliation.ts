@@ -16,9 +16,72 @@ export type GoCardlessLocalReference = {
   nextDueAt: string;
   state: string;
 };
-export type GoCardlessResource = { id: string; status: string; customerId: string | null; mandateId: string | null; subscriptionId: string | null; amountMinor: number | null; currency: string | null; chargeDate: string | null; createdAt?: string | null; nextDueAt?: string | null; frequency?: "weekly" | "monthly" | "quarterly" | "annual" | "other" | null };
+export type GoCardlessResource = { id: string; status: string; customerId: string | null; mandateId: string | null; subscriptionId: string | null; amountMinor: number | null; currency: string | null; chargeDate: string | null; createdAt?: string | null; nextDueAt?: string | null; frequency?: "weekly" | "monthly" | "quarterly" | "annual" | "other" | null; displayName?: string | null; email?: string | null };
 export type GoCardlessReadMetric = { httpStatus: number; pages: number; records: number };
 export type GoCardlessMatch = { account: GoCardlessAccountKey; resourceType: "customer" | "mandate" | "subscription" | "payment"; providerId: string; status: string; classification: "matched" | "unmatched" | "ambiguous" | "needs_account_link" | "import_review"; localArrangementIds: string[]; accountCollision: boolean; amountMinor: number | null; currency: string | null; chargeDate: string | null; providerCreatedAt: string | null };
+export type GoCardlessProviderGroup = {
+  account: GoCardlessAccountKey; customerReference: string; displayName: string | null; email: string | null;
+  sourceCustomerId: string | null; sourceLegacyReferences: string[]; sourceMatchState: "exact" | "conflict" | "none";
+  sourceMemberLabels: string[]; sourceMembershipNames: string[]; sourceBillingAmounts: string[]; sourceBillingIntervals: string[]; sourceNextPaymentDates: string[];
+  sourceHouseholdReferences: string[]; sourcePayerReferences: string[];
+  mandates: Array<{ id: string; status: string; sourceMatchState: "exact" | "conflict" | "none"; sourceCustomerIds: string[]; sourceLegacyReferences: string[]; sourceMemberLabels: string[] }>;
+  paymentCount: number; paymentStatusCounts: Record<string, number>; totalsByCurrency: Record<string, { paidOutMinor: number; otherStatusMinor: number }>;
+};
+
+/** Compact account/customer grouping. Exact imported provider references are
+ * evidence for a manager review; this function never binds billing records. */
+export function groupGoCardlessProviderRecords(
+  snapshots: Array<{ account: GoCardlessAccountKey; resources: Record<ResourceType, GoCardlessResource[]> }>,
+  sourceRows: Array<{ customerId: string | null; memberLabel?: string | null; membershipName?: string | null; billingAmount?: string | null; billingInterval?: string | null; nextPaymentDate?: string | null; householdReference?: string | null; payerReference?: string | null; legacyReference: string | null; providerCustomerReference: string | null; providerMandateReference: string | null }>,
+): GoCardlessProviderGroup[] {
+  const groups: GoCardlessProviderGroup[] = [];
+  for (const snapshot of snapshots) for (const customer of snapshot.resources.customers) {
+    const rows = sourceRows.filter(row => row.providerCustomerReference === customer.id);
+    const candidateIds = [...new Set(rows.flatMap(row => row.customerId ? [row.customerId] : []))];
+    const legacyReferences = [...new Set(rows.flatMap(row => row.legacyReference ? [row.legacyReference] : []))];
+    const sourceMemberLabels = [...new Set(rows.flatMap(row => row.memberLabel ? [row.memberLabel] : []))];
+    const mandates = snapshot.resources.mandates.filter(row => row.customerId === customer.id).map(mandate => {
+      const mandateRows = rows.filter(row => row.providerMandateReference === mandate.id);
+      const mandateCustomerIds = [...new Set(mandateRows.flatMap(row => row.customerId ? [row.customerId] : []))];
+      const mandateLegacyReferences = [...new Set(mandateRows.flatMap(row => row.legacyReference ? [row.legacyReference] : []))];
+      const mandateMemberLabels = [...new Set(mandateRows.flatMap(row => row.memberLabel ? [row.memberLabel] : []))];
+      return {
+        id: mandate.id, status: mandate.status,
+        sourceMatchState: mandateCustomerIds.length > 1 || mandateLegacyReferences.length > 1 ? "conflict" as const
+          : mandateRows.length && mandateCustomerIds.length === 1 ? "exact" as const : "none" as const,
+        sourceCustomerIds: mandateCustomerIds, sourceLegacyReferences: mandateLegacyReferences, sourceMemberLabels: mandateMemberLabels,
+      };
+    });
+    const payments = snapshot.resources.payments.filter(row => row.customerId === customer.id);
+    const paymentStatusCounts: Record<string, number> = {};
+    const totalsByCurrency: Record<string, { paidOutMinor: number; otherStatusMinor: number }> = {};
+    for (const payment of payments) {
+      paymentStatusCounts[payment.status] = (paymentStatusCounts[payment.status] ?? 0) + 1;
+      if (payment.amountMinor === null || !payment.currency) continue;
+      const totals = totalsByCurrency[payment.currency] ?? { paidOutMinor: 0, otherStatusMinor: 0 };
+      if (payment.status === "paid_out") totals.paidOutMinor += payment.amountMinor;
+      else totals.otherStatusMinor += payment.amountMinor;
+      totalsByCurrency[payment.currency] = totals;
+    }
+    groups.push({
+      account: snapshot.account, customerReference: customer.id,
+      displayName: customer.displayName ?? null, email: customer.email ?? null,
+      sourceCustomerId: candidateIds.length === 1 && legacyReferences.length <= 1 ? candidateIds[0] : null,
+      sourceLegacyReferences: legacyReferences,
+      sourceMatchState: candidateIds.length > 1 || legacyReferences.length > 1 ? "conflict" : candidateIds.length === 1 ? "exact" : "none",
+      sourceMemberLabels,
+      sourceMembershipNames: [...new Set(rows.flatMap(row => row.membershipName ? [row.membershipName] : []))],
+      sourceBillingAmounts: [...new Set(rows.flatMap(row => row.billingAmount ? [row.billingAmount] : []))],
+      sourceBillingIntervals: [...new Set(rows.flatMap(row => row.billingInterval ? [row.billingInterval] : []))],
+      sourceNextPaymentDates: [...new Set(rows.flatMap(row => row.nextPaymentDate ? [row.nextPaymentDate] : []))],
+      sourceHouseholdReferences: [...new Set(rows.flatMap(row => row.householdReference ? [row.householdReference] : []))],
+      sourcePayerReferences: [...new Set(rows.flatMap(row => row.payerReference ? [row.payerReference] : []))],
+      mandates,
+      paymentCount: payments.length, paymentStatusCounts, totalsByCurrency,
+    });
+  }
+  return groups;
+}
 
 const accountPrefix: Record<GoCardlessAccountKey, string> = { carlton: "GOCARDLESS_CARLTON", rotherham: "GOCARDLESS_ROTHERHAM" };
 
@@ -109,8 +172,11 @@ export async function retrieveGoCardlessAccountResources(account: GoCardlessAcco
   const mandates = mandatesPage?.records ?? [];
   const subscriptions = subscriptionsPage?.records ?? [];
   const payments = paymentsPage?.records ?? [];
-  const normalize = (resource: ProviderRecord): GoCardlessResource => {
+  const normalize = (resource: ProviderRecord, includeCustomerDetails = false): GoCardlessResource => {
     const links = resource.links && typeof resource.links === "object" ? resource.links as Record<string, unknown> : {};
+    const givenName = typeof resource.given_name === "string" ? resource.given_name.trim() : "";
+    const familyName = typeof resource.family_name === "string" ? resource.family_name.trim() : "";
+    const name = typeof resource.name === "string" ? resource.name.trim() : [givenName, familyName].filter(Boolean).join(" ");
     return {
       id: recordId(resource.id) ?? "",
       status: typeof resource.status === "string" ? resource.status : "unknown",
@@ -123,6 +189,7 @@ export async function retrieveGoCardlessAccountResources(account: GoCardlessAcco
       createdAt: typeof resource.created_at === "string" ? resource.created_at : null,
       nextDueAt: typeof resource.next_payment_date === "string" ? resource.next_payment_date : null,
       frequency: resource.interval_unit === undefined ? null : subscriptionFrequency(resource),
+      ...(includeCustomerDetails ? { displayName: name || null, email: typeof resource.email === "string" ? resource.email.trim() || null : null } : {}),
     };
   };
   return {
@@ -134,10 +201,10 @@ export async function retrieveGoCardlessAccountResources(account: GoCardlessAcco
       payments: paymentsPage!.metric,
     },
     resources: {
-      customers: customers.map(normalize),
-      mandates: mandates.map(normalize),
-      subscriptions: subscriptions.map(normalize),
-      payments: payments.map(normalize),
+      customers: customers.map(resource => normalize(resource, true)),
+      mandates: mandates.map(resource => normalize(resource)),
+      subscriptions: subscriptions.map(resource => normalize(resource)),
+      payments: payments.map(resource => normalize(resource)),
     },
   };
 }

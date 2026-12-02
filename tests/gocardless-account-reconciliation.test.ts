@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifyGoCardlessMatches, GoCardlessAccountReadError, readGoCardlessAccountConfig, retrieveGoCardlessAccountResources, type GoCardlessLocalReference } from "../lib/gocardless-account-reconciliation";
+import { classifyGoCardlessMatches, groupGoCardlessProviderRecords, GoCardlessAccountReadError, readGoCardlessAccountConfig, retrieveGoCardlessAccountResources, type GoCardlessLocalReference } from "../lib/gocardless-account-reconciliation";
 import { identifyGoCardlessWebhookAccount } from "../lib/gocardless-account-webhooks";
 import { isSyntheticGoCardlessPaymentEvent } from "../lib/gocardless-recurring";
 import { createHmac } from "node:crypto";
@@ -43,7 +43,8 @@ test("read-only account retrieval follows provider cursors and returns only reda
     assert.deepEqual(snapshot.reads.customers, { httpStatus: 200, pages: 2, records: 2 });
     assert.equal(snapshot.resources.customers.length, 2);
     assert.equal(snapshot.resources.payments[0].amountMinor, 1500);
-    assert.equal(JSON.stringify(snapshot).includes("must-not-leak"), false);
+    assert.equal(snapshot.resources.customers[0].email, "must-not-leak@example.test");
+    assert.equal(snapshot.resources.payments[0].email, undefined);
     assert.equal(calls.filter(url => url.includes("after=cursor-1")).length, 4);
     assert.equal(calls.every(url => url.startsWith("/customers?") || url.startsWith("/mandates?") || url.startsWith("/subscriptions?") || url.startsWith("/payments?")), true);
   } finally {
@@ -51,6 +52,46 @@ test("read-only account retrieval follows provider cursors and returns only reda
     if (original.secret === undefined) delete process.env.GOCARDLESS_CARLTON_WEBHOOK_SECRET; else process.env.GOCARDLESS_CARLTON_WEBHOOK_SECRET = original.secret;
     if (original.env === undefined) delete process.env.GOCARDLESS_CARLTON_ENVIRONMENT; else process.env.GOCARDLESS_CARLTON_ENVIRONMENT = original.env;
   }
+});
+
+test("provider customer groups correlate exact imported customer and mandate references without binding records", () => {
+  const resources = {
+    customers: [{ id: "CU-EXACT", status: "active", customerId: null, mandateId: null, subscriptionId: null, amountMinor: null, currency: null, chargeDate: null, displayName: "Example Member", email: "e@example.test" }],
+    mandates: [{ id: "MD-EXACT", status: "active", customerId: "CU-EXACT", mandateId: null, subscriptionId: null, amountMinor: null, currency: null, chargeDate: null }],
+    subscriptions: [],
+    payments: [
+      { id: "PM-PAID", status: "paid_out", customerId: "CU-EXACT", mandateId: "MD-EXACT", subscriptionId: null, amountMinor: 1500, currency: "GBP", chargeDate: "2026-11-01" },
+      { id: "PM-PENDING", status: "confirmed", customerId: "CU-EXACT", mandateId: "MD-EXACT", subscriptionId: null, amountMinor: 1500, currency: "GBP", chargeDate: "2026-12-01" },
+    ],
+  };
+  const imported = [{ customerId: "club-customer-1", memberLabel: "A Member", membershipName: "Standard Monthly", billingAmount: "15.00", billingInterval: "monthly", nextPaymentDate: "2026-12-01", legacyReference: "MAD10001", providerCustomerReference: "CU-EXACT", providerMandateReference: "MD-EXACT" }];
+  const [group] = groupGoCardlessProviderRecords([{ account: "carlton", resources }], imported);
+  assert.equal(group.sourceMatchState, "exact");
+  assert.equal(group.sourceCustomerId, "club-customer-1");
+  assert.deepEqual(group.sourceLegacyReferences, ["MAD10001"]);
+  assert.deepEqual(group.sourceBillingIntervals, ["monthly"]);
+  assert.equal(group.mandates[0].sourceMatchState, "exact");
+  assert.deepEqual(group.mandates[0].sourceCustomerIds, ["club-customer-1"]);
+  assert.equal(group.paymentCount, 2);
+  assert.equal(group.paymentStatusCounts.paid_out, 1);
+  assert.equal(group.paymentStatusCounts.confirmed, 1);
+  assert.deepEqual(group.totalsByCurrency.GBP, { paidOutMinor: 1500, otherStatusMinor: 1500 });
+});
+
+test("conflicting imported customer or legacy references remain manual review, including repeated provider mandate rows", () => {
+  const resources = {
+    customers: [{ id: "CU-CONFLICT", status: "active", customerId: null, mandateId: null, subscriptionId: null, amountMinor: null, currency: null, chargeDate: null }],
+    mandates: [{ id: "MD-CONFLICT", status: "active", customerId: "CU-CONFLICT", mandateId: null, subscriptionId: null, amountMinor: null, currency: null, chargeDate: null }],
+    subscriptions: [], payments: [],
+  };
+  const rows = [
+    { customerId: "club-customer-1", legacyReference: "MAD10001", providerCustomerReference: "CU-CONFLICT", providerMandateReference: "MD-CONFLICT" },
+    { customerId: "club-customer-2", legacyReference: "MAD10002", providerCustomerReference: "CU-CONFLICT", providerMandateReference: "MD-CONFLICT" },
+  ];
+  const [group] = groupGoCardlessProviderRecords([{ account: "rotherham", resources }], rows);
+  assert.equal(group.sourceMatchState, "conflict");
+  assert.equal(group.sourceCustomerId, null);
+  assert.equal(group.mandates[0].sourceMatchState, "conflict");
 });
 
 test("read-only provider rejection is identified by account/resource without leaking credentials", async () => {

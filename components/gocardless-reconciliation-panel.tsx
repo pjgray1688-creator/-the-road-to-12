@@ -10,6 +10,12 @@ import {
 
 type Result = Awaited<ReturnType<typeof readGoCardlessReconciliationAction>>;
 const label = (value: string) => value.replaceAll("_", " ");
+const money = (minor: number, currency: string) => new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(minor / 100);
+const maskEmail = (value: string | null) => {
+  if (!value) return "email unavailable";
+  const [local, domain] = value.split("@");
+  return local && domain ? `${local.slice(0, 1)}••••@${domain}` : "email unavailable";
+};
 
 function ExternalArrangementForm({ organisationId, candidate, choices, onComplete }: {
   organisationId: string;
@@ -59,7 +65,7 @@ function HistoricalPaymentForm({ organisationId, row, arrangementId, onComplete 
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState("");
   const [pending, startTransition] = useTransition();
-  const settled = row.status === "paid_out" || row.status === "confirmed";
+  const settled = row.status === "paid_out";
   return <details className="club-detail-row">
     <summary><strong>{row.account} · payment {row.status}</strong> · {row.providerId}</summary>
     <p>{row.amountMinor == null ? "Amount unavailable" : `£${(row.amountMinor / 100).toFixed(2)} ${row.currency ?? ""}`} · charge date {row.chargeDate ?? "not supplied"}</p>
@@ -77,7 +83,7 @@ function HistoricalPaymentForm({ organisationId, row, arrangementId, onComplete 
         setMessage(result.ok ? (result.alreadyImported ? "This payment was already recorded." : "Confirmed provider payment recorded with the reviewed coverage period.") : result.error);
         if (result.ok) onComplete();
       })}>{pending ? "Checking provider and saving…" : "Record verified historical payment"}</button>
-    </> : <p role="status">This payment is not settled. Do not apply a covered period or extend paid-through from it.</p>}
+    </> : <p role="status">{row.status === "confirmed" ? "Provider confirmed, but not yet paid out. This is not counted as received revenue and cannot extend coverage yet." : "This payment is not settled. Do not apply a covered period or extend paid-through from it."}</p>}
     {message ? <p role="status">{message}</p> : null}
   </details>;
 }
@@ -91,7 +97,7 @@ function PendingPaymentForm({ organisationId, row, arrangementId, onComplete }: 
   return <details className="club-detail-row">
     <summary><strong>{row.account} · pending provider payment</strong> · {row.providerId}</summary>
     <p>{row.amountMinor == null ? "Amount unavailable" : `£${(row.amountMinor / 100).toFixed(2)} ${row.currency ?? ""}`} · scheduled {row.chargeDate ?? "date not supplied"}</p>
-    <p className="muted">This records an existing pending payment so signed GoCardless updates can reconcile it. It creates no payment record, collection, mandate or membership access.</p>
+    <p className="muted">This records an existing {row.status === "confirmed" ? "confirmed but not yet paid-out" : "pending"} provider payment so signed GoCardless updates can reconcile it. It creates no received-payment ledger entry, collection, mandate or membership access.</p>
     <label>Verification evidence and reason<textarea value={reason} onChange={event => setReason(event.target.value)} minLength={10} maxLength={500} /></label>
     <button type="button" className="secondary" disabled={pending || reason.trim().length < 10} onClick={() => startTransition(async () => {
       setMessage("");
@@ -110,7 +116,7 @@ export function GoCardlessReconciliationPanel({ organisationId }: { organisation
   return <section className="club-list" aria-live="polite">
     <p>Retrieve live records from both accounts. Mapping and payment imports require a separate audited manager action. R12 will not create or replace provider mandates or collections.</p>
     <button type="button" className="primary" onClick={run} disabled={pending}>{pending ? "Retrieving account records…" : "Retrieve and compare records"}</button>
-    {result && !result.ok ? <div role="alert"><strong>Reconciliation could not run</strong><p>{result.error}</p>{"accounts" in result && result.accounts ? <div className="club-list">{result.accounts.map(account => <div className="club-detail-row" key={account.account}><strong>{account.account === "carlton" ? "Carlton" : "Rotherham"}</strong><span>{account.resources ? `Customers ${account.resources.customers} · Mandates ${account.resources.mandates} · Subscriptions ${account.resources.subscriptions} · Payments ${account.resources.payments}` : account.error ?? (account.configured ? "Configured" : "Not configured")}<small>{account.reads ? `HTTP ${account.reads.customers.httpStatus}/${account.reads.mandates.httpStatus}/${account.reads.subscriptions.httpStatus}/${account.reads.payments.httpStatus} · pages ${account.reads.customers.pages}/${account.reads.mandates.pages}/${account.reads.subscriptions.pages}/${account.reads.payments.pages}` : account.error ? "Provider response status unavailable" : "Not retrieved"}</small></span></div>)}</div> : null}</div> : null}
+    {result && !result.ok ? <div role="alert"><strong>Reconciliation could not run</strong><p>{result.error}</p>{"accounts" in result && result.accounts ? <div className="club-list">{result.accounts.map(account => <div className="club-detail-row" key={account.account}><strong>{account.account === "carlton" ? "Carlton" : "Rotherham"}</strong><span>{account.resources ? `Customers ${account.resources.customers} · Mandates ${account.resources.mandates} · Subscriptions ${account.resources.subscriptions} · Payments ${account.resources.payments}` : account.error ?? (account.configured ? "Configured" : "Not configured")}<small>{account.reads ? `HTTP ${account.reads.customers.httpStatus}/${account.reads.mandates.httpStatus}/${account.reads.subscriptions.httpStatus}/${account.reads.payments.httpStatus} · pages ${account.reads.customers.pages}/${account.reads.mandates.pages}/${account.reads.subscriptions.pages}/${account.reads.payments.pages}` : account.error ? "Provider response status unavailable" : "Not retrieved"}</small></span></div>)}</div> : null}{"providerGroups" in result && result.providerGroups ? <ProviderCustomerGroups groups={result.providerGroups}/> : null}</div> : null}
     {result?.ok ? <>
       <p className="muted">Retrieved {new Date(result.checkedAt).toLocaleString("en-GB")} · build {result.deployment}</p>
       <div className="club-list">{result.accounts.map(account => <article className="club-detail-row" key={account.account}><strong>{account.account === "carlton" ? "Carlton" : "Rotherham"}</strong><span>Customers {account.resources?.customers ?? 0} · Mandates {account.resources?.mandates ?? 0} · Subscriptions {account.resources?.subscriptions ?? 0} · Payments {account.resources?.payments ?? 0}<small>{account.reads ? `HTTP ${account.reads.customers.httpStatus}/${account.reads.mandates.httpStatus}/${account.reads.subscriptions.httpStatus}/${account.reads.payments.httpStatus} · pages ${account.reads.customers.pages}/${account.reads.mandates.pages}/${account.reads.subscriptions.pages}/${account.reads.payments.pages}` : "Provider response status unavailable"}</small></span></article>)}</div>
@@ -123,12 +129,25 @@ export function GoCardlessReconciliationPanel({ organisationId }: { organisation
         <div className="club-detail-row"><strong>Ambiguous; manual review</strong><span>{result.classificationCounts.ambiguous}</span></div>
         <div className="club-detail-row"><strong>Active subscription mappings available</strong><span>{result.importCandidates.length}</span></div>
       </div>
-      <p className="muted">Only provider references and payment status are shown. No names, email addresses or bank details are retrieved from GoCardless.</p>
       {!result.membershipChoicesAvailable ? <div role="alert"><strong>Import actions paused</strong><p>{result.membershipChoicesUnavailableMessage}</p></div> : null}
       {result.membershipChoicesAvailable ? result.importCandidates.map(candidate => <ExternalArrangementForm key={`${candidate.account}:${candidate.providerPlanReference}`} organisationId={organisationId} candidate={candidate} choices={result.memberChoices} onComplete={run} />) : null}
-      {result.membershipChoicesAvailable ? result.matches.filter(row => row.resourceType === "payment" && row.classification === "import_review" && (row.status === "confirmed" || row.status === "paid_out") && row.localArrangementIds.length === 1).map(row => <HistoricalPaymentForm key={`${row.account}:${row.providerId}`} organisationId={organisationId} row={row} arrangementId={row.localArrangementIds[0]} onComplete={run} />) : null}
-      {result.membershipChoicesAvailable ? result.matches.filter(row => row.resourceType === "payment" && row.classification === "import_review" && ["pending_submission", "submitted"].includes(row.status) && row.localArrangementIds.length === 1).map(row => <PendingPaymentForm key={`${row.account}:${row.providerId}`} organisationId={organisationId} row={row} arrangementId={row.localArrangementIds[0]} onComplete={run} />) : null}
-      <details><summary>Review provider references ({result.matches.length}, maximum 500 shown)</summary><div className="club-list">{result.matches.map((row, index) => <div className="club-detail-row" key={`${row.resourceType}:${row.providerId}:${index}`}><span><strong>{label(row.resourceType)} · {row.status}</strong><small>{row.providerId}{row.localArrangementIds.length ? ` · R12 ${row.localArrangementIds.join(", ")}` : " · no exact R12 reference match"}{row.accountCollision ? " · ID exists in both accounts" : ""}</small></span><b>{label(row.classification)}</b></div>)}</div></details>
+      {result.membershipChoicesAvailable ? result.matches.filter(row => row.resourceType === "payment" && row.classification === "import_review" && row.status === "paid_out" && row.localArrangementIds.length === 1).map(row => <HistoricalPaymentForm key={`${row.account}:${row.providerId}`} organisationId={organisationId} row={row} arrangementId={row.localArrangementIds[0]} onComplete={run} />) : null}
+      {result.membershipChoicesAvailable ? result.matches.filter(row => row.resourceType === "payment" && row.classification === "import_review" && ["pending_submission", "submitted", "confirmed"].includes(row.status) && row.localArrangementIds.length === 1).map(row => <PendingPaymentForm key={`${row.account}:${row.providerId}`} organisationId={organisationId} row={row} arrangementId={row.localArrangementIds[0]} onComplete={run} />) : null}
+      <p className="muted">Customer names and masked contact details are shown to authorised managers to support verification. Exact imported references identify a source profile but do not create an account link or billing arrangement.</p>
+      <ProviderCustomerGroups groups={result.providerGroups}/>
     </> : null}
   </section>;
+}
+
+function ProviderCustomerGroups({ groups }: { groups: NonNullable<Extract<Result, { ok: true }> ["providerGroups"]> }) {
+  return <details><summary>Provider customers and payment history ({groups.length})</summary><div className="club-list">{groups.map(group => <details className="club-detail-row" key={`${group.account}:${group.customerReference}`}>
+    <summary><strong>{group.displayName ?? "Name unavailable"}</strong> · {group.account} · {maskEmail(group.email)}</summary>
+    <p>Provider customer {group.customerReference}{group.sourceMatchState === "exact" && group.sourceCustomerId ? ` · exact imported Club customer ${group.sourceCustomerId} · legacy reference ${group.sourceLegacyReferences.join(", ") || "not retained"} · manager confirmation required` : group.sourceMatchState === "conflict" ? " · conflicting imported customer or legacy references; individual review required" : " · no exact imported provider reference"}</p>
+    {group.sourceMemberLabels.length ? <p>Imported member evidence: {group.sourceMemberLabels.join("; ")}{group.sourceMembershipNames.length ? ` · package ${group.sourceMembershipNames.join("; ")}` : ""}</p> : null}
+    {group.sourceBillingAmounts.length || group.sourceBillingIntervals.length || group.sourceNextPaymentDates.length ? <p>Import-source billing evidence (not provider schedule confirmation): {group.sourceBillingAmounts.length ? `amount ${group.sourceBillingAmounts.join("; ")} · ` : ""}{group.sourceBillingIntervals.length ? `interval ${group.sourceBillingIntervals.join("; ")} · ` : ""}{group.sourceNextPaymentDates.length ? `next payment date ${group.sourceNextPaymentDates.join("; ")}` : ""}</p> : null}
+    {group.sourceHouseholdReferences.length || group.sourcePayerReferences.length ? <p role="note">Household or payer evidence exists; this provider relationship requires individual verification before mapping.</p> : null}
+    <p>{group.mandates.length} mandates · {group.paymentCount} payments{Object.entries(group.totalsByCurrency).map(([currency, totals]) => ` · ${currency}: paid out ${money(totals.paidOutMinor, currency)}; other statuses ${money(totals.otherStatusMinor, currency)} (not counted as received revenue)`)}</p>
+    <p className="muted">Payments by status: {Object.entries(group.paymentStatusCounts).map(([status, count]) => `${label(status)} ${count}`).join(" · ") || "none"}</p>
+    {group.mandates.length ? <ul>{group.mandates.map(mandate => <li key={mandate.id}>{mandate.id} · {label(mandate.status)}{mandate.sourceMatchState === "exact" ? ` · exact imported mandate/customer reference for ${mandate.sourceMemberLabels.join("; ") || mandate.sourceLegacyReferences.join(", ")}` : mandate.sourceMatchState === "conflict" ? " · conflicting source identity; manual review required" : " · no exact imported mandate reference"}</li>)}</ul> : <p>No mandate returned for this customer.</p>}
+  </details>)}</div></details>;
 }

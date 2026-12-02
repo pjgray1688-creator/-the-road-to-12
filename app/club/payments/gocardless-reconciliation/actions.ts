@@ -4,7 +4,7 @@ import { adminSupabase } from "@/lib/supabase-admin";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext } from "@/lib/club-server-context";
 import { MADHOUSE_ORGANISATION_ID } from "@/lib/stripe-live-test";
-import { classifyGoCardlessMatches, GoCardlessAccountReadError, readGoCardlessAccountConfig, retrieveGoCardlessAccountResources, type GoCardlessAccountKey, type GoCardlessLocalReference } from "@/lib/gocardless-account-reconciliation";
+import { classifyGoCardlessMatches, groupGoCardlessProviderRecords, GoCardlessAccountReadError, readGoCardlessAccountConfig, retrieveGoCardlessAccountResources, type GoCardlessAccountKey, type GoCardlessLocalReference } from "@/lib/gocardless-account-reconciliation";
 
 type AccountStatus = { account: GoCardlessAccountKey; configured: boolean; resources?: { customers: number; mandates: number; subscriptions: number; payments: number }; reads?: Awaited<ReturnType<typeof retrieveGoCardlessAccountResources>>["reads"]; error?: string };
 const safeSqlState = (error: unknown) => {
@@ -45,13 +45,36 @@ export async function readGoCardlessReconciliationAction(organisationId: string)
   // Provider reads are independent of the local comparison queries. Run both
   // sides together so valid read-only account credentials can be verified
   // even when a local billing-table permission is broken.
-  const [arrangementsResult, obligationsResult, paymentsResult, snapshotResults] = await Promise.all([
+  const [arrangementsResult, obligationsResult, paymentsResult, sourceRowsResult, snapshotResults] = await Promise.all([
     admin.from("club_membership_billing_arrangements").select("id,customer_id,membership_id,provider_account_key,provider_customer_reference,provider_subscription_reference,provider_plan_reference,amount_minor,currency,next_due_at,state").eq("organisation_id", organisationId).eq("provider_type", "gocardless"),
     admin.from("club_membership_billing_obligations").select("id,arrangement_id,last_payment_reference").eq("organisation_id", organisationId).eq("provider_type", "gocardless"),
     admin.from("club_membership_billing_payments").select("obligation_id,provider_reference").eq("organisation_id", organisationId),
+    admin.from("club_member_import_rows").select("imported_customer_id,normalized_values,raw_values").eq("organisation_id", organisationId).not("imported_customer_id", "is", null).limit(5000),
     Promise.allSettled(accounts.map(account => retrieveGoCardlessAccountResources(account))),
   ]);
   const accountStatuses = accountReadStatuses(accounts, snapshotResults);
+  const snapshots = snapshotResults.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
+  const sourceRows = (sourceRowsResult.data ?? []).flatMap(row => {
+    const values = row.normalized_values && typeof row.normalized_values === "object" ? row.normalized_values as Record<string, unknown> : {};
+    const raw = row.raw_values && typeof row.raw_values === "object" ? row.raw_values as Record<string, unknown> : {};
+    const firstName = typeof values.firstName === "string" ? values.firstName.trim() : "";
+    const lastName = typeof values.lastName === "string" ? values.lastName.trim() : "";
+    const memberLabel = typeof values.fullName === "string" ? values.fullName.trim() : [firstName, lastName].filter(Boolean).join(" ");
+    return [{
+      customerId: typeof row.imported_customer_id === "string" ? row.imported_customer_id : null,
+      memberLabel: memberLabel || null,
+      membershipName: typeof values.membershipName === "string" ? values.membershipName : null,
+      billingAmount: typeof values.billingAmount === "string" ? values.billingAmount : null,
+      billingInterval: [values.billingInterval, values.frequency, raw.billing_interval, raw.frequency, raw.payment_frequency].find(value => typeof value === "string") as string | undefined ?? null,
+      nextPaymentDate: typeof values.nextPaymentDate === "string" ? values.nextPaymentDate : null,
+      householdReference: typeof values.householdReference === "string" ? values.householdReference : null,
+      payerReference: typeof values.responsiblePayerReference === "string" ? values.responsiblePayerReference : null,
+      legacyReference: typeof values.legacyReference === "string" ? values.legacyReference : null,
+      providerCustomerReference: typeof values.providerCustomerReference === "string" ? values.providerCustomerReference : null,
+      providerMandateReference: typeof values.providerSubscriptionReference === "string" ? values.providerSubscriptionReference : null,
+    }];
+  });
+  const providerGroups = groupGoCardlessProviderRecords(snapshots.map(snapshot => ({ account: snapshot.account, resources: snapshot.resources })), sourceRows);
   const failedBillingRead = [
     ["arrangements", arrangementsResult.error],
     ["obligations", obligationsResult.error],
@@ -60,7 +83,7 @@ export async function readGoCardlessReconciliationAction(organisationId: string)
   if (failedBillingRead) {
     const [stage, error] = failedBillingRead;
     console.error("GoCardless reconciliation billing read failed", { stage, code: safeSqlState(error) });
-    return { ok: false as const, error: `R12 billing records could not be read (${stage}). No records were changed.`, accounts: accountStatuses };
+    return { ok: false as const, error: `R12 billing records could not be read (${stage}). No records were changed.`, accounts: accountStatuses, providerGroups, sourceEvidenceAvailable: !sourceRowsResult.error };
   }
   const membershipChoicesResult = await admin.from("club_memberships").select("id,product_id,status")
     .eq("organisation_id", organisationId).eq("status", "active").limit(1500);
@@ -107,10 +130,8 @@ export async function readGoCardlessReconciliationAction(organisationId: string)
   }] : []);
   if (accountReadErrors.length) {
     console.warn("GoCardless provider reconciliation read failed", { accounts: accountStatuses.map(row => ({ account: row.account, error: row.error, reads: row.reads })) });
-    return { ok: false as const, error: "At least one GoCardless account rejected or failed a read request. Matching is paused until both accounts can be read; no records were changed.", accounts: accountStatuses };
+    return { ok: false as const, error: "At least one GoCardless account rejected or failed a read request. Matching is paused until both accounts can be read; no records were changed.", accounts: accountStatuses, providerGroups, sourceEvidenceAvailable: !sourceRowsResult.error };
   }
-  const snapshots = snapshotResults.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
-
   const obligations = obligationsResult.data ?? [];
   const arrangementForObligation = new Map(obligations.map(row => [row.id, row.arrangement_id]));
   const paymentReferencesByArrangement = new Map<string, Set<string>>();
@@ -181,6 +202,9 @@ export async function readGoCardlessReconciliationAction(organisationId: string)
     checkedAt: new Date().toISOString(),
     deployment: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ?? "local",
     accounts: accountSummaries,
+    providerGroups,
+    sourceEvidenceAvailable: !sourceRowsResult.error,
+    sourceEvidenceUnavailableMessage: sourceRowsResult.error ? "Imported provider references could not be read; no reference-based suggestions are shown." : null,
     localArrangementCount: local.length,
     classificationCounts: {
       matched: matches.filter(row => row.classification === "matched").length,
@@ -283,7 +307,7 @@ export async function importVerifiedGoCardlessHistoricalPayment(input: {
     if (arrangementResult.error || !arrangement || arrangement.provider_type !== "gocardless" || arrangement.collection_control !== "external" || arrangement.provider_account_key !== input.account) return { ok: false as const, error: "The external R12 arrangement could not be verified. No records were changed." };
     const target = snapshots.find(snapshot => snapshot.account === input.account);
     const other = snapshots.find(snapshot => snapshot.account !== input.account);
-    const payments = target?.resources.payments.filter(row => row.id === input.paymentReference && (row.status === "confirmed" || row.status === "paid_out")) ?? [];
+    const payments = target?.resources.payments.filter(row => row.id === input.paymentReference && row.status === "paid_out") ?? [];
     const payment = payments[0];
     const collision = Boolean(other && other.resources.payments.some(row => row.id === input.paymentReference));
     if (payments.length !== 1 || collision || !payment || payment.customerId !== arrangement.provider_customer_reference
@@ -331,7 +355,7 @@ export async function registerPendingGoCardlessPayment(input: {
     if (arrangementResult.error || !arrangement || arrangement.provider_type !== "gocardless" || arrangement.collection_control !== "external" || arrangement.provider_account_key !== input.account) return { ok: false as const, error: "The external R12 arrangement could not be verified. No records were changed." };
     const target = snapshots.find(snapshot => snapshot.account === input.account);
     const other = snapshots.find(snapshot => snapshot.account !== input.account);
-    const payments = target?.resources.payments.filter(row => row.id === input.paymentReference && ["pending_submission", "submitted"].includes(row.status)) ?? [];
+    const payments = target?.resources.payments.filter(row => row.id === input.paymentReference && ["pending_submission", "submitted", "confirmed"].includes(row.status)) ?? [];
     const payment = payments[0];
     const otherAccountCollision = Boolean(other?.resources.payments.some(row => row.id === input.paymentReference));
     if (payments.length !== 1 || otherAccountCollision || !payment || payment.customerId !== arrangement.provider_customer_reference

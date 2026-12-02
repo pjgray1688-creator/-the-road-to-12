@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const sql = readFileSync("supabase/migrations/2027-02-24-gocardless-external-arrangement-reconciliation.sql", "utf8");
+const settlementSql = readFileSync("supabase/migrations/2027-02-27-gocardless-paid-out-settlement-semantics.sql", "utf8");
 const actions = readFileSync("app/club/payments/gocardless-reconciliation/actions.ts", "utf8");
 const ui = readFileSync("components/gocardless-reconciliation-panel.tsx", "utf8");
 const provider = readFileSync("lib/gocardless-account-reconciliation.ts", "utf8");
@@ -29,29 +30,37 @@ test("mandate-event patch preserves event-status semantics and blocks external c
 });
 
 test("verified history import records only provider-paid-out payments and explicit audited coverage", () => {
-  assert.match(sql, /p_provider_status not in \('confirmed','paid_out'\)/);
-  assert.match(sql, /p_coverage_end_at<=p_coverage_start_at/);
-  assert.match(sql, /provider_payment_reference,p_provider_status/);
-  assert.match(sql, /gocardless\.historical_payment_imported/);
-  assert.match(sql, /membership_status_changed',false/);
-  assert.match(sql, /membership_dates_changed',false/);
-  assert.match(sql, /collection_created',false/);
-  assert.match(actions, /row\.status === "confirmed" \|\| row\.status === "paid_out"/);
+  assert.match(settlementSql, /p_provider_status is distinct from 'paid_out'/);
+  assert.match(settlementSql, /p_coverage_end_at<=p_coverage_start_at/);
+  assert.match(settlementSql, /provider_payment_reference,p_provider_status/);
+  assert.match(settlementSql, /gocardless\.historical_payment_imported/);
+  assert.match(settlementSql, /membership_status_changed',false/);
+  assert.match(settlementSql, /membership_dates_changed',false/);
+  assert.match(settlementSql, /collection_created',false/);
+  assert.match(actions, /row\.status === "paid_out"/);
   assert.match(actions, /club_import_verified_gocardless_payment/);
   assert.doesNotMatch(actions, /club_memberships"\)\.update/);
 });
 
 test("pending payments are recorded as external obligations only, then can be upgraded once settled", () => {
-  assert.match(sql, /club_register_gocardless_pending_payment/);
-  assert.match(sql, /p_provider_status not in \('pending_submission','submitted'\)/);
-  assert.equal((sql.match(/pg_catalog\.pg_advisory_xact_lock\(pg_catalog\.hashtext\(p_organisation_id::text\),pg_catalog\.hashtext\(p_provider_payment_reference\)\)/g) ?? []).length, 2);
-  assert.match(sql, /'payment_pending',[\s\S]*p_provider_payment_reference,p_provider_status/);
-  assert.match(sql, /payment_record_created',false/);
-  assert.match(sql, /duplicate_row\.state='payment_pending'[\s\S]*pending_upgraded',true/);
-  assert.match(actions, /\["pending_submission", "submitted"\]/);
+  assert.match(settlementSql, /club_register_gocardless_pending_payment/);
+  assert.match(settlementSql, /p_provider_status not in \('pending_submission','submitted','confirmed'\)/);
+  assert.equal((settlementSql.match(/pg_catalog\.pg_advisory_xact_lock\(pg_catalog\.hashtext\(p_organisation_id::text\),pg_catalog\.hashtext\(p_provider_payment_reference\)\)/g) ?? []).length, 2);
+  assert.match(settlementSql, /'payment_pending',[\s\S]*p_provider_payment_reference,p_provider_status/);
+  assert.match(settlementSql, /payment_record_created',false/);
+  assert.match(settlementSql, /duplicate_row\.state='payment_pending'[\s\S]*pending_upgraded',true/);
+  assert.match(actions, /\["pending_submission", "submitted", "confirmed"\]/);
   assert.match(actions, /club_register_gocardless_pending_payment/);
   assert.match(ui, /Register existing pending payment/);
   assert.doesNotMatch(actions, /club_memberships"\)\.update/);
+});
+
+test("confirmed GoCardless payments do not create receipts, extend coverage or regress paid-out state", () => {
+  assert.match(settlementSql, /if p_provider_status in \('created','submitted','confirmed'\) then[\s\S]*if was_settled then[\s\S]*'transition_ignored',true/);
+  assert.match(settlementSql, /elsif p_provider_status='paid_out' then[\s\S]*if not was_settled then[\s\S]*insert into public\.club_membership_billing_payments/);
+  assert.match(settlementSql, /settled',p_provider_status='paid_out'/);
+  assert.match(ui, /row\.status === "paid_out"/);
+  assert.match(ui, /Provider confirmed, but not yet paid out[\s\S]*not counted as received revenue/);
 });
 
 test("only active verified memberships are offered for external arrangement mapping", () => {
