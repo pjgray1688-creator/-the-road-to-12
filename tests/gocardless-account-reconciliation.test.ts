@@ -150,6 +150,9 @@ test("raw Club Manager provider aliases are usable only when they are unambiguou
   assert.equal(conflict.providerMandateReference, "MD123");
   const mismatch = normalizeGoCardlessImportSourceRow("customer-1", { providerCustomerReference: "CU456" }, { gocardless_customer_id: "CU123", gocardless_mandate_id: "MD123" });
   assert.equal(mismatch.providerCustomerReference, null);
+  assert.equal(normalizeGoCardlessImportSourceRow("customer-2", { memberId: 12345, membershipNumber: 67890, membershipRecordId: 45678 }).memberId, "12345");
+  assert.equal(normalizeGoCardlessImportSourceRow("customer-2", { memberId: 12345, membershipNumber: 67890, membershipRecordId: 45678 }).membershipNumber, "67890");
+  assert.equal(normalizeGoCardlessImportSourceRow("customer-2", { memberId: 12345, membershipNumber: 67890, membershipRecordId: 45678 }).membershipRecordId, "45678");
 });
 
 test("GoCardless ClubManager MemberId metadata proposes only a unique same-venue identity for manager review", () => {
@@ -197,6 +200,44 @@ test("corroborated email, full name and venue produce a review-only candidate, n
     fullName: "Alex Member", email: "alex@example.test", homeLocation: "Madhouse Carlton",
   });
   assert.equal(groupGoCardlessProviderRecords([{ account: "carlton", resources }], [one, collision])[0].identityCandidates.length, 0);
+});
+
+test("Production-shaped profiles generate a review candidate when import homeLocation is absent", () => {
+  const resources = {
+    customers: [{ ...baseResource("CU-LIVE-SHAPE", "active"), displayName: "Jamie Member", email: "Jamie@example.test" }],
+    mandates: [{ ...baseResource("MD-LIVE-SHAPE", "active"), customerId: "CU-LIVE-SHAPE", amountMinor: null, currency: null }],
+    subscriptions: [], payments: [],
+  };
+  const rawRow = normalizeGoCardlessImportSourceRow("club-customer-703", {
+    fullName: "Jamie Member", email: "Jamie@example.test", legacyReference: "MAD10703",
+  });
+  assert.equal(rawRow.homeLocation, null, "mirrors retained import rows without normalized homeLocation");
+  // The action loader enriches this evidence from club_customers.email and
+  // club_customers.preferred_location_id -> club_locations.name.
+  const profileEnriched = { ...rawRow, memberLabel: "Jamie Member", email: "Jamie@example.test", homeLocation: "Madhouse Carlton" };
+  const duplicateImportRow = { ...profileEnriched, legacyReference: "MAD10703" };
+  const [group] = groupGoCardlessProviderRecords([{ account: "carlton", resources }], [profileEnriched, duplicateImportRow]);
+  assert.equal(group.identityCandidates.length, 1, "repeated import rows resolve to one actual Club customer identity");
+  assert.equal(group.identityCandidates[0].customerId, "club-customer-703");
+  assert.equal(group.identityCandidates[0].matchBasis, "corroborated_identity");
+  assert.equal(group.identityCandidates[0].bulkSafe, false);
+  assert.equal(group.identityCandidates[0].bulkReviewEligible, true);
+  assert.equal(group.identityReviewState, "candidate");
+});
+
+test("corroborated match suggestions reject shared emails, household markers, duplicate provider customers and venue mismatch", () => {
+  const provider = { ...baseResource("CU-SUGGEST", "active"), displayName: "Taylor Member", email: "taylor@example.test" };
+  const resources = { customers: [provider], mandates: [], subscriptions: [], payments: [] };
+  const one = normalizeGoCardlessImportSourceRow("club-one", { fullName: "Taylor Member", email: "taylor@example.test" });
+  const corroborated = { ...one, memberLabel: "Taylor Member", email: "taylor@example.test", homeLocation: "Carlton" };
+  const matches = (rows: GoCardlessImportSourceRow[]) => groupGoCardlessProviderRecords([{ account: "carlton", resources }], rows)[0];
+  assert.equal(matches([corroborated]).identityCandidates.length, 1);
+  assert.equal(matches([corroborated, { ...corroborated, customerId: "club-two", memberLabel: "Taylor Member" }]).identityCandidates.length, 0, "shared email across Club profiles is held");
+  assert.equal(matches([{ ...corroborated, householdReference: "household-1" }]).identityCandidates.length, 0, "household evidence is held");
+  assert.equal(matches([{ ...corroborated, evidenceConflict: true }])["identityReviewState"], "ambiguous", "contradictory retained source evidence is held");
+  assert.equal(matches([{ ...corroborated, homeLocation: "Rotherham" }]).identityCandidates.length, 0, "different venue is not corroboration");
+  const duplicateProvider = { ...baseResource("CU-SUGGEST-2", "active"), displayName: "Taylor Member", email: "taylor@example.test" };
+  assert.equal(groupGoCardlessProviderRecords([{ account: "carlton", resources: { ...resources, customers: [provider, duplicateProvider] } }], [corroborated])[0].identityCandidates.length, 0, "shared provider email is held");
 });
 
 test("conflicting imported customer or legacy references remain manual review, including repeated provider mandate rows", () => {

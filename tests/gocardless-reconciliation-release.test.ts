@@ -28,6 +28,21 @@ test("GoCardless account summaries group payments by provider customer and show 
   assert.match(ui, /Import-source billing evidence \(not provider schedule confirmation\)/i);
 });
 
+test("matching preview and approval use a complete paginated Club profile and import evidence set", () => {
+  assert.match(action, /async function loadCompleteIdentityEvidence/);
+  assert.match(action, /count: "exact"/);
+  assert.match(action, /\.order\("id", \{ ascending: true \}\)\.range\(from, to\)/);
+  assert.match(action, /club_customers[\s\S]*preferred_location_id/);
+  assert.match(action, /club_member_import_rows[\s\S]*home_location_id/);
+  assert.match(action, /async function readIdentityEvidence\(organisationId: string\)[\s\S]*loadCompleteIdentityEvidence\(organisationId\)/);
+  assert.doesNotMatch(action, /limit\(5000\)/);
+  assert.match(action, /matchingSummary: buildMatchingSummary/);
+  assert.match(ui, /Club customer profiles retrieved/);
+  assert.match(ui, /Imported evidence rows retrieved/);
+  assert.match(ui, /Corroborated identity candidates/);
+  assert.match(ui, /No unique, corroborated suggestions/);
+});
+
 test("raw Club Manager GoCardless references are safely normalized for the existing mandate registration RPC", () => {
   assert.match(referenceMigration, /lower\(b\.source_system\)='clubmanager'/i);
   assert.match(referenceMigration, /gocardless_customer_id/);
@@ -68,7 +83,8 @@ test("approved account-scoped GoCardless customer links associate existing trans
   const memberIdHelper = identityMigration.split("create or replace function public.club_gocardless_source_member_id")[1]?.split("$$;")[0] ?? "";
   assert.doesNotMatch(memberIdHelper, /membershipnumber|membershipid/i);
   assert.match(action, /bulkApproveGoCardlessCustomerIdentities/);
-  assert.match(ui, /Bulk review exact provider MemberId matches/);
+  assert.match(ui, /Review member match suggestions/);
+  assert.match(ui, /Member matching summary/);
   assert.match(ui, /Approve member match/);
 });
 

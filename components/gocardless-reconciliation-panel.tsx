@@ -116,9 +116,10 @@ export function GoCardlessReconciliationPanel({ organisationId }: { organisation
     <p>Retrieve live records from both accounts. Mapping and transaction imports require a separate audited manager action. R12 will not create or replace provider mandates or collections.</p>
     <p role="note"><strong>Club Manager remains the collection scheduler.</strong> An active GoCardless mandate does not prove a future payment is scheduled. Keep Club Manager in service until its schedule is transferred to an approved system and the first scheduled collection is verified; R12 collections remain disabled.</p>
     <button type="button" className="primary" onClick={run} disabled={pending}>{pending ? "Retrieving account records…" : "Retrieve and compare records"}</button>
-    {result && !result.ok ? <div role="alert"><strong>Reconciliation could not run</strong><p>{result.error}</p>{"accounts" in result && result.accounts ? <div className="club-list">{result.accounts.map(account => <div className="club-detail-row" key={account.account}><strong>{account.account === "carlton" ? "Carlton" : "Rotherham"}</strong><span>{account.resources ? `Customers ${account.resources.customers} · Mandates ${account.resources.mandates} · Subscriptions ${account.resources.subscriptions} · Payments ${account.resources.payments}` : account.error ?? (account.configured ? "Configured" : "Not configured")}<small>{account.reads ? `HTTP ${account.reads.customers.httpStatus}/${account.reads.mandates.httpStatus}/${account.reads.subscriptions.httpStatus}/${account.reads.payments.httpStatus} · pages ${account.reads.customers.pages}/${account.reads.mandates.pages}/${account.reads.subscriptions.pages}/${account.reads.payments.pages}` : account.error ? "Provider response status unavailable" : "Not retrieved"}</small></span></div>)}</div> : null}{"providerGroups" in result && result.providerGroups ? <ProviderCustomerGroups groups={result.providerGroups} organisationId={organisationId} onComplete={run}/> : null}</div> : null}
+    {result && !result.ok ? <div role="alert"><strong>Reconciliation could not run</strong><p>{result.error}</p>{"matchingSummary" in result && result.matchingSummary ? <MatchingSummary summary={result.matchingSummary}/> : null}{"accounts" in result && result.accounts ? <div className="club-list">{result.accounts.map(account => <div className="club-detail-row" key={account.account}><strong>{account.account === "carlton" ? "Carlton" : "Rotherham"}</strong><span>{account.resources ? `Customers ${account.resources.customers} · Mandates ${account.resources.mandates} · Subscriptions ${account.resources.subscriptions} · Payments ${account.resources.payments}` : account.error ?? (account.configured ? "Configured" : "Not configured")}<small>{account.reads ? `HTTP ${account.reads.customers.httpStatus}/${account.reads.mandates.httpStatus}/${account.reads.subscriptions.httpStatus}/${account.reads.payments.httpStatus} · pages ${account.reads.customers.pages}/${account.reads.mandates.pages}/${account.reads.subscriptions.pages}/${account.reads.payments.pages}` : account.error ? "Provider response status unavailable" : "Not retrieved"}</small></span></div>)}</div> : null}{"providerGroups" in result && result.providerGroups ? <ProviderCustomerGroups groups={result.providerGroups} organisationId={organisationId} onComplete={run}/> : null}</div> : null}
     {result?.ok ? <>
       <p className="muted">Retrieved {new Date(result.checkedAt).toLocaleString("en-GB")} · build {result.deployment}</p>
+      {result.matchingSummary ? <MatchingSummary summary={result.matchingSummary}/> : null}
       <div className="club-list">{result.accounts.map(account => <article className="club-detail-row" key={account.account}><strong>{account.account === "carlton" ? "Carlton" : "Rotherham"}</strong><span>Customers {account.resources?.customers ?? 0} · Mandates {account.resources?.mandates ?? 0} · Subscriptions {account.resources?.subscriptions ?? 0} · Payments {account.resources?.payments ?? 0}<small>{account.reads ? `HTTP ${account.reads.customers.httpStatus}/${account.reads.mandates.httpStatus}/${account.reads.subscriptions.httpStatus}/${account.reads.payments.httpStatus} · pages ${account.reads.customers.pages}/${account.reads.mandates.pages}/${account.reads.subscriptions.pages}/${account.reads.payments.pages}` : "Provider response status unavailable"}</small></span></article>)}</div>
       <div className="club-list">
         <div className="club-detail-row"><strong>R12 billing arrangements</strong><span>{result.localArrangementCount}</span></div>
@@ -154,33 +155,65 @@ export function GoCardlessReconciliationPanel({ organisationId }: { organisation
 }
 
 function BulkProviderIdentityApproval({ organisationId, groups, onComplete }: { organisationId: string; groups: NonNullable<Extract<Result, { ok: true }> ["providerGroups"]>; onComplete: () => void }) {
+  const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState("");
   const [pending, startTransition] = useTransition();
-  const selections = groups.flatMap(group => group.identityCandidates.filter(candidate => candidate.bulkSafe).map(candidate => ({
+  const candidates = groups.flatMap(group => group.identityCandidates.filter(candidate => candidate.bulkSafe || candidate.bulkReviewEligible).map(candidate => ({
     account: group.account, providerCustomerReference: group.customerReference, customerId: candidate.customerId,
+    memberLabel: candidate.memberLabel, evidence: candidate.evidence, matchBasis: candidate.matchBasis,
   })));
-  if (!selections.length) return null;
-  return <details className="club-detail-row"><summary><strong>Bulk review exact provider MemberId matches ({selections.length})</strong></summary>
-    <p>These candidates have a unique provider MemberId and matching venue evidence. Review the list and explicitly approve the batch. No membership, payment authority or collection setting is changed.</p>
-    <ul>{groups.flatMap(group => group.identityCandidates.filter(candidate => candidate.bulkSafe).map(candidate => <li key={`${group.account}:${group.customerReference}`}>{group.account} · {group.displayName ?? "Provider name unavailable"} → {candidate.memberLabel} · source reference {candidate.legacyReference ?? "not retained"}</li>))}</ul>
+  const candidateKey = (candidate: typeof candidates[number]) => `${candidate.account}:${candidate.providerCustomerReference}:${candidate.customerId}`;
+  const selections = candidates.filter(candidate => selected[candidateKey(candidate)]);
+  return <details className="club-detail-row"><summary><strong>Review member match suggestions ({candidates.length})</strong></summary>
+    <p>Review each proposed customer and its evidence, then select only matches you have verified. Name, email and venue matches are suggestions, not exact provider MemberId matches. Approval links payment history only; membership, payment authority and collections are unchanged.</p>
+    {candidates.length ? <ul>{candidates.map(candidate => <li key={candidateKey(candidate)}><label>
+      <input type="checkbox" checked={Boolean(selected[candidateKey(candidate)])} onChange={event => setSelected(current => ({ ...current, [candidateKey(candidate)]: event.target.checked }))}/>
+      <span>{candidate.account} · {candidate.memberLabel} · {candidate.evidence.join(" · ")}</span>
+    </label></li>)}</ul> : <p>No unique, corroborated suggestions. Shared-email, household, conflicting-identity and venue-mismatched cases remain for individual review.</p>}
     <label>Audit reason<textarea value={reason} onChange={event => setReason(event.target.value)} minLength={10} maxLength={500}/></label>
     <button type="button" className="primary" disabled={pending || reason.trim().length < 10} onClick={() => {
-      if (!window.confirm(`Approve ${selections.length} unique provider MemberId customer links? Shared, household and conflicting cases are excluded.`)) return;
+      if (!window.confirm(`Approve ${selections.length} selected and reviewed provider-customer links? No membership or collection setting changes.`)) return;
       startTransition(async () => {
-        const outcome = await bulkApproveGoCardlessCustomerIdentities({ organisationId, selections, reason });
+        const outcome = await bulkApproveGoCardlessCustomerIdentities({ organisationId, selections: selections.map(({ account, providerCustomerReference, customerId, matchBasis }) => ({ account, providerCustomerReference, customerId, matchBasis })), reason });
         setMessage(outcome.ok ? `${outcome.result.linked} linked · ${outcome.result.already_linked} already linked · ${outcome.result.transactions_associated} existing transactions associated.` : outcome.error);
-        if (outcome.ok) onComplete();
+        if (outcome.ok) { setSelected({}); onComplete(); }
       });
-    }}>{pending ? "Approving links…" : `Approve ${selections.length} exact matches`}</button>
+    }}>{pending ? "Rechecking and approving…" : `Approve selected matches (${selections.length})`}</button>
     {message ? <p role="status">{message}</p> : null}
   </details>;
+}
+
+function MatchingSummary({ summary }: { summary: NonNullable<Extract<Result, { ok: true }>["matchingSummary"]> }) {
+  const rows: Array<[string, number | null]> = [
+    ["Club customer profiles retrieved", summary.clubCustomerProfilesRetrieved],
+    ["Imported evidence rows retrieved", summary.importedEvidenceRowsRetrieved],
+    ["Provider customers retrieved", summary.providerCustomersRetrieved],
+    ["Existing identity links", summary.existingIdentityLinks],
+    ["Exact identifier matches", summary.exactIdentifierMatches],
+    ["Corroborated identity candidates", summary.corroboratedIdentityCandidates],
+    ["Ambiguous matches", summary.ambiguousMatches],
+    ["Shared Club customer email identities", summary.sharedEmailProfiles],
+    ["Duplicate provider customer emails", summary.duplicateProviderCustomers],
+    ["Household or payer conflicts", summary.householdOrPayerConflicts],
+    ["Venue mismatches", summary.venueMismatches],
+    ["Conflicting legacy identities", summary.conflictingLegacyIdentities],
+    ["Conflicting imported identity or venue evidence", summary.conflictingImportedEvidence],
+    ["Missing evidence", summary.missingEvidence],
+    ["Unmatched customers", summary.unmatchedCustomers],
+  ];
+  return <section aria-label="Member matching summary" className="club-list">
+    <h2>Member matching summary</h2>
+    {!summary.complete ? <p role="alert">The complete identity dataset was not retrieved. Matching approval is paused until a successful refresh.</p> : null}
+    {rows.map(([labelText, value]) => <div className="club-detail-row" key={labelText}><strong>{labelText}</strong><span>{value ?? "Unavailable"}</span></div>)}
+  </section>;
 }
 
 function ProviderCustomerGroups({ groups, organisationId, onComplete }: { groups: NonNullable<Extract<Result, { ok: true }> ["providerGroups"]>; organisationId: string; onComplete: () => void }) {
   return <details><summary>Provider customers and payment history ({groups.length})</summary><div className="club-list">{groups.map(group => <details className="club-detail-row" key={`${group.account}:${group.customerReference}`}>
     <summary><strong>{group.displayName ?? "Name unavailable"}</strong> · {group.account} · {maskEmail(group.email)}</summary>
     <p>Provider customer {group.customerReference}{group.sourceMatchState === "exact" && group.sourceCustomerId ? ` · exact imported Club customer ${group.sourceCustomerId} · legacy reference ${group.sourceLegacyReferences.join(", ") || "not retained"} · manager confirmation required` : group.sourceMatchState === "metadata_review" && group.sourceCustomerId ? ` · possible imported Club customer ${group.sourceCustomerId} from exact ClubManager MemberId metadata · manager confirmation required` : group.sourceMatchState === "conflict" ? " · conflicting imported customer or legacy references; individual review required" : " · no exact imported provider reference"}</p>
+    {group.identityReviewState !== "candidate" ? <p role={group.identityReviewState === "ambiguous" ? "note" : undefined}>Identity review: {label(group.identityReviewState)}{group.identityReviewReason ? ` · ${group.identityReviewReason}` : ""}</p> : null}
     {group.linkedCustomerId ? <p role="status">Provider customer is linked to the verified R12 customer {group.linkedCustomerId}. Its imported financial records are allocated to that member.</p> : null}
     {group.sourceMemberLabels.length ? <p>Imported member evidence: {group.sourceMemberLabels.join("; ")}{group.sourceMembershipNames.length ? ` · package ${group.sourceMembershipNames.join("; ")}` : ""}</p> : null}
     {group.sourceBillingAmounts.length || group.sourceBillingIntervals.length || group.sourceNextPaymentDates.length ? <p>Import-source billing evidence (not provider schedule confirmation): {group.sourceBillingAmounts.length ? `amount ${group.sourceBillingAmounts.join("; ")} · ` : ""}{group.sourceBillingIntervals.length ? `interval ${group.sourceBillingIntervals.join("; ")} · ` : ""}{group.sourceNextPaymentDates.length ? `next payment date ${group.sourceNextPaymentDates.join("; ")}` : ""}</p> : null}
