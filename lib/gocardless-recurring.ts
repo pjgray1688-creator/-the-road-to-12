@@ -50,6 +50,13 @@ export async function runGoCardlessCollections(client: RpcClient, createPayment:
 
 export type GoCardlessWebhookEvent = { id: string; created_at: string; resource_type: string; action: string; details?: { cause?: string; description?: string; will_attempt_retry?: boolean }; links?: { payment?: string; mandate?: string; customer?: string; subscription?: string } };
 
+// Provider dashboard test payloads use synthetic references (for example
+// index_ID_123). They may be observed for diagnostics, but can never identify
+// a real R12 billing obligation.
+export function isGoCardlessPaymentReference(value: string): boolean {
+  return /^PM[A-Za-z0-9]+$/.test(value);
+}
+
 export function goCardlessPaymentEvent(event: GoCardlessWebhookEvent) {
   const reference = event.links?.payment;
   if (event.resource_type !== "payments" || !reference) return null;

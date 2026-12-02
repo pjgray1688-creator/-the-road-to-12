@@ -5,7 +5,7 @@ import test from "node:test";
 import { NextRequest } from "next/server";
 import { GET as runWorkerRoute } from "../app/api/internal/membership-billing-worker/route";
 import { createGoCardlessPayment, GoCardlessRequestError } from "../lib/gocardless-join-provider";
-import { goCardlessMandateEvent, goCardlessPaymentEvent, runGoCardlessCollections } from "../lib/gocardless-recurring";
+import { goCardlessMandateEvent, goCardlessPaymentEvent, isGoCardlessPaymentReference, runGoCardlessCollections } from "../lib/gocardless-recurring";
 import { verifyGoCardlessSignature } from "../lib/join-provider-crypto";
 
 const migration = readFileSync("supabase/migrations/2026-12-02-gocardless-recurring-collections.sql", "utf8");
@@ -136,6 +136,10 @@ test("signed payment webhooks map lifecycle and ignore unsupported events", () =
   // accepted as an observation even when it is not an R12-created collection.
   const dashboardTestEvent = { id: "EVTEST8XP9DCPK", resource_type: "payments", action: "confirmed", created_at: "2026-12-01T16:00:00.000Z", links: { payment: "PMTEST123", customer: "CUTEST123", mandate: "MDTEST123", organisation: "ORTEST123" }, details: {} };
   assert.deepEqual(goCardlessPaymentEvent(dashboardTestEvent), { reference: "PMTEST123", status: "confirmed", occurredAt: "2026-12-01T16:00:00.000Z", failureReason: null, retryExpected: false });
+  assert.equal(isGoCardlessPaymentReference("index_ID_123"), false);
+  assert.equal(isGoCardlessPaymentReference("PMTEST123"), true);
+  assert.match(webhook, /if \(!isGoCardlessPaymentReference\(payment\.reference\)\) continue/);
+  assert.match(webhook, /stage,\s*code: safeSqlState\(error\)/);
   assert.equal(goCardlessPaymentEvent({ id: "EV1", resource_type: "payments", action: "resubmission_requested", created_at: "2027-01-01T00:00:00Z", links: { payment: "PM1" } })?.status, "retry_scheduled");
   assert.equal(goCardlessPaymentEvent({ id: "EV1", resource_type: "payments", action: "customer_approval_granted", created_at: "2027-01-01T00:00:00Z", links: { payment: "PM1" } })?.status, "submitted");
   assert.equal(goCardlessMandateEvent({ id: "EV2", resource_type: "mandates", action: "cancelled", created_at: "2027-01-01T00:00:00Z", links: { mandate: "MD1" } })?.status, "cancelled");

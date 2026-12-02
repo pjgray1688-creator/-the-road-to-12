@@ -7,6 +7,23 @@ import { MADHOUSE_ORGANISATION_ID } from "@/lib/stripe-live-test";
 import { classifyGoCardlessMatches, GoCardlessAccountReadError, readGoCardlessAccountConfig, retrieveGoCardlessAccountResources, type GoCardlessAccountKey, type GoCardlessLocalReference } from "@/lib/gocardless-account-reconciliation";
 
 type AccountStatus = { account: GoCardlessAccountKey; configured: boolean; resources?: { customers: number; mandates: number; subscriptions: number; payments: number }; error?: string };
+const safeSqlState = (error: unknown) => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) ? code : "UNKNOWN";
+};
+
+function accountReadStatuses(accounts: GoCardlessAccountKey[], results: PromiseSettledResult<Awaited<ReturnType<typeof retrieveGoCardlessAccountResources>>>[]): AccountStatus[] {
+  return accounts.map((account, index) => {
+    const result = results[index];
+    if (result?.status === "fulfilled") {
+      return { account, configured: true, resources: Object.fromEntries(Object.entries(result.value.resources).map(([key, values]) => [key, values.length])) as AccountStatus["resources"] };
+    }
+    const failures = result?.status === "rejected" && result.reason instanceof GoCardlessAccountReadError ? result.reason.failures : [];
+    return { account, configured: true, error: failures.length
+      ? failures.map(item => `${item.resource}: HTTP ${item.status ?? "unknown"}`).join(", ")
+      : "Provider account read failed." };
+  });
+}
 
 export async function readGoCardlessReconciliationAction(organisationId: string) {
   const client = await serverSupabase();
@@ -25,27 +42,32 @@ export async function readGoCardlessReconciliationAction(organisationId: string)
   if (status.some(item => !item.configured)) return { ok: false as const, error: "Configure both account-specific GoCardless credentials before matching; a missing account could make a reference collision look unique.", accounts: status };
 
   const admin = adminSupabase();
-  const [arrangementsResult, obligationsResult, paymentsResult] = await Promise.all([
+  // Provider reads are independent of the local comparison queries. Run both
+  // sides together so valid read-only account credentials can be verified
+  // even when a local billing-table permission is broken.
+  const [arrangementsResult, obligationsResult, paymentsResult, snapshotResults] = await Promise.all([
     admin.from("club_membership_billing_arrangements").select("id,customer_id,membership_id,provider_account_key,provider_customer_reference,provider_subscription_reference,amount_minor,currency,next_due_at,state").eq("organisation_id", organisationId).eq("provider_type", "gocardless"),
     admin.from("club_membership_billing_obligations").select("id,arrangement_id,last_payment_reference").eq("organisation_id", organisationId).eq("provider_type", "gocardless"),
     admin.from("club_membership_billing_payments").select("obligation_id,provider_reference").eq("organisation_id", organisationId),
+    Promise.allSettled(accounts.map(account => retrieveGoCardlessAccountResources(account))),
   ]);
-  if (arrangementsResult.error || obligationsResult.error || paymentsResult.error) return { ok: false as const, error: "R12 billing references could not be read. No records were changed." };
-  const snapshotResults = await Promise.allSettled(accounts.map(account => retrieveGoCardlessAccountResources(account)));
+  const accountStatuses = accountReadStatuses(accounts, snapshotResults);
+  const failedBillingRead = [
+    ["arrangements", arrangementsResult.error],
+    ["obligations", obligationsResult.error],
+    ["payments", paymentsResult.error],
+  ].find(([, error]) => !!error);
+  if (failedBillingRead) {
+    const [stage, error] = failedBillingRead;
+    console.error("GoCardless reconciliation billing read failed", { stage, code: safeSqlState(error) });
+    return { ok: false as const, error: `R12 billing records could not be read (${stage}). No records were changed.`, accounts: accountStatuses };
+  }
   const accountReadErrors = snapshotResults.flatMap((result, index) => result.status === "rejected" ? [{
     account: accounts[index],
     failures: result.reason instanceof GoCardlessAccountReadError ? result.reason.failures : [],
   }] : []);
   if (accountReadErrors.length) {
-    const accountStatus = accounts.map(account => {
-      const failure = accountReadErrors.find(row => row.account === account);
-      const snapshot = snapshotResults.find((row, index) => accounts[index] === account);
-      if (snapshot?.status === "fulfilled") return { account, configured: true, resources: Object.fromEntries(Object.entries(snapshot.value.resources).map(([key, values]) => [key, values.length])) as AccountStatus["resources"] };
-      return { account, configured: true, error: failure?.failures.length
-        ? failure.failures.map(item => `${item.resource}: HTTP ${item.status ?? "unknown"}`).join(", ")
-        : "Provider account read failed." };
-    });
-    return { ok: false as const, error: "At least one GoCardless account rejected or failed a read request. Matching is paused until both accounts can be read; no records were changed.", accounts: accountStatus };
+    return { ok: false as const, error: "At least one GoCardless account rejected or failed a read request. Matching is paused until both accounts can be read; no records were changed.", accounts: accountStatuses };
   }
   const snapshots = snapshotResults.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
 
