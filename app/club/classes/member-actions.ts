@@ -47,8 +47,10 @@ export async function bookMemberClassAction(input: { sessionId: string; funding:
         }
       }
       let checkoutStage = "stripe_session_create";
+      let unexposedCheckoutSessionId: string | undefined;
       try {
         const session = await createStripeClassCheckoutSession({ bookingId: booking.id, sessionId: booking.sessionId, amountMinor: Number(row.payment_amount_minor), currency: String(row.payment_currency), successUrl: `${siteUrl()}/club/classes?payment=returned`, cancelUrl: `${siteUrl()}/club/classes?payment=cancelled` });
+        if (typeof session.id === "string" && /^cs_(test|live)_[A-Za-z0-9]+$/.test(session.id)) unexposedCheckoutSessionId = session.id;
         checkoutStage = "stripe_session_validate";
         if (!session.id || !session.url || session.amount_total !== 1000 || session.payment_status !== "unpaid") throw new Error("class_session_contract_mismatch");
         checkoutStage = "class_booking_checkout_attach";
@@ -67,6 +69,20 @@ export async function bookMemberClassAction(input: { sessionId: string; funding:
           networkFailure: error instanceof StripeMerchantNetworkError,
           contractMismatch: error instanceof Error && error.message === "class_session_contract_mismatch",
         });
+        if (unexposedCheckoutSessionId) {
+          try {
+            await expireStripeClassCheckoutSession(unexposedCheckoutSessionId);
+          } catch (expireError) {
+            const safeExpire = expireError instanceof StripeMerchantApiError ? expireError.safe : undefined;
+            console.error("Unexposed class checkout session cleanup failed", {
+              stage: "stripe_session_expire_unexposed",
+              stripeStatus: safeExpire?.status,
+              stripeType: safeExpire?.type,
+              stripeCode: safeExpire?.code,
+              networkFailure: expireError instanceof StripeMerchantNetworkError,
+            });
+          }
+        }
         checkoutStage = "class_booking_abort";
         const { error: abortError } = await resolved.client.rpc("club_abort_class_stripe_booking", { p_booking_id: booking.id, p_reason: "checkout_creation_failed" });
         if (abortError) console.error("Member class pending reservation cleanup failed", { stage: checkoutStage, code: safeCode(abortError.code) });

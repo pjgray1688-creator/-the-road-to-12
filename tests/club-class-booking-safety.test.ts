@@ -12,6 +12,7 @@ const stationMigration = readFileSync("supabase/migrations/2027-01-06-madhouse-t
 const creditMigration = readFileSync("supabase/migrations/2027-01-07-madhouse-class-credit-iso-weeks.sql", "utf8");
 const dailyChecks = readFileSync("supabase/migrations/2027-01-08-madhouse-daily-checks-import.sql", "utf8");
 const paymentMigration = readFileSync("supabase/migrations/2027-01-09-madhouse-class-payments-and-register.sql", "utf8");
+const checkoutSessionMigration = readFileSync("supabase/migrations/2027-02-23-madhouse-class-checkout-session-id-format.sql", "utf8");
 
 test("member booking uses authenticated entitlement, reusable-credit, Stripe, and drop-box server paths", () => {
   assert.match(memberAction, /club_redeem_transformation_class_credit/);
@@ -30,8 +31,17 @@ test("class checkout failure diagnostics report only a safe server stage and pro
   assert.match(memberAction, /stripePermission: stripeError\?\.missingPermission/);
   assert.match(memberAction, /class_booking_checkout_attach/);
   assert.match(memberAction, /class_booking_abort/);
+  assert.match(memberAction, /expireStripeClassCheckoutSession\(unexposedCheckoutSessionId\)/);
   assert.doesNotMatch(memberAction, /console\.error\([^\n]*(?:secretKey|authorization|session\.url|error\.message)/i);
   assert.match(memberAction, /STRIPE_PRODUCTS_SERVICES_CLASS_WEBHOOK_SECRET|createStripeClassCheckoutSession/);
+});
+
+test("class checkout attachment accepts Stripe live/test session IDs and preserves RPC metadata", () => {
+  assert.match(checkoutSessionMigration, /club_attach_class_stripe_checkout\(uuid,text,text\)/);
+  assert.match(checkoutSessionMigration, /\^cs_\(test\|live\)_\[A-Za-z0-9\]\+\$/);
+  assert.match(checkoutSessionMigration, /proowner[\s\S]*prosecdef[\s\S]*proconfig[\s\S]*proacl/);
+  assert.match(checkoutSessionMigration, /raise exception 'Class checkout attachment validation differs from the expected preflight'/);
+  assert.doesNotMatch(checkoutSessionMigration, /update public\.club_class_bookings|insert into public\.club_class_payment_events/i);
 });
 
 test("member timetable displays confirmed PAYG options and credit choices", () => {
