@@ -1,6 +1,7 @@
 -- Register verified, externally-managed GoCardless arrangements and import
 -- confirmed historical payments without creating provider-side resources.
 -- Existing R12 collection flows retain their default collection_control.
+begin;
 
 alter table public.club_membership_billing_arrangements
   add column if not exists collection_control text not null default 'r12',
@@ -297,6 +298,8 @@ declare
   guarded_obligation text := 'select a.organisation_id,a.id,a.membership_id,a.user_id,a.customer_id,a.provider_type,a.payment_method_family,a.provider_customer_reference,a.provider_subscription_reference,a.amount_minor,a.currency,a.frequency,next_due,next_period,next_due,public.club_next_membership_billing_due(next_due,a.frequency) where a.collection_control=''r12'' on conflict(arrangement_id,period_key) do nothing;';
   ready_state text := 'collection_status=case when provider_authority_state=''active'' then ''ready'' else ''blocked'' end';
   guarded_state text := 'collection_status=case when collection_control=''external'' then ''blocked'' when provider_authority_state=''active'' then ''ready'' else ''blocked'' end';
+  mandate_ready_state text := 'collection_status=case when p_provider_status=''active'' then ''ready'' else ''blocked'' end';
+  mandate_guarded_state text := 'collection_status=case when collection_control=''external'' then ''blocked'' when p_provider_status=''active'' then ''ready'' else ''blocked'' end';
 begin
   fn:=to_regprocedure('public.club_reconcile_gocardless_collection_event(text,text,text,timestamptz,text,boolean)');
   if fn is null then raise exception 'GoCardless payment reconciliation RPC is missing'; end if;
@@ -320,14 +323,18 @@ begin
   if fn is null then raise exception 'GoCardless mandate reconciliation RPC is missing'; end if;
   select * into before_fn from pg_proc where oid=fn;
   definition:=pg_get_functiondef(fn);
-  if position(guarded_state in definition)=0 then
-    if position(ready_state in definition)=0 then raise exception 'GoCardless mandate arrangement state update differs from the reviewed version'; end if;
-    patched:=replace(definition,ready_state,guarded_state);
+  -- The mandate RPC derives readiness from the incoming provider event
+  -- (p_provider_status), unlike the payment RPC above, which uses the stored
+  -- provider_authority_state. Preserve that event-state logic.
+  if position(mandate_guarded_state in definition)=0 then
+    if position(mandate_ready_state in definition)=0 then raise exception 'GoCardless mandate arrangement state update differs from the reviewed version'; end if;
+    patched:=replace(definition,mandate_ready_state,mandate_guarded_state);
+    if patched=definition then raise exception 'Could not add the external GoCardless mandate collection guard'; end if;
     execute patched;
   end if;
   select * into after_fn from pg_proc where oid=fn;
   if after_fn.proowner is distinct from before_fn.proowner or after_fn.prosecdef is distinct from before_fn.prosecdef or after_fn.proconfig is distinct from before_fn.proconfig or after_fn.proacl is distinct from before_fn.proacl or after_fn.proargtypes is distinct from before_fn.proargtypes or after_fn.prorettype is distinct from before_fn.prorettype then raise exception 'GoCardless mandate reconciliation RPC metadata changed'; end if;
-  if position(guarded_state in pg_get_functiondef(fn))=0 then raise exception 'GoCardless mandate external guard postflight failed'; end if;
+  if position(mandate_guarded_state in pg_get_functiondef(fn))=0 then raise exception 'GoCardless mandate external guard postflight failed'; end if;
 end;
 $external_event_patch$;
 
@@ -340,3 +347,5 @@ grant execute on function public.club_register_gocardless_pending_payment(uuid,u
 
 comment on column public.club_membership_billing_arrangements.collection_control is 'R12 collection worker owner. External GoCardless arrangements remain excluded from R12-created collections.';
 comment on function public.club_import_verified_gocardless_payment(uuid,uuid,uuid,text,text,text,integer,text,date,timestamptz,timestamptz,timestamptz,text) is 'Imports an independently verified historical GoCardless payment and explicitly reviewed coverage period. Does not change membership status or dates and never initiates a provider collection.';
+
+commit;

@@ -19,6 +19,15 @@ test("external arrangements are audited and permanently excluded from R12 collec
   assert.match(sql, /revoke all on function public\.club_import_verified_gocardless_arrangement[\s\S]*from public,anon,authenticated/);
 });
 
+test("mandate-event patch preserves event-status semantics and blocks external collections", () => {
+  assert.match(sql, /mandate_ready_state text := 'collection_status=case when p_provider_status=''active'' then ''ready'' else ''blocked'' end'/);
+  assert.match(sql, /mandate_guarded_state text := 'collection_status=case when collection_control=''external'' then ''blocked'' when p_provider_status=''active'' then ''ready'' else ''blocked'' end'/);
+  assert.match(sql, /if position\(mandate_ready_state in definition\)=0 then raise exception 'GoCardless mandate arrangement state update differs from the reviewed version'/);
+  assert.match(sql, /if position\(mandate_guarded_state in pg_get_functiondef\(fn\)\)=0 then raise exception 'GoCardless mandate external guard postflight failed'/);
+  assert.match(sql, /^--[^\n]*\n--[^\n]*\n--[^\n]*\nbegin;/);
+  assert.match(sql, /commit;\s*$/);
+});
+
 test("verified history import records only provider-paid-out payments and explicit audited coverage", () => {
   assert.match(sql, /p_provider_status not in \('confirmed','paid_out'\)/);
   assert.match(sql, /p_coverage_end_at<=p_coverage_start_at/);
