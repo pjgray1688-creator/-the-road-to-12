@@ -40,6 +40,7 @@ test("read-only account retrieval follows provider cursors and returns only reda
   try {
     const snapshot = await retrieveGoCardlessAccountResources("carlton", fetcher);
     assert.deepEqual(Object.keys(snapshot.resources).sort(), names.sort());
+    assert.deepEqual(snapshot.reads.customers, { httpStatus: 200, pages: 2, records: 2 });
     assert.equal(snapshot.resources.customers.length, 2);
     assert.equal(snapshot.resources.payments[0].amountMinor, 1500);
     assert.equal(JSON.stringify(snapshot).includes("must-not-leak"), false);
@@ -105,6 +106,22 @@ test("exact provider-reference matching never auto-accepts duplicate or cross-ac
   const detachedSubscription = { ...one, resources: { ...one.resources, subscriptions: [{ ...one.resources.subscriptions[0], customerId: "CU-other" }] } };
   assert.equal(classifyGoCardlessMatches([detachedSubscription], [sampleLocal]).find(row => row.resourceType === "subscription")?.classification, "unmatched");
   assert.equal(classifyGoCardlessMatches([one], [sampleLocal, { ...sampleLocal, arrangementId: "arr-2" }]).find(row => row.resourceType === "subscription")?.classification, "ambiguous");
+});
+
+test("historical payment can only be reviewed against one exact account-scoped customer, mandate and subscription", () => {
+  const snapshot = { account: "carlton" as const, resources: {
+    customers: [{ id: "CU-1", status: "active", customerId: null, mandateId: null, subscriptionId: null, amountMinor: null, currency: null, chargeDate: null }],
+    mandates: [{ id: "MD-1", status: "active", customerId: "CU-1", mandateId: null, subscriptionId: null, amountMinor: null, currency: null, chargeDate: null }],
+    subscriptions: [{ id: "SB-1", status: "active", customerId: "CU-1", mandateId: "MD-1", subscriptionId: null, amountMinor: 1499, currency: "GBP", chargeDate: null }],
+    payments: [{ id: "PM-NEW", status: "paid_out", customerId: "CU-1", mandateId: "MD-1", subscriptionId: "SB-1", amountMinor: 1499, currency: "GBP", chargeDate: "2026-12-01" }],
+  } };
+  const local = [{ ...sampleLocal, providerPaymentReferences: [], providerPlanReference: "SB-1" }];
+  const payment = classifyGoCardlessMatches([snapshot], local).find(row => row.providerId === "PM-NEW");
+  assert.equal(payment?.classification, "import_review");
+  assert.deepEqual(payment?.localArrangementIds, ["arr-1"]);
+  assert.equal(classifyGoCardlessMatches([snapshot], [local[0], { ...local[0], arrangementId: "arr-2" }]).find(row => row.providerId === "PM-NEW")?.classification, "ambiguous");
+  const otherAccount = { ...snapshot, account: "rotherham" as const };
+  assert.equal(classifyGoCardlessMatches([snapshot, otherAccount], local).find(row => row.providerId === "PM-NEW")?.classification, "ambiguous");
 });
 
 test("GoCardless webhook signature selects exactly one account and rejects shared or invalid secrets", () => {

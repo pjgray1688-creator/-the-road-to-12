@@ -194,6 +194,8 @@ echo "STATE C AND RERUN PASSED; all nine Nutrition-table fingerprints are unchan
 echo "MEMBERSHIPS — apply paid-provider and recurring-coverage prerequisites"
 psql_db "$state_c" --file=supabase/migrations/2026-12-01-paid-member-provider-checkout.sql
 psql_db "$state_c" --file=supabase/migrations/2026-12-02-gocardless-recurring-collections.sql
+psql_db "$state_c" --file=supabase/migrations/2026-12-03-gocardless-verified-arrangement-linking.sql
+psql_db "$state_c" --file=supabase/migrations/2027-02-18-gocardless-arrangement-link-role-context.sql
 echo "CLUB ACCESS — apply real member import/access and PIN/QR prerequisites"
 psql_db "$state_c" --file=supabase/migrations/2026-12-03-member-import-and-access.sql
 psql_db "$state_c" --file=supabase/migrations/2026-12-04-member-pin-qr-access-pass.sql
@@ -245,6 +247,8 @@ psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-07-ma
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-08-madhouse-daily-checks-import.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-09-madhouse-class-payments-and-register.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-10-madhouse-pending-staff-assignments.sql
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-02-24-gocardless-external-arrangement-reconciliation.sql
+run_sql_fixture "GoCardless external arrangement and payment reconciliation" tests/sql/gocardless-external-arrangement-reconciliation.sql
 
 # These fixtures have separate synthetic identities and each owns a BEGIN /
 # ROLLBACK boundary. Continue across independent fixture files so one SQL
