@@ -7,6 +7,7 @@ const merchantSql = readFileSync("supabase/migrations/2027-01-12-two-stripe-merc
 const guestCheckoutSql = readFileSync("supabase/migrations/2026-11-05-madhouse-apparel-guest-checkout.sql", "utf8");
 const apparelSql = readFileSync("supabase/migrations/2026-11-04-madhouse-apparel-orders.sql", "utf8");
 const webhook = readFileSync("app/api/webhooks/stripe/products-services/route.ts", "utf8");
+const apparelClassificationFix = readFileSync("supabase/migrations/2027-02-20-madhouse-apparel-paid-order-classification.sql", "utf8");
 
 test("guest Apparel checkout creates a payment-mode session without creating a Stripe Customer", () => {
   assert.doesNotMatch(checkout, /stripe_customer_creation|\/customers/);
@@ -43,4 +44,36 @@ test("payment webhook reconciliation remains tied to the attempt and deduplicate
   assert.doesNotMatch(guestCheckoutSql, /p_payment_intent_id is null or p_customer_id is null/);
   assert.match(guestCheckoutSql, /if found then return jsonb_build_object\('duplicate',true\)/);
   assert.match(guestCheckoutSql, /grant execute on function public\.club_record_stripe_commerce_event[\s\S]*to service_role/);
+});
+
+test("paid commerce orders without Apparel details are not classified as Apparel", () => {
+  assert.match(apparelClassificationFix, /if not found then return null; end if;/i);
+  assert.match(apparelClassificationFix, /corrected_count<>1/);
+  assert.match(apparelClassificationFix, /regexp_replace\(definition[\s\S]*?public\\\.club_orders/);
+  assert.match(apparelClassificationFix, /proowner[\s\S]*prosecdef[\s\S]*proconfig[\s\S]*proacl/);
+  assert.match(webhook, /paidOrder[\s\S]*typeof paidOrder === "object"[\s\S]*typeof \(paidOrder as Record<string, unknown>\)\.order_id === "string"/);
+});
+
+test("payment commit and Apparel notification enqueue are independent and webhook retries can safely retry the outbox", () => {
+  const reconciliation = webhook.indexOf("club_record_stripe_commerce_event");
+  const apparelFinalise = webhook.indexOf("club_mark_madhouse_apparel_paid");
+  const managerQueue = webhook.indexOf("club_queue_madhouse_apparel_order_alert");
+  assert.ok(reconciliation >= 0 && apparelFinalise > reconciliation && managerQueue > apparelFinalise);
+  assert.match(webhook, /Payment is recorded; the Apparel notification is awaiting retry\./);
+  assert.match(webhook, /status:\s*500/);
+  assert.match(webhook, /stripeEventId:\s*event\.id[\s\S]*paymentAttemptId:\s*attemptId[\s\S]*orderId:[\s\S]*stage:[\s\S]*errorCode:[\s\S]*notifyError\.code/);
+  assert.doesNotMatch(webhook, /notifyError\.message|notifyError\.details|notifyError\.hint/);
+  assert.match(apparelSql, /on conflict\(order_id,event_key,recipient_email\) do nothing/);
+  assert.match(apparelSql, /if d\.fulfilment_status='payment_pending' then/);
+  assert.match(webhook, /club_mark_madhouse_apparel_paid/);
+  assert.doesNotMatch(webhook, /if\s*\(?.*duplicate.*\)?\s*return/i);
+});
+
+test("manager notifications remain durable and retried through the existing queued outbox worker", () => {
+  const worker = readFileSync("app/api/internal/notification-worker/route.ts", "utf8");
+  assert.match(apparelSql, /create table if not exists public\.club_madhouse_apparel_email_outbox/);
+  assert.match(apparelSql, /grant all on public\.club_madhouse_apparel_order_details,[\s\S]*to service_role/);
+  assert.match(worker, /club_madhouse_apparel_email_outbox[\s\S]*\.eq\("state", "queued"\)/);
+  assert.match(worker, /state\s*=\s*delivery\.ok\s*\?\s*"sent"\s*:[\s\S]*"failed"/);
+  assert.match(worker, /update\(\{ state: "failed" \}\)/);
 });

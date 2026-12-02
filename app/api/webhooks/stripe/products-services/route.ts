@@ -105,7 +105,17 @@ export async function POST(request: NextRequest) {
           p_order_id: (paidOrder as Record<string, unknown>).order_id,
           p_recipients: recipients,
         });
-        if (notifyError) return NextResponse.json({ error: "Paid Apparel order notification could not be queued" }, { status: 500 });
+        if (notifyError) {
+          console.error("Paid Apparel notification enqueue failed", {
+            stripeEventId: event.id,
+            stripeEventType: event.type,
+            paymentAttemptId: attemptId,
+            orderId: (paidOrder as Record<string, unknown>).order_id,
+            stage: "apparel_manager_notification_enqueue",
+            errorCode: notifyError.code ?? null,
+          });
+          return NextResponse.json({ error: "Payment is recorded; the Apparel notification is awaiting retry." }, { status: 500 });
+        }
       }
     }
   }
