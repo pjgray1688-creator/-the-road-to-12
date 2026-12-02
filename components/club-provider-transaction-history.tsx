@@ -1,0 +1,36 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { filterProviderFinanceTransactions, providerFinancePage, type ProviderFinanceTransaction } from "@/lib/club-provider-finance";
+
+const statusLabels: Record<string, string> = {
+  paid_out: "Paid out by provider", confirmed: "Confirmed, awaiting settlement", pending_submission: "Scheduled payment",
+  submitted: "Payment processing", failed: "Failed payment attempt", cancelled: "Cancelled payment",
+  charged_back: "Payment reversal", refunded: "Refunded", partially_refunded: "Partially refunded",
+};
+
+export function ClubProviderTransactionHistory({ transactions }: { transactions: ProviderFinanceTransaction[] }) {
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("");
+  const [account, setAccount] = useState("");
+  const [page, setPage] = useState(1);
+  const filtered = useMemo(() => filterProviderFinanceTransactions(transactions, search, status, account), [transactions, search, status, account]);
+  const result = useMemo(() => providerFinancePage(filtered, page), [filtered, page]);
+  const statuses = [...new Set(transactions.map(row => row.provider_status))].sort();
+  return <section aria-label="Imported provider payment history">
+    <div className="club-finance-provider-filters">
+      <label>Search member or reference<input value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} /></label>
+      <label>Payment status<select value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}><option value="">All statuses</option>{statuses.map(value => <option key={value} value={value}>{statusLabels[value] ?? value.replaceAll("_", " ")}</option>)}</select></label>
+      <label>Receiving account<select value={account} onChange={event => { setAccount(event.target.value); setPage(1); }}><option value="">Both accounts</option><option value="carlton">Carlton</option><option value="rotherham">Rotherham</option></select></label>
+    </div>
+    <p className="muted">Showing {filtered.length ? (result.page - 1) * 25 + 1 : 0}–{Math.min(result.page * 25, filtered.length)} of {filtered.length} matching records. Pending, failed and cancelled amounts are not counted as received revenue.</p>
+    <div className="club-list">{result.rows.map(row => <article className="club-detail-row" key={row.id}>
+      <span><strong>{row.member_name ?? "Unmatched provider payment"} · {statusLabels[row.provider_status] ?? row.provider_status.replaceAll("_", " ")}</strong>
+        <small>{row.provider_account_key === "carlton" ? "Carlton" : "Rotherham"} · {row.charge_date ?? "Date unavailable"} · {row.reconciliation_state === "matched" ? "Linked to member" : "Unmatched"}</small>
+        <small>{row.provider_transaction_reference}</small></span>
+      <strong>{row.currency} {(Number(row.amount_minor) / 100).toFixed(2)}</strong>
+    </article>)}</div>
+    {!filtered.length ? <p className="muted">No provider payments match these filters.</p> : null}
+    <nav className="club-finance-provider-pagination" aria-label="Provider payment pages"><button type="button" className="secondary" disabled={result.page <= 1} onClick={() => setPage(current => current - 1)}>Previous</button><span>Page {result.page} of {result.pageCount}</span><button type="button" className="secondary" disabled={result.page >= result.pageCount} onClick={() => setPage(current => current + 1)}>Next</button></nav>
+  </section>;
+}

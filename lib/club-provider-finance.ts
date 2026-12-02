@@ -1,0 +1,31 @@
+export type ProviderFinanceTransaction = {
+  id: string;
+  provider_account_key: string;
+  provider_transaction_reference: string;
+  provider_status: string;
+  amount_minor: number;
+  currency: string;
+  charge_date?: string | null;
+  provider_created_at?: string | null;
+  reconciliation_state: string;
+  customer_id?: string | null;
+  member_name?: string | null;
+};
+
+export function filterProviderFinanceTransactions(
+  rows: ProviderFinanceTransaction[],
+  search: string,
+  status: string,
+  account: string,
+) {
+  const query = search.trim().toLocaleLowerCase("en-GB");
+  return rows.filter(row => (!status || row.provider_status === status)
+    && (!account || row.provider_account_key === account)
+    && (!query || `${row.provider_transaction_reference} ${row.member_name ?? ""}`.toLocaleLowerCase("en-GB").includes(query)));
+}
+
+export function providerFinancePage<T>(rows: T[], page: number, pageSize = 25) {
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+  const safePage = Math.max(1, Math.min(pageCount, Math.trunc(page) || 1));
+  return { page: safePage, pageCount, rows: rows.slice((safePage - 1) * pageSize, safePage * pageSize) };
+}
