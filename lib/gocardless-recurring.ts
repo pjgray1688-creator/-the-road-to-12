@@ -57,6 +57,11 @@ export function isGoCardlessPaymentReference(value: string): boolean {
   return /^PM[A-Za-z0-9]+$/.test(value);
 }
 
+export function isSyntheticGoCardlessPaymentEvent(event: GoCardlessWebhookEvent): boolean {
+  return event.resource_type === "payments" && typeof event.links?.payment === "string"
+    && !isGoCardlessPaymentReference(event.links.payment);
+}
+
 export function goCardlessPaymentEvent(event: GoCardlessWebhookEvent) {
   const reference = event.links?.payment;
   if (event.resource_type !== "payments" || !reference) return null;

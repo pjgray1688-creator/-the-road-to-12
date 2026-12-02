@@ -20,7 +20,7 @@ function accountReadStatuses(accounts: GoCardlessAccountKey[], results: PromiseS
     }
     const failures = result?.status === "rejected" && result.reason instanceof GoCardlessAccountReadError ? result.reason.failures : [];
     return { account, configured: true, error: failures.length
-      ? failures.map(item => `${item.resource}: HTTP ${item.status ?? "unknown"}`).join(", ")
+      ? failures.map(item => item.reason === "http" ? `${item.resource}: HTTP ${item.status ?? "unknown"}` : `${item.resource}: ${item.reason === "invalid_response" ? "invalid provider response" : "request failed"}`).join(", ")
       : "Provider account read failed." };
   });
 }

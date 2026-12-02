@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { classifyGoCardlessMatches, GoCardlessAccountReadError, readGoCardlessAccountConfig, retrieveGoCardlessAccountResources, type GoCardlessLocalReference } from "../lib/gocardless-account-reconciliation";
 import { identifyGoCardlessWebhookAccount } from "../lib/gocardless-account-webhooks";
+import { isSyntheticGoCardlessPaymentEvent } from "../lib/gocardless-recurring";
 import { createHmac } from "node:crypto";
 
 const sampleLocal: GoCardlessLocalReference = {
@@ -29,8 +30,8 @@ test("read-only account retrieval follows provider cursors and returns only reda
     const url = new URL(String(input));
     calls.push(`${url.pathname}${url.search}`);
     const kind = url.pathname.split("/").pop()!;
-    if (url.searchParams.has("after")) return Response.json({ data: [{ id: `${kind}-2`, status: "active", links: { customer: "CU-2", mandate: "MD-2" }, email: "must-not-leak@example.test" }], meta: { cursors: { after: null } } });
-    return Response.json({ data: [{ id: `${kind}-1`, status: "active", amount: 1500, currency: "gbp", charge_date: "2026-12-02", links: { customer: "CU-1", mandate: "MD-1", subscription: "SB-1" }, email: "must-not-leak@example.test" }], meta: { cursors: { after: "cursor-1" } } });
+    if (url.searchParams.has("after")) return Response.json({ [kind]: [{ id: `${kind}-2`, status: "active", links: { customer: "CU-2", mandate: "MD-2" }, email: "must-not-leak@example.test" }], meta: { cursors: { after: null } } });
+    return Response.json({ [kind]: [{ id: `${kind}-1`, status: "active", amount: 1500, currency: "gbp", charge_date: "2026-12-02", links: { customer: "CU-1", mandate: "MD-1", subscription: "SB-1" }, email: "must-not-leak@example.test" }], meta: { cursors: { after: "cursor-1" } } });
   }) as typeof fetch;
   const original = { token: process.env.GOCARDLESS_CARLTON_ACCESS_TOKEN, secret: process.env.GOCARDLESS_CARLTON_WEBHOOK_SECRET, env: process.env.GOCARDLESS_CARLTON_ENVIRONMENT };
   process.env.GOCARDLESS_CARLTON_ACCESS_TOKEN = "fake-token";
@@ -63,7 +64,23 @@ test("read-only provider rejection is identified by account/resource without lea
       assert.equal(error.account, "carlton");
       assert.equal(error.failures.length, 4);
       assert.ok(error.failures.every(failure => failure.status === 401));
+      assert.ok(error.failures.every(failure => failure.reason === "http"));
       assert.equal(error.message.includes("private-test"), false);
+      return true;
+    });
+  } finally { names.forEach((name, index) => { if (original[index] === undefined) delete process.env[name]; else process.env[name] = original[index]; }); }
+});
+
+test("GoCardless 200 response with the wrong envelope is a failed read, not an empty account", async () => {
+  const names = ["GOCARDLESS_CARLTON_ACCESS_TOKEN", "GOCARDLESS_CARLTON_WEBHOOK_SECRET", "GOCARDLESS_CARLTON_ENVIRONMENT"];
+  const original = names.map(name => process.env[name]);
+  process.env.GOCARDLESS_CARLTON_ACCESS_TOKEN = "fake-token";
+  process.env.GOCARDLESS_CARLTON_WEBHOOK_SECRET = "fake-hook";
+  process.env.GOCARDLESS_CARLTON_ENVIRONMENT = "sandbox";
+  try {
+    await assert.rejects(retrieveGoCardlessAccountResources("carlton", (async () => Response.json({ data: [] })) as typeof fetch), error => {
+      assert.ok(error instanceof GoCardlessAccountReadError);
+      assert.ok(error.failures.every(failure => failure.reason === "invalid_response"));
       return true;
     });
   } finally { names.forEach((name, index) => { if (original[index] === undefined) delete process.env[name]; else process.env[name] = original[index]; }); }
@@ -98,4 +115,11 @@ test("GoCardless webhook signature selects exactly one account and rejects share
   assert.equal(identifyGoCardlessWebhookAccount(body, digest("rotherham-secret"), env), "rotherham");
   assert.equal(identifyGoCardlessWebhookAccount(body, digest("wrong"), env), null);
   assert.equal(identifyGoCardlessWebhookAccount(body, digest("carlton-secret"), { NODE_ENV: "test", GOCARDLESS_CARLTON_WEBHOOK_SECRET: "same", GOCARDLESS_ROTHERHAM_WEBHOOK_SECRET: "same" } as NodeJS.ProcessEnv), null);
+});
+
+test("only synthetic dashboard payment references are ignored; genuine GoCardless payment IDs continue through reconciliation", () => {
+  const base = { id: "EV1", created_at: "2026-12-02T11:00:00.000Z", resource_type: "payments", action: "confirmed" };
+  assert.equal(isSyntheticGoCardlessPaymentEvent({ ...base, links: { payment: "index_ID_123" } }), true);
+  assert.equal(isSyntheticGoCardlessPaymentEvent({ ...base, links: { payment: "PM0001ABC" } }), false);
+  assert.equal(isSyntheticGoCardlessPaymentEvent({ ...base, resource_type: "mandates", links: { payment: "index_ID_123" } }), false);
 });

@@ -30,14 +30,14 @@ export function readGoCardlessAccountConfig(account: GoCardlessAccountKey, env: 
 }
 
 type ProviderRecord = Record<string, unknown>;
-type ProviderPage = { data?: ProviderRecord[]; meta?: { cursors?: { after?: string | null } } };
+type ProviderPage = { customers?: ProviderRecord[]; mandates?: ProviderRecord[]; subscriptions?: ProviderRecord[]; payments?: ProviderRecord[]; meta?: { cursors?: { after?: string | null } } };
 type ResourceType = "customers" | "mandates" | "subscriptions" | "payments";
 const resourceTypes: ResourceType[] = ["customers", "mandates", "subscriptions", "payments"];
 
 export class GoCardlessAccountReadError extends Error {
   constructor(
     public readonly account: GoCardlessAccountKey,
-    public readonly failures: Array<{ resource: ResourceType; status: number | null }>,
+    public readonly failures: Array<{ resource: ResourceType; status: number | null; reason: "http" | "invalid_response" | "network" }>,
   ) {
     super("GoCardless account read failed");
   }
@@ -59,10 +59,18 @@ async function listResource(config: GoCardlessAccountConfig, resource: ResourceT
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) throw new GoCardlessRequestError(`${resource} retrieval failed`, response.status);
-    const body = await response.json() as ProviderPage;
-    result.push(...(Array.isArray(body.data) ? body.data : []));
+    let body: ProviderPage;
+    try { body = await response.json() as ProviderPage; }
+    catch { throw Object.assign(new Error("Invalid GoCardless list response"), { status: response.status, readFailure: "invalid_response" }); }
+    const records = body[resource];
+    // GoCardless list endpoints return resource-specific top-level arrays
+    // (for example { customers: [...], meta: {...} }), not a generic `data`
+    // property. Treat an unexpected successful payload as a failed read;
+    // reporting it as an empty account would be misleading and unsafe.
+    if (!Array.isArray(records)) throw Object.assign(new Error("Invalid GoCardless list response"), { status: response.status, readFailure: "invalid_response" });
+    result.push(...records);
     const next = body.meta?.cursors?.after;
-    if (!next || !body.data?.length) return result;
+    if (!next || records.length === 0) return result;
     if (cursors.has(next)) throw new Error(`GoCardless ${resource} pagination repeated a cursor`);
     cursors.add(next);
     cursor = next;
@@ -76,6 +84,7 @@ export async function retrieveGoCardlessAccountResources(account: GoCardlessAcco
   const failures = pageResults.flatMap((result, index) => result.status === "rejected" ? [{
     resource: resourceTypes[index],
     status: typeof result.reason?.status === "number" ? result.reason.status as number : null,
+    reason: result.reason instanceof GoCardlessRequestError ? "http" as const : result.reason?.readFailure === "invalid_response" ? "invalid_response" as const : "network" as const,
   }] : []);
   if (failures.length) throw new GoCardlessAccountReadError(account, failures);
   const pages = pageResults.map(result => result.status === "fulfilled" ? result.value : []);

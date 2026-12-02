@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyGoCardlessSignature } from "@/lib/join-provider-crypto";
 import { goCardlessJoinEvent } from "@/lib/join-provider-events";
-import { goCardlessMandateEvent, goCardlessPaymentEvent, isGoCardlessPaymentReference, type GoCardlessWebhookEvent } from "@/lib/gocardless-recurring";
+import { goCardlessMandateEvent, goCardlessPaymentEvent, isGoCardlessPaymentReference, isSyntheticGoCardlessPaymentEvent, type GoCardlessWebhookEvent } from "@/lib/gocardless-recurring";
 import { identifyGoCardlessWebhookAccount } from "@/lib/gocardless-account-webhooks";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { MADHOUSE_ORGANISATION_ID } from "@/lib/stripe-live-test";
@@ -17,8 +17,13 @@ type AccountWebhookEvent = GoCardlessWebhookEvent & {
 const resourceTypes = new Set(["payments", "mandates", "subscriptions", "customers"]);
 const amountMinor = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 const safeSqlState = (error: unknown) => {
-  const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) ? code : "UNKNOWN";
+  const value = error as { code?: unknown; cause?: { code?: unknown } } | null;
+  const code = value?.code ?? value?.cause?.code;
+  return typeof code === "string" && (/^[0-9A-Z]{5}$/.test(code) || /^PGRST[0-9]{3}$/.test(code)) ? code : "UNKNOWN";
+};
+const safeTransportCode = (error: unknown) => {
+  const causeCode = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
+  return typeof causeCode === "string" && /^[A-Z0-9_]{2,32}$/.test(causeCode) ? causeCode : undefined;
 };
 
 async function accountOwnsArrangement(admin: ReturnType<typeof adminSupabase>, account: "carlton" | "rotherham", mandateId: string) {
@@ -68,16 +73,19 @@ export async function POST(request: NextRequest) {
   }
 
   let stage = "admin_client";
+  let eventResourceType: string | undefined;
+  let eventAction: string | undefined;
   try {
     const admin = adminSupabase();
     for (const event of events) {
       if (!event || typeof event.id !== "string" || typeof event.created_at !== "string" || !Number.isFinite(Date.parse(event.created_at))) continue;
       const resourceType = event.resource_type;
+      eventResourceType = resourceTypes.has(resourceType) ? resourceType : "other";
+      eventAction = typeof event.action === "string" && /^[a-z_]{1,48}$/.test(event.action) ? event.action : "other";
       // GoCardless dashboard test payments use synthetic references rather
       // than provider PM IDs. Once the account-specific signature is verified,
       // acknowledge these without touching billing or the event ledger.
-      if (account && resourceType === "payments" && event.links?.payment
-        && !isGoCardlessPaymentReference(event.links.payment)) continue;
+      if (account && isSyntheticGoCardlessPaymentEvent(event)) continue;
       if (account && resourceTypes.has(resourceType)) {
         const resourceId = resourceType === "payments" ? event.links?.payment
           : resourceType === "mandates" ? event.links?.mandate
@@ -167,6 +175,10 @@ export async function POST(request: NextRequest) {
       account: account ?? "legacy",
       stage,
       code: safeSqlState(error),
+      errorName: error instanceof Error && /^[A-Za-z]+Error$/.test(error.name) ? error.name : "UnknownError",
+      transportCode: safeTransportCode(error),
+      resourceType: eventResourceType,
+      action: eventAction,
     });
     return NextResponse.json({ error: "GoCardless events could not be recorded" }, { status: 500 });
   }
