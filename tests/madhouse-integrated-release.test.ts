@@ -36,6 +36,9 @@ test("GoCardless read migration grants only its three approved SELECT privileges
 
 test("Stripe overlap detection requires completed evidence and retains uncovered refunds and disputes", () => {
   const sql = read("supabase/migrations/2027-03-04-stripe-financial-history-deduplication-safety.sql");
+  const predecessor = read("supabase/migrations/2027-03-03-stripe-provider-financial-history.sql");
+  const replacement = sql.match(/old_block:=\$old_block\$([\s\S]*?)\$old_block\$;/)?.[1];
+  assert.ok(replacement && predecessor.includes(replacement), "the guarded replacement must match the required predecessor function exactly");
   assert.match(sql, /a\.status='paid'/);
   assert.match(sql, /j\.upfront_payment_state='confirmed' and not j\.stripe_initial_charge_reversed/);
   assert.match(sql, /e\.event_type='checkout_paid'/);
