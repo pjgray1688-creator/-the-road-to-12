@@ -168,6 +168,10 @@ supabase/migrations/2027-01-20-glow-zone-pricing-and-account-read.sql
 supabase/migrations/2027-01-21-glow-customer-self-registration.sql
 supabase/migrations/2027-01-22-account-deletion-executor.sql
 supabase/migrations/2027-01-23-glow-customer-details-and-age-safety.sql
+supabase/migrations/2027-01-31-club-historical-membership-review.sql
+supabase/migrations/2027-02-28-gocardless-financial-reconciliation-workflow.sql
+supabase/migrations/2027-03-02-gocardless-provider-customer-identity-links.sql
+supabase/migrations/2027-03-03-stripe-provider-financial-history.sql
 # 2027-01-24 catalogue SQL is production-state-specific and intentionally manual.
 # Do not add the superseded migration or its reviewed deployment scripts to this automatic manifest.
 supabase/migrations/2026-11-13-club-glow-management-report-rpc.sql

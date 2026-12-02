@@ -1,0 +1,106 @@
+import type { StripeMerchantEntity } from "./stripe-merchant";
+
+export type StripeCustomerEvidence = {
+  account: StripeMerchantEntity;
+  providerCustomerReference: string;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  metadata: Record<string, string>;
+};
+export type StripeLocalCustomerEvidence = {
+  customerId: string;
+  displayName: string;
+  email: string | null;
+  phone: string | null;
+  preferredLocation: string | null;
+  sourceRows: Array<{
+    fullName: string | null;
+    email: string | null;
+    explicitMemberId: string | null;
+    membershipNumber: string | null;
+    legacyReference: string | null;
+    homeLocation: string | null;
+    householdReference: string | null;
+    payerReference: string | null;
+  }>;
+};
+export type StripeIdentityCandidate = {
+  customerId: string;
+  customerName: string;
+  evidence: string[];
+  sourceIdentifiers: string[];
+  matchBasis: "provider_member_metadata" | "imported_provider_references" | "corroborated_identity" | "manual_verified";
+  householdPayerReview: boolean;
+  venueCorroborated: boolean;
+  ambiguous: boolean;
+};
+
+const normalizeText = (value: string | null | undefined) => (value ?? "").normalize("NFKC")
+  .toLocaleLowerCase("en-GB").replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
+const normalizeEmail = (value: string | null | undefined) => (value ?? "").trim().toLocaleLowerCase("en-GB");
+
+function branchLocation(branchId: string | undefined): string | null {
+  // This is the only production BranchId supplied as verified evidence.
+  // Unrecognised IDs stay uncorroborated and require an operator's review.
+  return branchId?.trim() === "42925" ? "carlton" : null;
+}
+
+export function findStripeIdentityCandidates(
+  provider: StripeCustomerEvidence,
+  localCustomers: StripeLocalCustomerEvidence[],
+): StripeIdentityCandidate[] {
+  const email = normalizeEmail(provider.email);
+  const name = normalizeText(provider.name);
+  const metadataMemberId = normalizeText(provider.metadata.MemberId);
+  const expectedVenue = branchLocation(provider.metadata.BranchId);
+  const candidates: StripeIdentityCandidate[] = [];
+  const emailCustomerCount = email ? localCustomers.filter(local => normalizeEmail(local.email) === email
+    || local.sourceRows.some(row => normalizeEmail(row.email) === email)).length : 0;
+  let explicitMemberCustomerCount = 0;
+  if (metadataMemberId) explicitMemberCustomerCount = localCustomers.filter(local => local.sourceRows.some(row => normalizeText(row.explicitMemberId) === metadataMemberId)).length;
+  for (const local of localCustomers) {
+    const sourceRows = local.sourceRows;
+    const sourceIdentifiers = [...new Set(sourceRows.flatMap(row => [
+      row.membershipNumber ? `source membership number ${row.membershipNumber}` : null,
+      row.legacyReference ? `Club Manager legacy reference ${row.legacyReference}` : null,
+    ].filter((value): value is string => Boolean(value))))];
+    const explicitRows = metadataMemberId ? sourceRows.filter(row => normalizeText(row.explicitMemberId) === metadataMemberId) : [];
+    const localEmail = normalizeEmail(local.email);
+    const localName = normalizeText(local.displayName);
+    const sourceName = sourceRows.some(row => normalizeText(row.fullName) === name);
+    const sourceEmail = sourceRows.some(row => email && normalizeEmail(row.email) === email);
+    const emailMatches = Boolean(email && (localEmail === email || sourceEmail));
+    const nameMatches = Boolean(name && (localName === name || sourceName));
+    const rowVenue = sourceRows.some(row => {
+      const venue = normalizeText(row.homeLocation);
+      return expectedVenue === "carlton"
+        ? venue.includes("carlton")
+        : venue.includes("rotherham");
+    });
+    const preferredVenue = expectedVenue && normalizeText(local.preferredLocation).includes(expectedVenue);
+    const venueCorroborated = Boolean(expectedVenue && (rowVenue || preferredVenue));
+    const exactSourceId = explicitRows.length > 0;
+    if (exactSourceId) {
+      candidates.push({ customerId: local.customerId, customerName: local.displayName,
+        evidence: [`Stripe metadata MemberId matches an explicit source MemberId (${metadataMemberId})`, ...(emailMatches ? ["email also matches"] : []), ...(venueCorroborated ? ["venue also matches"] : [])],
+        sourceIdentifiers,
+        matchBasis: "provider_member_metadata", householdPayerReview: sourceRows.some(row => Boolean(row.householdReference || row.payerReference)), venueCorroborated,
+        ambiguous: explicitMemberCustomerCount > 1 || emailCustomerCount > 1 });
+      continue;
+    }
+    if (!emailMatches || !nameMatches) continue;
+    const rowIsHousehold = sourceRows.some(row => Boolean(row.householdReference || row.payerReference));
+    candidates.push({ customerId: local.customerId, customerName: local.displayName,
+      evidence: ["exact normalized full name", "exact normalized email", ...(venueCorroborated ? ["venue matches provider BranchId"] : []), ...(rowIsHousehold ? ["source records identify a household or responsible payer"] : [])],
+      sourceIdentifiers,
+      matchBasis: sourceEmail && sourceName ? "imported_provider_references" : "corroborated_identity",
+      householdPayerReview: rowIsHousehold, venueCorroborated, ambiguous: emailCustomerCount > 1 });
+  }
+  return candidates.sort((a, b) => Number(b.venueCorroborated) - Number(a.venueCorroborated)
+    || Number(b.evidence.length) - Number(a.evidence.length) || a.customerName.localeCompare(b.customerName));
+}
+
+export function stripeCustomerMatchKey(account: StripeMerchantEntity, customerId: string) {
+  return `${account}:${customerId}`;
+}
