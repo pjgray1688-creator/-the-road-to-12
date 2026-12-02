@@ -1,0 +1,6 @@
+# Exact migration set for the Madhouse integrated preview/release candidate.
+# Do not substitute the historical launch list; see the accompanying release manifest.
+supabase/migrations/2026-12-02-club-customer-orders-workflow.sql
+supabase/migrations/2026-12-02-gocardless-financial-import-read-grants.sql
+supabase/migrations/2027-03-03-stripe-provider-financial-history.sql
+supabase/migrations/2027-03-04-stripe-financial-history-deduplication-safety.sql

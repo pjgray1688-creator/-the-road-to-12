@@ -11,7 +11,7 @@ if [[ -z "$database_url" ]]; then
 fi
 
 psql_args=("$database_url" -v ON_ERROR_STOP=1)
-manifest="$repo_root/supabase/deployment/2026-11-22-madhouse-launch-migrations.txt"
+manifest="${R12_MIGRATION_MANIFEST:-$repo_root/supabase/deployment/2026-11-22-madhouse-launch-migrations.txt}"
 ledger_setup="$repo_root/supabase/deployment/2026-11-22-r12-deployment-ledger.sql"
 profile_setup="$repo_root/supabase/deployment/2026-11-22-r12-profile-foundation.sql"
 

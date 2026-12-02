@@ -78,7 +78,8 @@ function safeStripeIdentifier(value: unknown): string | undefined {
 function safeStripePermission(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const normalized = value.trim().toLowerCase().replace(/[ -]+/g, "_");
-  return ["accounts_read", "account_read", "accounts_write", "account_write", "rak_accounts_read", "rak_account_read", "connect_accounts_read", "connect_account_read"].includes(normalized) ? normalized : undefined;
+  return ["accounts_read", "account_read", "accounts_write", "account_write", "rak_accounts_read", "rak_account_read", "connect_accounts_read", "connect_account_read",
+    "customers_read", "payment_intents_read", "charges_read", "refunds_read", "invoices_read", "subscriptions_read", "balance_read", "balance_transactions_read", "disputes_read", "payouts_read", "events_read"].includes(normalized) ? normalized : undefined;
 }
 
 const contracts = {

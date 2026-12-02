@@ -52,6 +52,8 @@ test("new customers remain created by the existing Checkout flow and live Franch
     const body = new URLSearchParams(await requests[1].text());
     assert.equal(body.get("customer_email"), "verified@example.test");
     assert.equal(body.get("customer_creation"), "always");
+    assert.equal(body.get("mode"), "payment");
+    assert.equal(body.get("line_items[0][price_data][recurring][interval]"), null);
     process.env.STRIPE_FRANCHISE_SECRET_KEY = "sk_live_franchisefixture";
     process.env.STRIPE_FRANCHISE_MODE = "live";
     await assert.rejects(() => createStripeCheckoutSession({

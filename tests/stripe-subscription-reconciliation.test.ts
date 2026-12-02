@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { retrieveStripeSubscriptionSnapshot, stripeSubscriptionCoveragePeriod } from "../lib/stripe-subscription-reconciliation";
+import { prepareStripeFinancialImport, retrieveStripeCustomerDirectory, retrieveStripeFinancialSnapshot, retrieveStripeSubscriptionSnapshot, stripeSubscriptionCoveragePeriod, type StripeFinancialSnapshot } from "../lib/stripe-subscription-reconciliation";
 
 const variableNames = [
   "STRIPE_FRANCHISE_SECRET_KEY", "STRIPE_FRANCHISE_WEBHOOK_SECRET",
@@ -63,12 +63,12 @@ test("a failed or truncated provider read is never presented as a complete empty
   const fetcher: typeof fetch = async (input) => {
     const url = new URL(String(input));
     if (url.pathname === "/v1/account") return Response.json({ id: "acct_franchise", company: { name: "Madhouse Franchise Limited" } });
-    if (url.pathname === "/v1/invoices") return new Response(JSON.stringify({ error: { type: "invalid_request_error", code: "permission_denied" } }), { status: 403 });
+    if (url.pathname === "/v1/invoices") return new Response(JSON.stringify({ error: { type: "invalid_request_error", code: "permission_denied", permission: "invoices_read" } }), { status: 403 });
     return Response.json({ data: [], has_more: false });
   };
   try {
     const result = await retrieveStripeSubscriptionSnapshot("madhouse_franchise", fetcher);
-    assert.deepEqual(result.error, { resource: "invoices", status: 403, code: "permission_denied", reason: "http" });
+    assert.deepEqual(result.error, { resource: "invoices", status: 403, code: "permission_denied", missingPermission: "invoices_read", reason: "http" });
     assert.equal(result.invoices.complete, false);
     assert.equal(result.invoices.pages, 0);
     assert.equal(result.customers.complete, true);
@@ -81,4 +81,96 @@ test("coverage dates use provider subscription periods in UTC", () => {
   const period = stripeSubscriptionCoveragePeriod({ id: "sub_1", customer: "cus_1", status: "active", current_period_start: 1_764_000_000, current_period_end: 1_766_678_400 });
   assert.equal(period.start, new Date(1_764_000_000 * 1000).toISOString());
   assert.equal(period.end, new Date(1_766_678_400 * 1000).toISOString());
+});
+
+test("financial history retrieval paginates every required Stripe resource without requesting write methods", async () => {
+  const saved = saveEnvironment();
+  configureTestFranchise();
+  process.env.STRIPE_PRODUCTS_SERVICES_SECRET_KEY = "sk_test_products123";
+  process.env.STRIPE_PRODUCTS_SERVICES_WEBHOOK_SECRET = "whsec_products";
+  process.env.STRIPE_PRODUCTS_SERVICES_ACCOUNT_ID = "acct_products";
+  process.env.STRIPE_PRODUCTS_SERVICES_MODE = "test";
+  const requests: URL[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    assert.equal(init?.method ?? "GET", "GET");
+    requests.push(url);
+    if (url.pathname === "/v1/account") return Response.json({ id: "acct_franchise", company: { name: "Madhouse Franchise Limited" } });
+    const cursor = url.searchParams.get("starting_after");
+    const id = cursor ? `obj_${Number(cursor.slice(4)) + 1}` : "obj_1";
+    return Response.json({ data: [{ id }], has_more: url.pathname === "/v1/charges" && Number(id.slice(4)) < 21 });
+  };
+  try {
+    // Test both configured account routes; one resource deliberately exceeds
+    // the former 20-page ceiling to prove pagination does not report partial as complete.
+    const result = await retrieveStripeFinancialSnapshot("madhouse_franchise", fetcher);
+    assert.equal(result.charges.pages, 21);
+    assert.equal(result.charges.complete, true);
+    assert.equal(result.customers.complete, true);
+    assert.ok(requests.some(url => url.pathname === "/v1/payment_intents"));
+    assert.ok(requests.some(url => url.pathname === "/v1/balance_transactions"));
+    assert.ok(!requests.some(url => url.pathname === "/v1/subscriptions" || url.pathname === "/v1/invoices"));
+  } finally { restoreEnvironment(saved); }
+});
+
+test("Stripe financial normalization treats Charges as canonical and retains refunds, disputes and settlement evidence", () => {
+  const empty = { data: [], pages: 0, complete: true };
+  const snapshot: StripeFinancialSnapshot = {
+    account: "madhouse_products_services", customers: empty,
+    paymentIntents: { ...empty, data: [
+      { id: "pi_paid", customer: "cus_a", invoice: "in_a", status: "succeeded", amount: 4500, amount_received: 4500, currency: "gbp", created: 100 },
+      { id: "pi_failed", customer: "cus_b", status: "requires_payment_method", amount: 4500, currency: "gbp", created: 200 },
+    ] },
+    charges: { ...empty, data: [
+      { id: "ch_paid", customer: "cus_a", payment_intent: "pi_paid", amount: 4500, amount_refunded: 1000, currency: "gbp", paid: true, captured: true, created: 100, balance_transaction: "txn_paid" },
+      { id: "ch_failed", customer: "cus_b", payment_intent: "pi_failed", amount: 4500, currency: "gbp", paid: false, failure_code: "card_declined", created: 200 },
+    ] },
+    refunds: { ...empty, data: [{ id: "re_a", charge: "ch_paid", payment_intent: "pi_paid", amount: 1000, currency: "gbp", status: "succeeded", created: 300, balance_transaction: "txn_refund" }] },
+    disputes: { ...empty, data: [{ id: "dp_a", charge: "ch_paid", payment_intent: "pi_paid", amount: 4500, currency: "gbp", status: "lost", created: 400 }] },
+    balanceTransactions: { ...empty, data: [
+      { id: "txn_paid", source: "ch_paid", amount: 4500, fee: 110, net: 4390, currency: "gbp", status: "available", type: "charge", created: 101, payout: "po_a" },
+      { id: "txn_refund", source: "re_a", amount: -1000, fee: 0, net: -1000, currency: "gbp", status: "available", type: "refund", created: 301, payout: "po_a" },
+    ] },
+    payouts: empty, error: null,
+  };
+  const rows = prepareStripeFinancialImport(snapshot);
+  assert.deepEqual(rows.map(row => row.provider_transaction_reference), ["ch_paid", "ch_failed", "re_a", "dp_a"]);
+  assert.equal(rows[0].gross_minor, 4500);
+  assert.equal(rows[0].fee_minor, 110);
+  assert.equal(rows[0].net_minor, 4390);
+  assert.equal(rows[0].invoice_reference, "in_a");
+  assert.equal(rows[0].payout_reference, "po_a");
+  assert.equal(rows[1].gross_minor, 0);
+  assert.equal(rows[2].gross_minor, -1000);
+  assert.equal(rows[2].provider_customer_reference, "cus_a");
+  assert.equal(rows[3].event_kind, "dispute");
+  assert.ok(!rows.some(row => row.provider_transaction_reference === "pi_paid" || row.provider_transaction_reference === "pi_failed"));
+});
+
+test("paid automatic payout settlement reads attach payout evidence to the matching balance transaction", async () => {
+  const saved = saveEnvironment();
+  configureTestFranchise();
+  const requestedPayoutBalance = [] as string[];
+  const fetcher: typeof fetch = async (input, init) => {
+    assert.equal(init?.method ?? "GET", "GET");
+    const url = new URL(String(input));
+    if (url.pathname === "/v1/account") return Response.json({ id: "acct_franchise", company: { name: "Madhouse Franchise Limited" } });
+    if (url.pathname === "/v1/payouts") return Response.json({ data: [{ id: "po_paid", amount: 4390, currency: "gbp", status: "paid", automatic: true, arrival_date: 1700001000 }], has_more: false });
+    if (url.pathname === "/v1/balance_transactions" && url.searchParams.has("payout")) {
+      requestedPayoutBalance.push(url.searchParams.get("payout")!);
+      return Response.json({ data: [{ id: "txn_charge", source: "ch_paid", amount: 4500, fee: 110, net: 4390, currency: "gbp", status: "available", type: "charge", created: 1700000000 }], has_more: false });
+    }
+    if (url.pathname === "/v1/balance_transactions") return Response.json({ data: [{ id: "txn_charge", source: "ch_paid", amount: 4500, fee: 110, net: 4390, currency: "gbp", status: "available", type: "charge", created: 1700000000 }], has_more: false });
+    if (url.pathname === "/v1/charges") return Response.json({ data: [{ id: "ch_paid", customer: "cus_1", payment_intent: "pi_1", amount: 4500, currency: "gbp", paid: true, captured: true, balance_transaction: "txn_charge" }], has_more: false });
+    return Response.json({ data: [], has_more: false });
+  };
+  try {
+    const snapshot = await retrieveStripeFinancialSnapshot("madhouse_franchise", fetcher);
+    assert.equal(snapshot.error, null);
+    assert.deepEqual(requestedPayoutBalance, ["po_paid"]);
+    const charge = prepareStripeFinancialImport(snapshot).find(row => row.provider_transaction_reference === "ch_paid");
+    assert.equal(charge?.payout_reference, "po_paid");
+    assert.equal(charge?.fee_minor, 110);
+    assert.equal(charge?.net_minor, 4390);
+  } finally { restoreEnvironment(saved); }
 });
