@@ -19,9 +19,14 @@ export type StripeMerchantDiagnostic = {
 
 const requiredPermissions: Record<StripeMerchantEntity, string[]> = {
   madhouse_franchise: [
-    "Checkout Sessions: Write (create, retrieve and expire checkout sessions)",
+    "Checkout Sessions: Read (resume an existing checkout safely)",
+    "Checkout Sessions: Write (create a joining checkout)",
+    "Customers: Read (read-only customer/subscription reconciliation)",
+    "Subscriptions: Read (read-only recurring-membership reconciliation)",
+    "Invoices: Read (read-only reconciliation and signed billing events)",
+    "Payment Intents: Read (read-only payment reconciliation)",
     "Charges: Read (signed dispute events are reconciled through charge retrieval)",
-    "Invoices: Read (signed recurring billing events are reconciled through invoice retrieval)",
+    "Accounts: Read is only needed for test-mode account identity probing; Production uses the signed merchant binding",
   ],
   madhouse_products_services: [
     "Checkout Sessions: Write (create, retrieve and expire class/shop/service sessions)",

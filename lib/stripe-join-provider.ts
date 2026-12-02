@@ -35,6 +35,7 @@ export function retrieveStripeInvoice(id: string, fetcher?: typeof fetch) {
 export function createStripeCheckoutSession(input: {
   requestId: string; generation: number; membershipProductId: string; email: string; productName: string; checkoutKind: string;
   joiningFeeMinor: number; recurringAmountMinor: number; upfrontAmountMinor: number; currency: string;
+  stripeCustomerId?: string | null;
   successUrl: string; cancelUrl: string;
 }, fetcher?: typeof fetch) {
   const monthly = input.checkoutKind === "monthly_recurring";
@@ -46,7 +47,6 @@ export function createStripeCheckoutSession(input: {
     success_url: input.successUrl,
     cancel_url: input.cancelUrl,
     client_reference_id: input.requestId,
-    customer_email: input.email,
     "payment_method_types[0]": "card",
     "line_items[0][quantity]": "1",
     "line_items[0][price_data][currency]": input.currency.toLowerCase(),
@@ -59,6 +59,12 @@ export function createStripeCheckoutSession(input: {
     "metadata[merchant_entity]": "madhouse_franchise",
     "metadata[membership_product_id]": input.membershipProductId,
   });
+  if (input.stripeCustomerId) {
+    if (!/^cus_[A-Za-z0-9]+$/.test(input.stripeCustomerId)) throw new Error("Stripe customer reference is invalid");
+    body.set("customer", input.stripeCustomerId);
+  } else {
+    body.set("customer_email", input.email);
+  }
   if (monthly) {
     body.set("line_items[0][price_data][recurring][interval]", "month");
     body.set("subscription_data[metadata][join_request_id]", input.requestId);
@@ -66,7 +72,7 @@ export function createStripeCheckoutSession(input: {
     body.set("subscription_data[metadata][merchant_entity]", "madhouse_franchise");
     body.set("subscription_data[metadata][membership_product_id]", input.membershipProductId);
   } else {
-    body.set("customer_creation", "always");
+    if (!input.stripeCustomerId) body.set("customer_creation", "always");
     body.set("payment_intent_data[metadata][join_request_id]", input.requestId);
     body.set("payment_intent_data[metadata][join_generation]", String(input.generation));
     body.set("payment_intent_data[metadata][merchant_entity]", "madhouse_franchise");

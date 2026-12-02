@@ -83,6 +83,7 @@ type ProviderContext = {
   checkout_kind: string; joining_fee_minor: number; first_period_minor: number;
   upfront_payment_state: string; recurring_authority_state: string;
   email: string; stripe_checkout_session_id?: string | null; stripe_checkout_generation: number;
+  stripe_customer_id?: string | null; stripe_account_id?: string | null;
   gocardless_redirect_flow_id?: string | null; gocardless_mandate_id?: string | null; gocardless_flow_generation: number;
 };
 
@@ -120,15 +121,28 @@ export async function startJoinCardCheckoutAction(requestId: string): Promise<Pr
   try {
     if (!process.env.STRIPE_FRANCHISE_SECRET_KEY) throw new Error("Madhouse Franchise Stripe checkout is not configured");
     let context = await prepareProvider(requestId, "stripe");
+    let stripeConfig = readStripeMerchantConfig("madhouse_franchise");
+    if (context.stripe_account_id && context.stripe_account_id !== stripeConfig.accountId) {
+      throw new Error("This joining attempt is bound to a different Stripe account. Contact Madhouse before continuing.");
+    }
+    let { error: accountError } = await adminSupabase().rpc("club_bind_stripe_join_account", { p_request_id: requestId, p_account_id: stripeConfig.accountId });
+    if (accountError) throw new Error("Stripe membership account could not be bound to the joining request.");
     if (context.stripe_checkout_session_id) {
       const existing = await retrieveStripeCheckoutSession(context.stripe_checkout_session_id);
       if (existing.status === "open" && existing.url) return { ok: true, url: existing.url };
       if (existing.status === "complete" && ![context.upfront_payment_state, context.recurring_authority_state].includes("failed")) return { ok: true, pending: true, message: "Stripe is confirming your payment and subscription. This page will update after the signed webhook arrives." };
       context = await prepareProvider(requestId, "stripe", context.stripe_checkout_session_id);
+      stripeConfig = readStripeMerchantConfig("madhouse_franchise");
+      if (context.stripe_account_id && context.stripe_account_id !== stripeConfig.accountId) {
+        throw new Error("This joining attempt is bound to a different Stripe account. Contact Madhouse before continuing.");
+      }
+      ({ error: accountError } = await adminSupabase().rpc("club_bind_stripe_join_account", { p_request_id: requestId, p_account_id: stripeConfig.accountId }));
+      if (accountError) throw new Error("Stripe membership account could not be bound to the joining request.");
     }
     const base = siteUrl();
     const session = await createStripeCheckoutSession({
       requestId, generation: context.stripe_checkout_generation, membershipProductId: context.membership_product_id, email: context.email, productName: context.product_name,
+      stripeCustomerId: context.stripe_customer_id,
       checkoutKind: context.checkout_kind, joiningFeeMinor: context.joining_fee_minor,
       recurringAmountMinor: context.first_period_minor,
       upfrontAmountMinor: context.upfront_amount_minor, currency: context.currency,
@@ -136,9 +150,6 @@ export async function startJoinCardCheckoutAction(requestId: string): Promise<Pr
       cancelUrl: `${base}/join/${encodeURIComponent(context.organisation_slug)}?billing=card-cancelled`,
     });
     if (!session.id || !session.url || session.amount_total !== context.upfront_amount_minor) throw new Error("Stripe returned an invalid checkout session.");
-    const stripeConfig = readStripeMerchantConfig("madhouse_franchise");
-    const { error: accountError } = await adminSupabase().rpc("club_bind_stripe_join_account", { p_request_id: requestId, p_account_id: stripeConfig.accountId });
-    if (accountError) throw new Error("Stripe membership account could not be bound to the joining request.");
     await storeProviderResource({ requestId, provider: "stripe", primaryReference: session.id, paymentReference: session.payment_intent, customerReference: session.customer, mandateReference: session.subscription });
     return { ok: true, url: session.url };
   } catch (error) {
