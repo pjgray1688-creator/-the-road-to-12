@@ -33,6 +33,15 @@ export async function confirmShelfReadyAction(org: string, demandId: string) {
   return { ok: true, demand: data };
 }
 
+export async function collectSupplierDemandAction(org: string, demandId: string) {
+  const v = await authorised(org);
+  if (!v) return { ok: false, error: "Collection access required." };
+  const { data, error } = await v.client.rpc("club_collect_supplier_demand", { p_organisation_id: org, p_demand_id: demandId });
+  if (error) return { ok: false, error: "This customer allocation is not ready to collect." };
+  revalidatePath("/club/shop/collections"); revalidatePath("/club/shop/supplier-orders"); revalidatePath("/club/orders");
+  return { ok: true, demand: data };
+}
+
 export async function scanShelfReminderAction(org: string, code: string, locationId: string) {
   const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false, error: "Sign in required." };
