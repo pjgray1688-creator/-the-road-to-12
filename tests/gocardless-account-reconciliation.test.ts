@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifyGoCardlessMatches, groupGoCardlessProviderRecords, GoCardlessAccountReadError, readGoCardlessAccountConfig, retrieveGoCardlessAccountResources, type GoCardlessLocalReference } from "../lib/gocardless-account-reconciliation";
+import { buildGoCardlessMandateOnlyCandidates, classifyGoCardlessMatches, groupGoCardlessProviderRecords, GoCardlessAccountReadError, normalizeGoCardlessPaymentSnapshot, readGoCardlessAccountConfig, retrieveGoCardlessAccountResources, type GoCardlessImportSourceRow, type GoCardlessLocalReference } from "../lib/gocardless-account-reconciliation";
 import { identifyGoCardlessWebhookAccount } from "../lib/gocardless-account-webhooks";
 import { isSyntheticGoCardlessPaymentEvent } from "../lib/gocardless-recurring";
 import { createHmac } from "node:crypto";
@@ -11,6 +11,10 @@ const sampleLocal: GoCardlessLocalReference = {
   providerCustomerReference: "CU-1", providerMandateReference: "MD-1", providerPaymentReferences: ["PM-1"],
   amountMinor: 1499, currency: "GBP", nextDueAt: "2026-12-01T00:00:00.000Z", state: "active",
 };
+const baseResource = (id: string, status: string) => ({
+  id, status, customerId: null, mandateId: null, subscriptionId: null,
+  amountMinor: null, currency: null, chargeDate: null,
+});
 
 test("GoCardless account credentials are separately scoped and fail closed", () => {
   const env = {
@@ -180,4 +184,49 @@ test("only synthetic dashboard payment references are ignored; genuine GoCardles
   assert.equal(isSyntheticGoCardlessPaymentEvent({ ...base, links: { payment: "index_ID_123" } }), true);
   assert.equal(isSyntheticGoCardlessPaymentEvent({ ...base, links: { payment: "PM0001ABC" } }), false);
   assert.equal(isSyntheticGoCardlessPaymentEvent({ ...base, resource_type: "mandates", links: { payment: "index_ID_123" } }), false);
+});
+
+test("mandate-only contract is proposed only from exact, single-member Club Manager terms and provider references", () => {
+  const resources = {
+    customers: [{ ...baseResource("CU100", "active"), displayName: "Member A" }],
+    mandates: [{ ...baseResource("MD100", "active"), customerId: "CU100" }],
+    subscriptions: [], payments: [],
+  };
+  const source: GoCardlessImportSourceRow = {
+    customerId: "club-customer-1", legacyReference: "MAD100", memberLabel: "Member A", membershipName: "Standard Monthly",
+    billingAmount: "29.99", billingInterval: "monthly", nextPaymentDate: "2026-12-15",
+    providerCustomerReference: "CU100", providerMandateReference: "MD100", householdReference: null, payerReference: null,
+  };
+  const snapshots = [{ account: "carlton" as const, resources }];
+  const candidate = buildGoCardlessMandateOnlyCandidates(snapshots, [source], []);
+  assert.equal(candidate.length, 1);
+  assert.deepEqual(candidate[0], {
+    account: "carlton", customerReference: "CU100", mandateReference: "MD100", importedCustomerId: "club-customer-1",
+    legacyReference: "MAD100", memberLabel: "Member A", membershipName: "Standard Monthly", amountMinor: 2999,
+    currency: "GBP", frequency: "monthly", nextDueAt: "2026-12-15T12:00:00.000Z",
+  });
+  assert.equal(buildGoCardlessMandateOnlyCandidates(snapshots, [source, { ...source, legacyReference: "MAD101" }], []).length, 0);
+  assert.equal(buildGoCardlessMandateOnlyCandidates(snapshots, [{ ...source, householdReference: "FAM1" }], []).length, 0);
+  assert.equal(buildGoCardlessMandateOnlyCandidates(snapshots, [source], [{ ...sampleLocal, accountKey: "carlton", providerCustomerReference: "CU100", providerMandateReference: "MD100" }]).length, 0);
+  assert.equal(buildGoCardlessMandateOnlyCandidates(snapshots, [source], []).length, 1);
+  assert.equal(buildGoCardlessMandateOnlyCandidates([
+    ...snapshots, { account: "rotherham" as const, resources: { customers: [], mandates: [], subscriptions: [], payments: [] } },
+  ], [source], []).length, 1);
+  assert.equal(buildGoCardlessMandateOnlyCandidates([
+    ...snapshots, { account: "rotherham" as const, resources: { ...resources, customers: [], mandates: [resources.mandates[0]] } },
+  ], [source], []).length, 0);
+});
+
+test("provider transaction snapshots retain distinct financial statuses without creating duplicate identities", () => {
+  const statuses = ["paid_out", "confirmed", "pending_submission", "failed", "cancelled", "refunded", "charged_back"];
+  const rows = statuses.map((status, index) => normalizeGoCardlessPaymentSnapshot("rotherham", {
+    ...baseResource(`PM${index}`, status), customerId: "CU200", mandateId: "MD200", amountMinor: 1234, currency: "GBP",
+  }));
+  assert.deepEqual(rows.map(row => row?.status), statuses);
+  assert.equal(normalizeGoCardlessPaymentSnapshot("carlton", {
+    ...baseResource("index_ID_123", "confirmed"), customerId: "CU200", amountMinor: 1234, currency: "GBP",
+  }), null);
+  assert.equal(normalizeGoCardlessPaymentSnapshot("carlton", {
+    ...baseResource("PM123", "confirmed"), customerId: "CU200", amountMinor: null, currency: "GBP",
+  }), null);
 });

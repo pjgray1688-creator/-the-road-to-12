@@ -7,6 +7,7 @@ const settlementSql = readFileSync("supabase/migrations/2027-02-27-gocardless-pa
 const actions = readFileSync("app/club/payments/gocardless-reconciliation/actions.ts", "utf8");
 const ui = readFileSync("components/gocardless-reconciliation-panel.tsx", "utf8");
 const provider = readFileSync("lib/gocardless-account-reconciliation.ts", "utf8");
+const finance = readFileSync("app/club/payments/page.tsx", "utf8");
 
 test("external arrangements are audited and permanently excluded from R12 collection claims", () => {
   assert.match(sql, /collection_control in \('r12','external'\)/);
@@ -51,7 +52,8 @@ test("pending payments are recorded as external obligations only, then can be up
   assert.match(settlementSql, /duplicate_row\.state='payment_pending'[\s\S]*pending_upgraded',true/);
   assert.match(actions, /\["pending_submission", "submitted", "confirmed"\]/);
   assert.match(actions, /club_register_gocardless_pending_payment/);
-  assert.match(ui, /Register existing pending payment/);
+  assert.match(ui, /Import provider payment history/);
+  assert.match(ui, /Import current transaction states from both read-only accounts/);
   assert.doesNotMatch(actions, /club_memberships"\)\.update/);
 });
 
@@ -59,8 +61,8 @@ test("confirmed GoCardless payments do not create receipts, extend coverage or r
   assert.match(settlementSql, /if p_provider_status in \('created','submitted','confirmed'\) then[\s\S]*if was_settled then[\s\S]*'transition_ignored',true/);
   assert.match(settlementSql, /elsif p_provider_status='paid_out' then[\s\S]*if not was_settled then[\s\S]*insert into public\.club_membership_billing_payments/);
   assert.match(settlementSql, /settled',p_provider_status='paid_out'/);
-  assert.match(ui, /row\.status === "paid_out"/);
-  assert.match(ui, /Provider confirmed, but not yet paid out[\s\S]*not counted as received revenue/);
+  assert.match(finance, /paid out by GoCardless is shown as provider-paid, not as bank settlement/i);
+  assert.match(finance, /Confirmed and pending amounts are not counted as received revenue/);
 });
 
 test("only active verified memberships are offered for external arrangement mapping", () => {
@@ -75,8 +77,8 @@ test("external mapping uses explicit verified identity/provider references and n
   assert.match(sql, /club_membership_holders where membership_id=m\.id[\s\S]*user_id=c\.user_id/);
   assert.match(sql, /Shared or multi-holder memberships require individual review/);
   assert.doesNotMatch(actions, /\.ilike\("email"|\.eq\("email"|display_name.*provider/);
-  assert.match(ui, /Select the exact member after identity checks/);
-  assert.match(ui, /Evidence and reason/);
+  assert.match(ui, /Bulk approve exact Club Manager mandate matches/);
+  assert.match(ui, /Review evidence and reason/);
 });
 
 test("settled payment import is idempotent and cannot create a provider request", () => {

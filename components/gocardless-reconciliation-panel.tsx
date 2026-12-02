@@ -2,8 +2,8 @@
 
 import { useState, useTransition } from "react";
 import {
-  importVerifiedGoCardlessHistoricalPayment,
-  registerPendingGoCardlessPayment,
+  approveMandateOnlyGoCardlessMappings,
+  importGoCardlessFinancialTransactions,
   readGoCardlessReconciliationAction,
   registerExternalGoCardlessArrangement,
 } from "@/app/club/payments/gocardless-reconciliation/actions";
@@ -45,7 +45,8 @@ function ExternalArrangementForm({ organisationId, candidate, choices, onComplet
         organisationId, account: candidate.account, customerId, membershipId,
         providerCustomerReference: candidate.providerCustomerReference,
         providerMandateReference: candidate.providerMandateReference,
-        providerPlanReference: candidate.providerPlanReference, reason,
+        providerPlanReference: candidate.providerPlanReference, amountMinor: candidate.amountMinor,
+        currency: candidate.currency, frequency: candidate.frequency, nextDueAt: candidate.nextDueAt, reason,
       });
       setMessage(result.ok ? (result.alreadyRegistered ? "This contract was already registered." : "Existing contract registered as externally managed; R12 collections remain blocked.") : result.error);
       if (result.ok) onComplete();
@@ -54,57 +55,51 @@ function ExternalArrangementForm({ organisationId, candidate, choices, onComplet
   </details>;
 }
 
-function HistoricalPaymentForm({ organisationId, row, arrangementId, onComplete }: {
+function BulkMandateOnlyApproval({ organisationId, candidates, choices, onComplete }: {
   organisationId: string;
-  row: Extract<Result, { ok: true }> ["matches"][number];
-  arrangementId: string;
+  candidates: NonNullable<Extract<Result, { ok: true }> ["mandateOnlyCandidates"]>;
+  choices: NonNullable<Extract<Result, { ok: true }> ["memberChoices"]>;
   onComplete: () => void;
 }) {
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
+  const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState("");
   const [pending, startTransition] = useTransition();
-  const settled = row.status === "paid_out";
+  const eligible = candidates.flatMap(candidate => {
+    const memberChoices = choices.filter(row => row.customerId === candidate.importedCustomerId);
+    return memberChoices.length === 1 ? [{ candidate, choice: memberChoices[0] }] : [];
+  });
+  const selectionKey = (candidate: typeof eligible[number]["candidate"]) => `${candidate.account}:${candidate.mandateReference}`;
+  const selectedRows = eligible.filter(row => selected[selectionKey(row.candidate)]);
+  if (eligible.length === 0) return null;
   return <details className="club-detail-row">
-    <summary><strong>{row.account} · payment {row.status}</strong> · {row.providerId}</summary>
-    <p>{row.amountMinor == null ? "Amount unavailable" : `£${(row.amountMinor / 100).toFixed(2)} ${row.currency ?? ""}`} · charge date {row.chargeDate ?? "not supplied"}</p>
-    {settled ? <>
-      <p className="muted">Enter the membership period this specific payment covered, using the verified agreement or payment evidence. Dates and membership status will not be changed.</p>
-      <label>Coverage starts<input type="date" value={start} onChange={event => setStart(event.target.value)} /></label>
-      <label>Paid-through date<input type="date" value={end} onChange={event => setEnd(event.target.value)} /></label>
-      <label>Evidence and reason<textarea value={reason} onChange={event => setReason(event.target.value)} minLength={10} maxLength={500} /></label>
-      <button type="button" className="secondary" disabled={pending || !start || !end || reason.trim().length < 10} onClick={() => startTransition(async () => {
+    <summary><strong>Bulk approve exact Club Manager mandate matches</strong> · {eligible.length} eligible for review</summary>
+    <p>Only candidates with one exact imported Club customer and one active held membership appear here. Check the member, source reference, contract amount and cadence before selecting. Household, duplicate and ambiguous cases remain individual-review exceptions.</p>
+    <div className="club-list">{eligible.map(({ candidate, choice }) => <label key={selectionKey(candidate)} className="club-detail-row">
+      <input type="checkbox" checked={Boolean(selected[selectionKey(candidate)])} onChange={event => setSelected(current => ({ ...current, [selectionKey(candidate)]: event.target.checked }))} />
+      <span><strong>{candidate.account} · {choice.name}</strong> · {candidate.legacyReference} · {choice.productName}<small>{candidate.mandateReference} · {money(candidate.amountMinor, candidate.currency)} {candidate.frequency} · next due {candidate.nextDueAt.slice(0, 10)}</small></span>
+    </label>)}</div>
+    <label>Review evidence and reason<textarea value={reason} onChange={event => setReason(event.target.value)} minLength={10} maxLength={500} /></label>
+    <button type="button" className="primary" disabled={pending || selectedRows.length === 0 || reason.trim().length < 10} onClick={() => {
+      if (!window.confirm(`Approve and record ${selectedRows.length} reviewed external mandate-to-membership mappings? This does not schedule or collect payments.`)) return;
+      startTransition(async () => {
         setMessage("");
-        const result = await importVerifiedGoCardlessHistoricalPayment({
-          organisationId, account: row.account, arrangementId, paymentReference: row.providerId,
-          coverageStart: start, coverageEnd: end, reason,
+        const outcome = await approveMandateOnlyGoCardlessMappings({
+          organisationId, reason,
+          selections: selectedRows.map(({ candidate, choice }) => ({
+            account: candidate.account, customerId: choice.customerId, membershipId: choice.membershipId,
+            importedCustomerId: candidate.importedCustomerId,
+            providerCustomerReference: candidate.customerReference, providerMandateReference: candidate.mandateReference,
+            amountMinor: candidate.amountMinor, currency: candidate.currency, frequency: candidate.frequency,
+            nextDueAt: candidate.nextDueAt,
+          })),
         });
-        setMessage(result.ok ? (result.alreadyImported ? "This payment was already recorded." : "Confirmed provider payment recorded with the reviewed coverage period.") : result.error);
-        if (result.ok) onComplete();
-      })}>{pending ? "Checking provider and saving…" : "Record verified historical payment"}</button>
-    </> : <p role="status">{row.status === "confirmed" ? "Provider confirmed, but not yet paid out. This is not counted as received revenue and cannot extend coverage yet." : "This payment is not settled. Do not apply a covered period or extend paid-through from it."}</p>}
-    {message ? <p role="status">{message}</p> : null}
-  </details>;
-}
-
-function PendingPaymentForm({ organisationId, row, arrangementId, onComplete }: {
-  organisationId: string; row: Extract<Result, { ok: true }> ["matches"][number]; arrangementId: string; onComplete: () => void;
-}) {
-  const [reason, setReason] = useState("");
-  const [message, setMessage] = useState("");
-  const [pending, startTransition] = useTransition();
-  return <details className="club-detail-row">
-    <summary><strong>{row.account} · pending provider payment</strong> · {row.providerId}</summary>
-    <p>{row.amountMinor == null ? "Amount unavailable" : `£${(row.amountMinor / 100).toFixed(2)} ${row.currency ?? ""}`} · scheduled {row.chargeDate ?? "date not supplied"}</p>
-    <p className="muted">This records an existing {row.status === "confirmed" ? "confirmed but not yet paid-out" : "pending"} provider payment so signed GoCardless updates can reconcile it. It creates no received-payment ledger entry, collection, mandate or membership access.</p>
-    <label>Verification evidence and reason<textarea value={reason} onChange={event => setReason(event.target.value)} minLength={10} maxLength={500} /></label>
-    <button type="button" className="secondary" disabled={pending || reason.trim().length < 10} onClick={() => startTransition(async () => {
-      setMessage("");
-      const result = await registerPendingGoCardlessPayment({ organisationId, account: row.account, arrangementId, paymentReference: row.providerId, reason });
-      setMessage(result.ok ? (result.alreadyRegistered ? "This pending payment was already recorded." : "Existing pending payment registered; no payment was posted.") : result.error);
-      if (result.ok) onComplete();
-    })}>{pending ? "Verifying provider payment…" : "Register existing pending payment"}</button>
+        setMessage(outcome.ok
+          ? `${outcome.registered} registered · ${outcome.alreadyRegistered} already registered · ${outcome.failed} failed${outcome.failureCodes.length ? ` (${outcome.failureCodes.join(", ")})` : ""}`
+          : outcome.error);
+        if (outcome.ok && outcome.failed === 0) { setSelected({}); onComplete(); }
+      });
+    }}>{pending ? "Rechecking and saving…" : `Approve selected (${selectedRows.length})`}</button>
     {message ? <p role="status">{message}</p> : null}
   </details>;
 }
@@ -112,9 +107,12 @@ function PendingPaymentForm({ organisationId, row, arrangementId, onComplete }: 
 export function GoCardlessReconciliationPanel({ organisationId }: { organisationId: string }) {
   const [result, setResult] = useState<Result | null>(null);
   const [pending, startTransition] = useTransition();
+  const [importReason, setImportReason] = useState("");
+  const [importResult, setImportResult] = useState<Awaited<ReturnType<typeof importGoCardlessFinancialTransactions>> | null>(null);
   const run = () => startTransition(async () => setResult(await readGoCardlessReconciliationAction(organisationId)));
   return <section className="club-list" aria-live="polite">
-    <p>Retrieve live records from both accounts. Mapping and payment imports require a separate audited manager action. R12 will not create or replace provider mandates or collections.</p>
+    <p>Retrieve live records from both accounts. Mapping and transaction imports require a separate audited manager action. R12 will not create or replace provider mandates or collections.</p>
+    <p role="note"><strong>Club Manager remains the collection scheduler.</strong> An active GoCardless mandate does not prove a future payment is scheduled. Keep Club Manager in service until its schedule is transferred to an approved system and the first scheduled collection is verified; R12 collections remain disabled.</p>
     <button type="button" className="primary" onClick={run} disabled={pending}>{pending ? "Retrieving account records…" : "Retrieve and compare records"}</button>
     {result && !result.ok ? <div role="alert"><strong>Reconciliation could not run</strong><p>{result.error}</p>{"accounts" in result && result.accounts ? <div className="club-list">{result.accounts.map(account => <div className="club-detail-row" key={account.account}><strong>{account.account === "carlton" ? "Carlton" : "Rotherham"}</strong><span>{account.resources ? `Customers ${account.resources.customers} · Mandates ${account.resources.mandates} · Subscriptions ${account.resources.subscriptions} · Payments ${account.resources.payments}` : account.error ?? (account.configured ? "Configured" : "Not configured")}<small>{account.reads ? `HTTP ${account.reads.customers.httpStatus}/${account.reads.mandates.httpStatus}/${account.reads.subscriptions.httpStatus}/${account.reads.payments.httpStatus} · pages ${account.reads.customers.pages}/${account.reads.mandates.pages}/${account.reads.subscriptions.pages}/${account.reads.payments.pages}` : account.error ? "Provider response status unavailable" : "Not retrieved"}</small></span></div>)}</div> : null}{"providerGroups" in result && result.providerGroups ? <ProviderCustomerGroups groups={result.providerGroups}/> : null}</div> : null}
     {result?.ok ? <>
@@ -131,8 +129,20 @@ export function GoCardlessReconciliationPanel({ organisationId }: { organisation
       </div>
       {!result.membershipChoicesAvailable ? <div role="alert"><strong>Import actions paused</strong><p>{result.membershipChoicesUnavailableMessage}</p></div> : null}
       {result.membershipChoicesAvailable ? result.importCandidates.map(candidate => <ExternalArrangementForm key={`${candidate.account}:${candidate.providerPlanReference}`} organisationId={organisationId} candidate={candidate} choices={result.memberChoices} onComplete={run} />) : null}
-      {result.membershipChoicesAvailable ? result.matches.filter(row => row.resourceType === "payment" && row.classification === "import_review" && row.status === "paid_out" && row.localArrangementIds.length === 1).map(row => <HistoricalPaymentForm key={`${row.account}:${row.providerId}`} organisationId={organisationId} row={row} arrangementId={row.localArrangementIds[0]} onComplete={run} />) : null}
-      {result.membershipChoicesAvailable ? result.matches.filter(row => row.resourceType === "payment" && row.classification === "import_review" && ["pending_submission", "submitted", "confirmed"].includes(row.status) && row.localArrangementIds.length === 1).map(row => <PendingPaymentForm key={`${row.account}:${row.providerId}`} organisationId={organisationId} row={row} arrangementId={row.localArrangementIds[0]} onComplete={run} />) : null}
+      {result.membershipChoicesAvailable ? <BulkMandateOnlyApproval organisationId={organisationId} candidates={result.mandateOnlyCandidates} choices={result.memberChoices} onComplete={run} /> : null}
+      <details className="club-detail-row"><summary><strong>Import provider payment history</strong></summary>
+        <p>Import current transaction states from both read-only accounts. Exact mapped arrangements link to their member; unmatched and ambiguous transactions remain unallocated for review. Reimporting updates the existing provider transaction record. No membership coverage, access, collection, mandate or subscription is created.</p>
+        <label>Reconciliation reason<textarea value={importReason} onChange={event => setImportReason(event.target.value)} minLength={10} maxLength={500} /></label>
+        <button type="button" className="primary" disabled={pending || importReason.trim().length < 10} onClick={() => {
+          if (!window.confirm("Import the current provider payment records from Carlton and Rotherham into R12? This will not initiate collections or change membership coverage.")) return;
+          startTransition(async () => {
+            const outcome = await importGoCardlessFinancialTransactions({ organisationId, reason: importReason });
+            setImportResult(outcome);
+            if (outcome.ok) run();
+          });
+        }}>{pending ? "Importing provider records…" : "Import both accounts"}</button>
+        {importResult ? importResult.ok ? <div role="status">{importResult.accounts.map(row => <p key={row.account}>{row.account}: {row.providerReadFailed ? `provider read failed (${row.failureCode}); no snapshot imported` : `${row.imported} imported · ${row.updated} updated · ${row.linked} linked to verified arrangements · ${row.unallocated} retained unallocated · ${row.unchanged} unchanged · ${row.failed} failed${row.failureCode ? ` (${row.failureCode})` : ""}`}</p>)}</div> : <p role="alert">{importResult.error}</p> : null}
+      </details>
       <p className="muted">Customer names and masked contact details are shown to authorised managers to support verification. Exact imported references identify a source profile but do not create an account link or billing arrangement.</p>
       <ProviderCustomerGroups groups={result.providerGroups}/>
     </> : null}

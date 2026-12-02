@@ -16,7 +16,7 @@ export type GoCardlessLocalReference = {
   nextDueAt: string;
   state: string;
 };
-export type GoCardlessResource = { id: string; status: string; customerId: string | null; mandateId: string | null; subscriptionId: string | null; amountMinor: number | null; currency: string | null; chargeDate: string | null; createdAt?: string | null; nextDueAt?: string | null; frequency?: "weekly" | "monthly" | "quarterly" | "annual" | "other" | null; displayName?: string | null; email?: string | null };
+export type GoCardlessResource = { id: string; status: string; customerId: string | null; mandateId: string | null; subscriptionId: string | null; amountMinor: number | null; currency: string | null; chargeDate: string | null; createdAt?: string | null; updatedAt?: string | null; nextDueAt?: string | null; frequency?: "weekly" | "monthly" | "quarterly" | "annual" | "other" | null; displayName?: string | null; email?: string | null };
 export type GoCardlessReadMetric = { httpStatus: number; pages: number; records: number };
 export type GoCardlessMatch = { account: GoCardlessAccountKey; resourceType: "customer" | "mandate" | "subscription" | "payment"; providerId: string; status: string; classification: "matched" | "unmatched" | "ambiguous" | "needs_account_link" | "import_review"; localArrangementIds: string[]; accountCollision: boolean; amountMinor: number | null; currency: string | null; chargeDate: string | null; providerCreatedAt: string | null };
 export type GoCardlessProviderGroup = {
@@ -27,6 +27,125 @@ export type GoCardlessProviderGroup = {
   mandates: Array<{ id: string; status: string; sourceMatchState: "exact" | "conflict" | "none"; sourceCustomerIds: string[]; sourceLegacyReferences: string[]; sourceMemberLabels: string[] }>;
   paymentCount: number; paymentStatusCounts: Record<string, number>; totalsByCurrency: Record<string, { paidOutMinor: number; otherStatusMinor: number }>;
 };
+
+export type GoCardlessMandateOnlyCandidate = {
+  account: GoCardlessAccountKey;
+  customerReference: string;
+  mandateReference: string;
+  importedCustomerId: string;
+  legacyReference: string;
+  memberLabel: string;
+  membershipName: string;
+  amountMinor: number;
+  currency: "GBP";
+  frequency: "weekly" | "monthly" | "quarterly" | "annual";
+  nextDueAt: string;
+};
+
+export type GoCardlessImportSourceRow = {
+  customerId: string | null; memberLabel?: string | null; membershipName?: string | null;
+  billingAmount?: string | null; billingInterval?: string | null; nextPaymentDate?: string | null;
+  householdReference?: string | null; payerReference?: string | null;
+  legacyReference: string | null; providerCustomerReference: string | null; providerMandateReference: string | null;
+};
+
+/** Current provider lifecycle states are retained as one mutable transaction
+ * snapshot keyed by provider account and payment ID. Never emit a second row
+ * when confirmed changes to paid_out. */
+export type GoCardlessFinancialSnapshot = {
+  account: GoCardlessAccountKey;
+  providerReference: string;
+  customerReference: string;
+  mandateReference: string | null;
+  subscriptionReference: string | null;
+  status: string;
+  amountMinor: number;
+  currency: string;
+  chargeDate: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
+export const GOCardlessTransactionStatuses = new Set([
+  "created", "pending_customer_approval", "pending_submission", "submitted", "confirmed", "paid_out",
+  "failed", "cancelled", "charged_back", "refunded", "partially_refunded", "late_failure_settled",
+  "customer_approval_denied", "resubmission_requested", "retry_scheduled",
+]);
+
+export function normalizeGoCardlessPaymentSnapshot(
+  account: GoCardlessAccountKey,
+  payment: GoCardlessResource,
+): GoCardlessFinancialSnapshot | null {
+  if (!/^PM[A-Za-z0-9_-]+$/.test(payment.id) || !payment.customerId
+    || !/^CU[A-Za-z0-9_-]+$/.test(payment.customerId)
+    || (payment.mandateId !== null && !/^MD[A-Za-z0-9_-]+$/.test(payment.mandateId))
+    || !GOCardlessTransactionStatuses.has(payment.status)
+    || !Number.isSafeInteger(payment.amountMinor) || (payment.amountMinor ?? 0) <= 0
+    || !payment.currency || !/^[A-Z]{3}$/.test(payment.currency)) return null;
+  return {
+    account, providerReference: payment.id, customerReference: payment.customerId,
+    mandateReference: payment.mandateId, subscriptionReference: payment.subscriptionId,
+    status: payment.status, amountMinor: payment.amountMinor!, currency: payment.currency,
+    chargeDate: payment.chargeDate, createdAt: payment.createdAt ?? null, updatedAt: payment.updatedAt ?? null,
+  };
+}
+
+function sourceAmountMinor(value: string | null | undefined): number | null {
+  if (!value || !/^\d+(?:\.\d{1,2})?$/.test(value.trim())) return null;
+  const [pounds, pence = ""] = value.trim().split(".");
+  const result = Number(pounds) * 100 + Number(pence.padEnd(2, "0"));
+  return Number.isSafeInteger(result) && result > 0 ? result : null;
+}
+
+function sourceFrequency(value: string | null | undefined): GoCardlessMandateOnlyCandidate["frequency"] | null {
+  const normalized = value?.trim().toLocaleLowerCase("en-GB").replace(/[ _-]+/g, " ");
+  if (["weekly", "every week", "week"].includes(normalized ?? "")) return "weekly";
+  if (["monthly", "every month", "month"].includes(normalized ?? "")) return "monthly";
+  if (["quarterly", "every quarter", "every 3 months", "quarter"].includes(normalized ?? "")) return "quarterly";
+  if (["annually", "annual", "yearly", "every year", "year"].includes(normalized ?? "")) return "annual";
+  return null;
+}
+
+/** Only produce mandate-only candidates when exact retained provider refs and
+ * one consistent Club Manager contract row provide schedule terms. A name or
+ * email match can never produce a candidate. */
+export function buildGoCardlessMandateOnlyCandidates(
+  snapshots: Array<{ account: GoCardlessAccountKey; resources: Record<ResourceType, GoCardlessResource[]> }>,
+  sourceRows: GoCardlessImportSourceRow[],
+  local: GoCardlessLocalReference[],
+): GoCardlessMandateOnlyCandidate[] {
+  const candidates: GoCardlessMandateOnlyCandidate[] = [];
+  for (const snapshot of snapshots) {
+    const other = snapshots.find(item => item.account !== snapshot.account);
+    for (const mandate of snapshot.resources.mandates.filter(row => row.status === "active" && row.customerId)) {
+      const customer = snapshot.resources.customers.filter(row => row.id === mandate.customerId);
+      const source = sourceRows.filter(row => row.providerCustomerReference === mandate.customerId && row.providerMandateReference === mandate.id);
+      if (customer.length !== 1 || source.length === 0) continue;
+      const customerIds = [...new Set(source.flatMap(row => row.customerId ? [row.customerId] : []))];
+      const refs = [...new Set(source.flatMap(row => row.legacyReference?.trim() ? [row.legacyReference.trim()] : []))];
+      const names = [...new Set(source.flatMap(row => row.memberLabel?.trim() ? [row.memberLabel.trim()] : []))];
+      const products = [...new Set(source.flatMap(row => row.membershipName?.trim() ? [row.membershipName.trim()] : []))];
+      const amounts = [...new Set(source.flatMap(row => row.billingAmount?.trim() ? [row.billingAmount.trim()] : []))];
+      const frequencies = [...new Set(source.flatMap(row => row.billingInterval?.trim() ? [row.billingInterval.trim()] : []))];
+      const dueDates = [...new Set(source.flatMap(row => row.nextPaymentDate?.trim() ? [row.nextPaymentDate.trim()] : []))];
+      if (customerIds.length !== 1 || source.some(row => !row.customerId) || refs.length !== 1 || names.length !== 1 || products.length !== 1
+        || amounts.length !== 1 || frequencies.length !== 1 || dueDates.length !== 1
+        || source.some(row => row.householdReference?.trim() || row.payerReference?.trim())) continue;
+      const amountMinor = sourceAmountMinor(amounts[0]);
+      const frequency = sourceFrequency(frequencies[0]);
+      const nextDate = /^\d{4}-\d{2}-\d{2}$/.test(dueDates[0]) ? dueDates[0] : "";
+      if (!amountMinor || !frequency || !nextDate || !Number.isFinite(Date.parse(`${nextDate}T12:00:00Z`))) continue;
+      if (other && (other.resources.customers.some(row => row.id === customer[0].id)
+        || other.resources.mandates.some(row => row.id === mandate.id))) continue;
+      if (local.some(row => row.accountKey === snapshot.account
+        && row.providerCustomerReference === customer[0].id && row.providerMandateReference === mandate.id)) continue;
+      candidates.push({ account: snapshot.account, customerReference: customer[0].id, mandateReference: mandate.id,
+        importedCustomerId: customerIds[0], legacyReference: refs[0], memberLabel: names[0], membershipName: products[0],
+        amountMinor, currency: "GBP", frequency, nextDueAt: `${nextDate}T12:00:00.000Z` });
+    }
+  }
+  return candidates;
+}
 
 /** Compact account/customer grouping. Exact imported provider references are
  * evidence for a manager review; this function never binds billing records. */
@@ -187,6 +306,7 @@ export async function retrieveGoCardlessAccountResources(account: GoCardlessAcco
       currency: typeof resource.currency === "string" ? resource.currency.toUpperCase() : null,
       chargeDate: typeof resource.charge_date === "string" ? resource.charge_date : null,
       createdAt: typeof resource.created_at === "string" ? resource.created_at : null,
+      updatedAt: typeof resource.updated_at === "string" ? resource.updated_at : null,
       nextDueAt: typeof resource.next_payment_date === "string" ? resource.next_payment_date : null,
       frequency: resource.interval_unit === undefined ? null : subscriptionFrequency(resource),
       ...(includeCustomerDetails ? { displayName: name || null, email: typeof resource.email === "string" ? resource.email.trim() || null : null } : {}),
