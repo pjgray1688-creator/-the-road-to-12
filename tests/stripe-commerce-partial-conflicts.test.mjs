@@ -6,6 +6,10 @@ const migration = readFileSync(
   "supabase/migrations/2027-02-17-stripe-commerce-partial-conflict-fix.sql",
   "utf8",
 );
+const confirmedLiveRepair = readFileSync(
+  "supabase/migrations/2027-02-19-stripe-commerce-live-conflict-target-repair.sql",
+  "utf8",
+);
 const commerce = readFileSync(
   "supabase/migrations/2027-01-12-two-stripe-merchant-isolation.sql",
   "utf8",
@@ -60,4 +64,17 @@ test("duplicate Stripe delivery remains event-idempotent and payment capture rem
   assert.match(indexes, /if a\.status='paid' then return jsonb_build_object\('status','paid'/i);
   assert.match(finaliser, /'order-finalise:'\|\|i\.id::text/i);
   assert.match(migration, /after_fn\.proowner is distinct from before_fn\.proowner[\s\S]*after_fn\.prosecdef is distinct from before_fn\.prosecdef[\s\S]*after_fn\.proconfig is distinct from before_fn\.proconfig[\s\S]*after_fn\.proacl is distinct from before_fn\.proacl/i);
+});
+
+test("live repair asserts both confirmed stale targets and preserves the service-credit conflict target", () => {
+  assert.match(confirmedLiveRepair, /club_finalize_paid_order\(uuid,uuid\)/);
+  assert.match(confirmedLiveRepair, /club_create_supplier_demand_for_order\(uuid\)/);
+  assert.match(confirmedLiveRepair, /ON CONFLICT \(commerce_order_item_id\) WHERE commerce_order_item_id IS NOT NULL DO NOTHING/i);
+  assert.match(confirmedLiveRepair, /ON CONFLICT \(order_item_id\) WHERE order_item_id IS NOT NULL DO NOTHING/i);
+  assert.match(confirmedLiveRepair, /stock movement target is not in the verified state/i);
+  assert.match(confirmedLiveRepair, /club_service_credit_lots/i);
+  assert.match(confirmedLiveRepair, /club_grant_purchased_service_package/i);
+  assert.match(confirmedLiveRepair, /indpred is null/i);
+  assert.match(confirmedLiveRepair, /finaliser security metadata changed/i);
+  assert.match(confirmedLiveRepair, /supplier-demand security metadata changed/i);
 });
