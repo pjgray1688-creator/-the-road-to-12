@@ -4,7 +4,7 @@ import { adminSupabase } from "@/lib/supabase-admin";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext } from "@/lib/club-server-context";
 import { MADHOUSE_ORGANISATION_ID } from "@/lib/stripe-live-test";
-import { buildGoCardlessMandateOnlyCandidates, classifyGoCardlessMatches, groupGoCardlessProviderRecords, GoCardlessAccountReadError, normalizeGoCardlessPaymentSnapshot, readGoCardlessAccountConfig, retrieveGoCardlessAccountResources, type GoCardlessAccountKey, type GoCardlessImportSourceRow, type GoCardlessLocalReference } from "@/lib/gocardless-account-reconciliation";
+import { buildGoCardlessMandateOnlyCandidates, classifyGoCardlessMatches, groupGoCardlessProviderRecords, GoCardlessAccountReadError, normalizeGoCardlessImportSourceRow, prepareGoCardlessFinancialImport, readGoCardlessAccountConfig, retrieveGoCardlessAccountResources, type GoCardlessAccountKey, type GoCardlessImportSourceRow, type GoCardlessLocalReference } from "@/lib/gocardless-account-reconciliation";
 
 type AccountStatus = { account: GoCardlessAccountKey; configured: boolean; resources?: { customers: number; mandates: number; subscriptions: number; payments: number }; reads?: Awaited<ReturnType<typeof retrieveGoCardlessAccountResources>>["reads"]; error?: string };
 const safeSqlState = (error: unknown) => {
@@ -54,25 +54,10 @@ export async function readGoCardlessReconciliationAction(organisationId: string)
   ]);
   const accountStatuses = accountReadStatuses(accounts, snapshotResults);
   const snapshots = snapshotResults.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
-  const sourceRows: GoCardlessImportSourceRow[] = (sourceRowsResult.data ?? []).flatMap(row => {
+  const sourceRows: GoCardlessImportSourceRow[] = (sourceRowsResult.data ?? []).map(row => {
     const values = row.normalized_values && typeof row.normalized_values === "object" ? row.normalized_values as Record<string, unknown> : {};
     const raw = row.raw_values && typeof row.raw_values === "object" ? row.raw_values as Record<string, unknown> : {};
-    const firstName = typeof values.firstName === "string" ? values.firstName.trim() : "";
-    const lastName = typeof values.lastName === "string" ? values.lastName.trim() : "";
-    const memberLabel = typeof values.fullName === "string" ? values.fullName.trim() : [firstName, lastName].filter(Boolean).join(" ");
-    return [{
-      customerId: typeof row.imported_customer_id === "string" ? row.imported_customer_id : null,
-      memberLabel: memberLabel || null,
-      membershipName: typeof values.membershipName === "string" ? values.membershipName : null,
-      billingAmount: typeof values.billingAmount === "string" ? values.billingAmount : null,
-      billingInterval: [values.billingInterval, values.frequency, raw.billing_interval, raw.billingInterval, raw.frequency, raw.payment_frequency].find(value => typeof value === "string") as string | undefined ?? null,
-      nextPaymentDate: typeof values.nextPaymentDate === "string" ? values.nextPaymentDate : null,
-      householdReference: typeof values.householdReference === "string" ? values.householdReference : null,
-      payerReference: typeof values.responsiblePayerReference === "string" ? values.responsiblePayerReference : null,
-      legacyReference: typeof values.legacyReference === "string" ? values.legacyReference : null,
-      providerCustomerReference: typeof values.providerCustomerReference === "string" ? values.providerCustomerReference : null,
-      providerMandateReference: typeof values.providerSubscriptionReference === "string" ? values.providerSubscriptionReference : null,
-    }];
+    return normalizeGoCardlessImportSourceRow(typeof row.imported_customer_id === "string" ? row.imported_customer_id : null, values, raw);
   });
   const providerGroups = groupGoCardlessProviderRecords(snapshots.map(snapshot => ({ account: snapshot.account, resources: snapshot.resources })), sourceRows);
   const failedBillingRead = [
@@ -247,7 +232,7 @@ export async function importGoCardlessFinancialTransactions(input: { organisatio
   const admin = adminSupabase();
   const accounts: GoCardlessAccountKey[] = ["carlton", "rotherham"];
   const snapshots = await Promise.allSettled(accounts.map(account => retrieveGoCardlessAccountResources(account)));
-  const results: Array<{ account: GoCardlessAccountKey; imported: number; updated: number; linked: number; unallocated: number; unchanged: number; failed: number; providerReadFailed?: boolean; failureCode?: string }> = [];
+  const results: Array<{ account: GoCardlessAccountKey; imported: number; updated: number; linked: number; unallocated: number; unchanged: number; failed: number; providerReadFailed?: boolean; failureCode?: string; validationFailures?: Record<string, number> }> = [];
   for (let accountIndex = 0; accountIndex < accounts.length; accountIndex += 1) {
     const account = accounts[accountIndex];
     const snapshotResult = snapshots[accountIndex];
@@ -256,15 +241,11 @@ export async function importGoCardlessFinancialTransactions(input: { organisatio
         providerReadFailed: true, failureCode: snapshotResult.reason instanceof GoCardlessAccountReadError ? "PROVIDER_READ_FAILED" : "PROVIDER_UNAVAILABLE" });
       continue;
     }
-    const normalized = snapshotResult.value.resources.payments.map(payment => normalizeGoCardlessPaymentSnapshot(account, payment));
-    let failed = normalized.filter(row => row === null).length;
+    const prepared = prepareGoCardlessFinancialImport(account, snapshotResult.value.resources.payments, snapshotResult.value.resources.mandates);
+    const validationFailures = prepared.validationFailures;
+    let failed = prepared.failed;
     let failureCode = failed ? "PROVIDER_RECORD_INVALID" : undefined;
-    const rows = normalized.flatMap(row => row ? [{
-      provider_payment_reference: row.providerReference, provider_customer_reference: row.customerReference,
-      provider_mandate_reference: row.mandateReference, provider_subscription_reference: row.subscriptionReference,
-      provider_status: row.status, amount_minor: row.amountMinor, currency: row.currency,
-      charge_date: row.chargeDate, provider_created_at: row.createdAt, provider_updated_at: row.updatedAt,
-    }] : []);
+    const rows = prepared.rows;
     let imported = 0, updated = 0, linked = 0, unallocated = 0, unchanged = 0;
     const batches = Array.from({ length: Math.ceil(rows.length / 100) }, (_, index) => rows.slice(index * 100, (index + 1) * 100));
     const batchResults = await Promise.all(batches.map(p_transactions => admin.rpc("club_import_gocardless_financial_batch", {
@@ -283,7 +264,7 @@ export async function importGoCardlessFinancialTransactions(input: { organisatio
       unallocated += Number(outcome.unallocated ?? 0); unchanged += Number(outcome.unchanged ?? 0);
     }
     results.push({ account, imported, updated, linked, unallocated, unchanged, failed,
-      ...(failureCode ? { failureCode } : {}) });
+      ...(failureCode ? { failureCode } : {}), ...(failed ? { validationFailures } : {}) });
   }
   return { ok: true as const, accounts: results, changesMade: results.some(row => row.imported > 0) };
 }
@@ -321,19 +302,7 @@ export async function approveMandateOnlyGoCardlessMappings(input: {
     const sourceRows: GoCardlessImportSourceRow[] = (sourceResult.data ?? []).map(row => {
       const values = row.normalized_values && typeof row.normalized_values === "object" ? row.normalized_values as Record<string, unknown> : {};
       const raw = row.raw_values && typeof row.raw_values === "object" ? row.raw_values as Record<string, unknown> : {};
-      return {
-        customerId: typeof row.imported_customer_id === "string" ? row.imported_customer_id : null,
-        memberLabel: typeof values.fullName === "string" ? values.fullName : [values.firstName, values.lastName].filter(value => typeof value === "string").join(" "),
-        membershipName: typeof values.membershipName === "string" ? values.membershipName : null,
-        billingAmount: typeof values.billingAmount === "string" ? values.billingAmount : null,
-        billingInterval: [values.billingInterval, values.frequency, raw.billing_interval, raw.billingInterval, raw.frequency, raw.payment_frequency].find(value => typeof value === "string") as string | undefined ?? null,
-        nextPaymentDate: typeof values.nextPaymentDate === "string" ? values.nextPaymentDate : null,
-        householdReference: typeof values.householdReference === "string" ? values.householdReference : null,
-        payerReference: typeof values.responsiblePayerReference === "string" ? values.responsiblePayerReference : null,
-        legacyReference: typeof values.legacyReference === "string" ? values.legacyReference : null,
-        providerCustomerReference: typeof values.providerCustomerReference === "string" ? values.providerCustomerReference : null,
-        providerMandateReference: typeof values.providerSubscriptionReference === "string" ? values.providerSubscriptionReference : null,
-      };
+      return normalizeGoCardlessImportSourceRow(typeof row.imported_customer_id === "string" ? row.imported_customer_id : null, values, raw);
     });
     const local: GoCardlessLocalReference[] = (existingResult.data ?? []).map(row => ({
       accountKey: row.provider_account_key as GoCardlessAccountKey | null, arrangementId: row.id,
@@ -352,13 +321,21 @@ export async function approveMandateOnlyGoCardlessMappings(input: {
     });
     if (approved.length !== input.selections.length) return { ok: false as const, error: "One or more selected mandate or source schedule records changed. Refresh the preview; no mappings were changed." };
     const results = await Promise.all(approved.map(async ({ selection, match }) => {
-      const { data, error } = await admin.rpc("club_import_verified_gocardless_arrangement", {
-        p_actor_user_id: user.id, p_organisation_id: input.organisationId, p_customer_id: selection.customerId,
-        p_membership_id: selection.membershipId, p_account_key: selection.account,
-        p_provider_customer_reference: match.customerReference, p_provider_mandate_reference: match.mandateReference,
-        p_provider_plan_reference: null, p_amount_minor: match.amountMinor, p_currency: match.currency,
-        p_frequency: match.frequency, p_next_due_at: parseProviderDueAt(match.nextDueAt), p_reason: reason,
-      });
+      const { data, error } = match.identityEvidence === "verified_provider_metadata"
+        ? await admin.rpc("club_import_verified_gocardless_arrangement_from_metadata", {
+          p_actor_user_id: user.id, p_organisation_id: input.organisationId, p_customer_id: selection.customerId,
+          p_membership_id: selection.membershipId, p_account_key: selection.account,
+          p_provider_customer_reference: match.customerReference, p_provider_mandate_reference: match.mandateReference,
+          p_amount_minor: match.amountMinor, p_currency: match.currency, p_frequency: match.frequency,
+          p_next_due_at: parseProviderDueAt(match.nextDueAt), p_legacy_reference: match.legacyReference, p_reason: reason,
+        })
+        : await admin.rpc("club_import_verified_gocardless_arrangement", {
+          p_actor_user_id: user.id, p_organisation_id: input.organisationId, p_customer_id: selection.customerId,
+          p_membership_id: selection.membershipId, p_account_key: selection.account,
+          p_provider_customer_reference: match.customerReference, p_provider_mandate_reference: match.mandateReference,
+          p_provider_plan_reference: null, p_amount_minor: match.amountMinor, p_currency: match.currency,
+          p_frequency: match.frequency, p_next_due_at: parseProviderDueAt(match.nextDueAt), p_reason: reason,
+        });
       const value = data && typeof data === "object" ? data as { already_registered?: boolean } : null;
       return { success: !error && Boolean(value), already: value?.already_registered === true,
         code: error ? safeSqlState(error) : !value ? "INVALID_RESULT" : null };
@@ -405,30 +382,19 @@ export async function registerExternalGoCardlessArrangement(input: {
     let currency = subscription?.currency ?? input.currency;
     let frequency = subscription?.frequency ?? input.frequency;
     let nextDueAt = subscription && target ? providerSubscriptionDueAt(subscription, target.resources.payments) : input.nextDueAt;
+    let sourceCandidate: ReturnType<typeof buildGoCardlessMandateOnlyCandidates>[number] | null = null;
     if (!input.providerPlanReference) {
       const { data: rows, error: sourceError } = await adminSupabase().from("club_member_import_rows")
         .select("imported_customer_id,normalized_values,raw_values").eq("organisation_id", input.organisationId);
       const sourceRows: GoCardlessImportSourceRow[] = (rows ?? []).map(row => {
         const values = row.normalized_values && typeof row.normalized_values === "object" ? row.normalized_values as Record<string, unknown> : {};
         const raw = row.raw_values && typeof row.raw_values === "object" ? row.raw_values as Record<string, unknown> : {};
-        return {
-          customerId: typeof row.imported_customer_id === "string" ? row.imported_customer_id : null,
-          memberLabel: typeof values.fullName === "string" ? values.fullName : [values.firstName, values.lastName].filter(value => typeof value === "string").join(" "),
-          membershipName: typeof values.membershipName === "string" ? values.membershipName : null,
-          billingAmount: typeof values.billingAmount === "string" ? values.billingAmount : null,
-          billingInterval: [values.billingInterval, values.frequency, raw.billing_interval, raw.billingInterval, raw.frequency, raw.payment_frequency].find(value => typeof value === "string") as string | undefined ?? null,
-          nextPaymentDate: typeof values.nextPaymentDate === "string" ? values.nextPaymentDate : null,
-          householdReference: typeof values.householdReference === "string" ? values.householdReference : null,
-          payerReference: typeof values.responsiblePayerReference === "string" ? values.responsiblePayerReference : null,
-          legacyReference: typeof values.legacyReference === "string" ? values.legacyReference : null,
-          providerCustomerReference: typeof values.providerCustomerReference === "string" ? values.providerCustomerReference : null,
-          providerMandateReference: typeof values.providerSubscriptionReference === "string" ? values.providerSubscriptionReference : null,
-        };
+        return normalizeGoCardlessImportSourceRow(typeof row.imported_customer_id === "string" ? row.imported_customer_id : null, values, raw);
       });
-      const sourceCandidate = buildGoCardlessMandateOnlyCandidates(
+      sourceCandidate = buildGoCardlessMandateOnlyCandidates(
         snapshots.map(snapshot => ({ account: snapshot.account, resources: snapshot.resources })), sourceRows, [],
       ).find(row => row.account === input.account && row.customerReference === input.providerCustomerReference
-        && row.mandateReference === input.providerMandateReference && row.importedCustomerId === input.importedCustomerId);
+        && row.mandateReference === input.providerMandateReference && row.importedCustomerId === input.importedCustomerId) ?? null;
       if (sourceError || !sourceCandidate || sourceCandidate.amountMinor !== input.amountMinor || sourceCandidate.currency !== input.currency
         || sourceCandidate.frequency !== input.frequency || sourceCandidate.nextDueAt !== input.nextDueAt) {
         return { ok: false as const, error: "The mandate has no single, matching Club Manager schedule with exact customer and mandate references. No records were changed." };
@@ -442,13 +408,20 @@ export async function registerExternalGoCardlessArrangement(input: {
       || !["weekly", "monthly", "quarterly", "annual", "other"].includes(frequency) || !nextDueAt) {
       return { ok: false as const, error: "The selected customer, mandate and schedule are not one verified active arrangement. No records were changed." };
     }
-    const { data, error } = await adminSupabase().rpc("club_import_verified_gocardless_arrangement", {
-      p_actor_user_id: user.id, p_organisation_id: input.organisationId, p_customer_id: input.customerId, p_membership_id: input.membershipId,
-      p_account_key: input.account, p_provider_customer_reference: input.providerCustomerReference,
-      p_provider_mandate_reference: input.providerMandateReference, p_provider_plan_reference: input.providerPlanReference,
-      p_amount_minor: amountMinor, p_currency: currency, p_frequency: frequency,
-      p_next_due_at: parseProviderDueAt(nextDueAt), p_reason: reason,
-    });
+    const { data, error } = !input.providerPlanReference && sourceCandidate?.identityEvidence === "verified_provider_metadata"
+      ? await adminSupabase().rpc("club_import_verified_gocardless_arrangement_from_metadata", {
+        p_actor_user_id: user.id, p_organisation_id: input.organisationId, p_customer_id: input.customerId, p_membership_id: input.membershipId,
+        p_account_key: input.account, p_provider_customer_reference: input.providerCustomerReference,
+        p_provider_mandate_reference: input.providerMandateReference, p_amount_minor: amountMinor, p_currency: currency,
+        p_frequency: frequency, p_next_due_at: parseProviderDueAt(nextDueAt), p_legacy_reference: sourceCandidate.legacyReference, p_reason: reason,
+      })
+      : await adminSupabase().rpc("club_import_verified_gocardless_arrangement", {
+        p_actor_user_id: user.id, p_organisation_id: input.organisationId, p_customer_id: input.customerId, p_membership_id: input.membershipId,
+        p_account_key: input.account, p_provider_customer_reference: input.providerCustomerReference,
+        p_provider_mandate_reference: input.providerMandateReference, p_provider_plan_reference: input.providerPlanReference,
+        p_amount_minor: amountMinor, p_currency: currency, p_frequency: frequency,
+        p_next_due_at: parseProviderDueAt(nextDueAt), p_reason: reason,
+      });
     if (error || !data) return { ok: false as const, error: "The audited GoCardless mapping was not saved. No provider collection was created." };
     return { ok: true as const, alreadyRegistered: Boolean((data as { already_registered?: boolean }).already_registered) };
   } catch {

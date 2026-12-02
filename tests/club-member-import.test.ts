@@ -27,6 +27,12 @@ test("shared contract staging preserves payer, roles and provider evidence witho
   assert.match(result.rows[0].warnings.join(" "), /reconciliation only/);
 });
 
+test("ClubManager GoCardless customer and mandate column aliases are normalized for safe reconciliation", () => {
+  const result = stageMemberCsv("legacy_member_reference,full_name,membership_type,gocardless_customer_id,gocardless_mandate_id\nMAD1,Member One,Standard Monthly,CU123,MD123\n");
+  assert.equal(result.rows[0].normalized.providerCustomerReference, "CU123");
+  assert.equal(result.rows[0].normalized.providerSubscriptionReference, "MD123");
+});
+
 test("import migration is staged, owner-capability protected and never fabricates providers or access", async () => {
   const source = await import("node:fs").then(fs => fs.readFileSync("supabase/migrations/2026-09-30-club-member-import.sql", "utf8"));
   assert.match(source, /members\.import/);
