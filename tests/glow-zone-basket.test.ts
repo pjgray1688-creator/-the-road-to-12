@@ -21,7 +21,8 @@ test("Glow Zone purchase and account surfaces stay non-transactional and identit
   assert.match(basket, /disabled/);
   assert.doesNotMatch(basket, /fetch\(|stripe|grant.*minute/i);
   assert.match(account, /client\.auth\.getUser\(\)/);
-  assert.match(account, /\.eq\("user_id", user\.id\)/);
+  assert.match(account, /resolveGlowZoneCustomerContext\(client, user\.id\)/);
+  assert.match(account, /club_glow_my_customer_account_secure/);
   assert.match(account, /isGlowZoneReviewer\(user\)[\s\S]*ageStatus: "required"/);
   assert.doesNotMatch(account, /ageStatus: "verified".*isGlowZoneReviewer/s);
 });

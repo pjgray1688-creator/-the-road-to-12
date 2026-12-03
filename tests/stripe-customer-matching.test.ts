@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findStripeIdentityCandidates } from "../lib/stripe-customer-matching";
+import { findStripeIdentityCandidates, processStripeApprovalBatch, stripeBulkEligibility, stripeFailedApprovalRecords } from "../lib/stripe-customer-matching.ts";
 
 const provider = (metadata: Record<string, string> = {}) => ({ account: "madhouse_products_services" as const,
   providerCustomerReference: "cus_123", name: "Sam Example", email: "sam@example.test", phone: null, metadata });
@@ -49,4 +49,32 @@ test("normalized phone agreement is retained as corroborating evidence without r
   assert.ok(match[0].evidence.includes("provider and R12 phone numbers match"));
   assert.equal(findStripeIdentityCandidates({ ...provider({ MemberId: "not-present" }), email: null, phone: row.phone }, [row]).length, 0,
     "phone alone cannot identify a customer");
+});
+
+test("bulk approval requires unique independent evidence and excludes household or ambiguous identities", () => {
+  const source = { customerId: "00000000-0000-4000-8000-000000000006", displayName: "Sam Example", email: "sam@example.test", phone: null,
+    preferredLocation: null, sourceRows: [{ fullName: "Sam Example", email: "sam@example.test", explicitMemberId: null,
+      membershipNumber: null, legacyReference: null, homeLocation: null, householdReference: null, payerReference: null }] };
+  const exact = findStripeIdentityCandidates(provider(), [source]);
+  assert.equal(stripeBulkEligibility(exact).eligible, true);
+  assert.equal(stripeBulkEligibility(exact.slice(0, 0)).eligible, false);
+  assert.equal(stripeBulkEligibility([{ ...exact[0], ambiguous: true }]).eligible, false);
+  assert.equal(stripeBulkEligibility([{ ...exact[0], householdPayerReview: true }]).eligible, false);
+  assert.equal(stripeBulkEligibility([{ ...exact[0], evidence: ["exact normalized email"] }]).eligible, false);
+});
+
+test("synthetic bulk batches report each outcome and return only failed identities for retry", async () => {
+  const fixtures = ["cus_a", "cus_b", "cus_c"].map((providerCustomerReference, index) => ({
+    account: "madhouse_products_services" as const, providerCustomerReference, customerId: `customer-${index}`,
+  }));
+  const first = await processStripeApprovalBatch(fixtures, async row => {
+    if (row.providerCustomerReference === "cus_c") throw new Error("synthetic transport failure");
+    return row.providerCustomerReference === "cus_a" ? { ok: true } : { ok: false, error: "synthetic conflict" };
+  });
+  assert.deepEqual(first.map(row => row.ok), [true, false, false]);
+  const failed = stripeFailedApprovalRecords(fixtures, first);
+  assert.deepEqual(failed.map(row => row.providerCustomerReference), ["cus_b", "cus_c"]);
+  const retry = await processStripeApprovalBatch(failed, async () => ({ ok: true }));
+  assert.deepEqual(retry.map(row => row.ok), [true, true]);
+  await assert.rejects(() => processStripeApprovalBatch(Array.from({ length: 26 }, (_, index) => ({ providerCustomerReference: `cus_${index}` })), async () => ({ ok: true })), RangeError);
 });

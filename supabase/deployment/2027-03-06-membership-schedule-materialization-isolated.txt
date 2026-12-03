@@ -1,0 +1,2 @@
+# Isolated database acceptance only. Never include in a Production migration bundle.
+supabase/migrations/2027-03-06-membership-schedule-materialization.sql

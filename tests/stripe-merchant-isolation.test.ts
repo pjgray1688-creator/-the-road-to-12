@@ -124,10 +124,9 @@ test("local Stripe end-to-end helper is test-only, loopback-bound, and never lin
   assert.match(localTestScript, /r12-stripe-local/);
   assert.match(localTestScript, /launch-migrations\.txt/);
   assert.doesNotMatch(localTestScript, /supabase (?:link|db reset|db push).*--linked/);
-  assert.match(localTestRunbook, /real GoTrue Auth/);
-  assert.match(localTestRunbook, /stripe listen/);
-  assert.match(localTestRunbook, /do not run `vercel env pull`/);
-  assert.match(localTestRunbook, /home location.*both sites/i);
+  assert.match(localTestRunbook, /hosted Vercel Preview workflow/i);
+  assert.match(localTestRunbook, /monthly membership, joining fee, day\/week pass, signed webhook/i);
+  assert.match(localTestRunbook, /No test credentials may be paired with Production Supabase/i);
 });
 
 test("Products and Services Checkout validates its account, Product/Price and exact total before creating the session", async () => {

@@ -6,7 +6,7 @@ import { resolveClubOrganisationContext } from "@/lib/club-server-context";
 import { MADHOUSE_ORGANISATION_ID } from "@/lib/stripe-live-test";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
 import { prepareStripeFinancialImport, retrieveStripeCustomerDirectory, retrieveStripeFinancialSnapshot, retrieveStripeSubscriptionSnapshot, stripeRef, stripeSubscriptionCoveragePeriod, type StripeSubscriptionAccount } from "@/lib/stripe-subscription-reconciliation";
-import { findStripeIdentityCandidates, type StripeCustomerEvidence, type StripeLocalCustomerEvidence } from "@/lib/stripe-customer-matching";
+import { findStripeIdentityCandidates, processStripeApprovalBatch, stripeBulkEligibility, type StripeCustomerEvidence, type StripeLocalCustomerEvidence } from "@/lib/stripe-customer-matching";
 
 const PAGE_SIZE = 1000;
 const maskIdentityEmail = (value: string | null) => {
@@ -27,7 +27,7 @@ async function readAllRows<T>(load: (from: number, to: number) => PromiseLike<{ 
 
 async function loadStripeIdentityEvidence(organisationId: string) {
   const admin = adminSupabase();
-  const [customers, sourceRows, sourceIdentities, reviews, locations, links] = await Promise.all([
+  const [customers, sourceRows, sourceIdentities, reviews, locations, links, allocations] = await Promise.all([
     readAllRows<{ id: string; display_name: string; email: string | null; phone: string | null; preferred_location_id: string | null }>((from, to) => admin.from("club_customers")
       .select("id,display_name,email,phone,preferred_location_id").eq("organisation_id", organisationId).order("id").range(from, to)),
     readAllRows<{ id: string; imported_customer_id: string | null; normalized_values: unknown; raw_values: unknown }>((from, to) => admin.from("club_member_import_rows")
@@ -40,8 +40,10 @@ async function loadStripeIdentityEvidence(organisationId: string) {
       .select("id,name").eq("organisation_id", organisationId).order("id").range(from, to)),
     readAllRows<{ provider_account_key: string; provider_customer_reference: string; customer_id: string }>((from, to) => admin.from("club_provider_customer_identity_links")
       .select("provider_account_key,provider_customer_reference,customer_id").eq("organisation_id", organisationId).eq("provider_type", "stripe").order("provider_account_key").range(from, to)),
+    readAllRows<{ provider_account_key: string; provider_customer_reference: string | null; customer_id: string | null }>((from, to) => admin.from("club_provider_financial_transactions")
+      .select("provider_account_key,provider_customer_reference,customer_id").eq("organisation_id", organisationId).eq("provider_type", "stripe").not("provider_customer_reference", "is", null).not("customer_id", "is", null).order("provider_account_key").range(from, to)),
   ]);
-  const failure = [customers, sourceRows, sourceIdentities, reviews, locations, links].find(result => result.error);
+  const failure = [customers, sourceRows, sourceIdentities, reviews, locations, links, allocations].find(result => result.error);
   if (failure) return { ok: false as const, error: "R12 customer or source evidence could not be read completely. Matching is paused." };
   const names = new Map(locations.rows.map(row => [row.id, row.name]));
   const reviewByImportRow = new Map(reviews.rows.map(row => [row.import_row_id, row]));
@@ -86,7 +88,13 @@ async function loadStripeIdentityEvidence(organisationId: string) {
     email: row.email, phone: row.phone, preferredLocation: row.preferred_location_id ? names.get(row.preferred_location_id) ?? null : null,
     sourceRows: sourceByCustomer.get(row.id) ?? [] }));
   const linked = new Map(links.rows.map(row => [`${row.provider_account_key}:${row.provider_customer_reference}`, row.customer_id]));
-  return { ok: true as const, localCustomers, linked };
+  const transactionCustomers = new Map<string, Set<string>>();
+  for (const row of allocations.rows) {
+    if (!row.provider_customer_reference || !row.customer_id) continue;
+    const key = `${row.provider_account_key}:${row.provider_customer_reference}`;
+    const values = transactionCustomers.get(key) ?? new Set<string>(); values.add(row.customer_id); transactionCustomers.set(key, values);
+  }
+  return { ok: true as const, localCustomers, linked, transactionCustomers };
 }
 
 export async function readStripeCustomerMatchingAction(organisationId: string) {
@@ -116,8 +124,17 @@ export async function readStripeCustomerMatchingAction(organisationId: string) {
     const customers = result.value.customers.data.map((row): StripeCustomerEvidence => ({ account, providerCustomerReference: row.id,
       name: row.name ?? null, email: row.email ?? null, phone: row.phone ?? null, metadata: row.metadata ?? {} }))
       .filter(row => !evidence.linked.has(`${account}:${row.providerCustomerReference}`))
-      .map(row => ({ ...row, historicalTransactionCount: historicalTransactionCounts.get(`${account}:${row.providerCustomerReference}`) ?? 0,
-        candidates: findStripeIdentityCandidates(row, evidence.localCustomers) }));
+      .map(row => {
+        const candidates = findStripeIdentityCandidates(row, evidence.localCustomers);
+        const bulk = stripeBulkEligibility(candidates);
+        const allocatedCustomers = evidence.transactionCustomers.get(`${account}:${row.providerCustomerReference}`) ?? new Set<string>();
+        const conflict = allocatedCustomers.size > 1 || (allocatedCustomers.size === 1 && !allocatedCustomers.has(candidates[0]?.customerId));
+        const confidence = conflict ? "conflict" : bulk.eligible ? "high" : candidates.some(candidate => candidate.ambiguous || candidate.householdPayerReview) ? "manual_review" : candidates.length ? "suggested" : "none";
+        return { ...row, historicalTransactionCount: historicalTransactionCounts.get(`${account}:${row.providerCustomerReference}`) ?? 0,
+          candidates, bulkEligible: bulk.eligible && !conflict,
+          confidence,
+          bulkEligibilityReason: conflict ? "Existing transaction allocation conflicts with the selected customer" : bulk.reason };
+      });
     return { account, complete: true, error: null, customers };
   });
   return { ok: true as const, checkedAt: new Date().toISOString(), accounts: accountRows,
@@ -130,6 +147,37 @@ export async function readStripeCustomerMatchingAction(organisationId: string) {
     note: "MemberId, MembershipNumber and legacy references are kept separate. Suggested matches need an authorised manager decision; household payer cases are flagged for individual review." };
 }
 
+type StripeIdentityLinkInput = { organisationId: string; account: StripeSubscriptionAccount; providerCustomerReference: string; customerId: string;
+  matchBasis: "provider_member_metadata" | "imported_provider_references" | "corroborated_identity" | "manual_verified"; reason: string };
+
+async function saveStripeCustomerIdentityLink(actorUserId: string, input: StripeIdentityLinkInput) {
+  let data: unknown;
+  let error: { code?: string | null } | null = null;
+  try {
+    const response = await adminSupabase().rpc("club_link_verified_stripe_customer", {
+      p_actor_user_id: actorUserId, p_organisation_id: input.organisationId, p_account_key: input.account,
+      p_provider_customer_reference: input.providerCustomerReference, p_customer_id: input.customerId,
+      p_match_basis: input.matchBasis, p_reason: input.reason,
+    });
+    data = response.data;
+    error = response.error;
+  } catch {
+    console.error("Stripe customer identity link RPC failed", { stage: "identity_link", code: "UNKNOWN" });
+    return { ok: false as const, code: "UNKNOWN", error: "The audited identity link could not be saved. Retry after checking the diagnostic code with support." };
+  }
+  if (error) {
+    const code = typeof error.code === "string" && /^[0-9A-Z]{5}$/.test(error.code) ? error.code : "UNKNOWN";
+    console.error("Stripe customer identity link RPC failed", { stage: "identity_link", code });
+    const safeMessage = code === "23505" ? "An identity or financial allocation conflict already exists. Refresh the reconciliation before reviewing again."
+      : code === "42501" ? "The account, manager authorisation or database function permission check failed. Ask an owner to review access."
+        : code === "23514" || code === "22023" ? "The selected identity details failed validation. Refresh the evidence and review the selection."
+          : "The audited identity link could not be saved. Retry after checking the diagnostic code with support.";
+    return { ok: false as const, code, error: safeMessage };
+  }
+  const outcome = data && typeof data === "object" ? data as { already_linked?: boolean; transactions_associated?: number } : {};
+  return { ok: true as const, alreadyLinked: Boolean(outcome.already_linked), transactionsAssociated: Number(outcome.transactions_associated ?? 0) };
+}
+
 export async function approveStripeCustomerIdentityAction(input: {
   organisationId: string; account: StripeSubscriptionAccount; providerCustomerReference: string;
   customerId: string; matchBasis: "provider_member_metadata" | "imported_provider_references" | "corroborated_identity" | "manual_verified"; reason: string;
@@ -139,6 +187,7 @@ export async function approveStripeCustomerIdentityAction(input: {
   if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account." };
   const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
   if (!context || input.organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) return { ok: false as const, error: "Only Madhouse owners and authorised managers can approve a Stripe customer match." };
+  if (typeof input.reason !== "string") return { ok: false as const, error: "Enter review evidence and a reason (10–500 characters)." };
   const reason = input.reason.trim();
   if (!/^cus_[A-Za-z0-9]+$/.test(input.providerCustomerReference) || !/^[0-9a-f-]{36}$/i.test(input.customerId)
     || reason.length < 10 || reason.length > 500) return { ok: false as const, error: "The customer reference, selected R12 customer or review reason is invalid." };
@@ -158,13 +207,62 @@ export async function approveStripeCustomerIdentityAction(input: {
       }
     }
   } catch { return { ok: false as const, error: "The Stripe account could not be reverified. No identity link was saved." }; }
-  const { error } = await adminSupabase().rpc("club_link_verified_stripe_customer", {
-    p_actor_user_id: user.id, p_organisation_id: input.organisationId, p_account_key: input.account,
-    p_provider_customer_reference: input.providerCustomerReference, p_customer_id: input.customerId,
-    p_match_basis: input.matchBasis, p_reason: reason,
-  });
-  if (error) return { ok: false as const, error: "The audited Stripe customer link was not saved; review the selected customer and account for conflicts." };
-  return { ok: true as const };
+  return saveStripeCustomerIdentityLink(user.id, { ...input, reason });
+}
+
+// Release gate: keep disabled until the isolated batch workflow has passed
+// validation after the individual production approval prerequisite.
+const STRIPE_BULK_APPROVAL_ENABLED = false;
+const STRIPE_BULK_APPROVAL_LIMIT = 25;
+export async function approveStripeCustomerIdentityBatchAction(input: {
+  organisationId: string;
+  approvals: Array<{ account: StripeSubscriptionAccount; providerCustomerReference: string; customerId: string }>;
+  reason: string;
+}) {
+  if (!STRIPE_BULK_APPROVAL_ENABLED) return { ok: false as const, error: "Bulk approval is locked pending isolated workflow validation.", results: [] as Array<{ account: StripeSubscriptionAccount; providerCustomerReference: string; ok: boolean; error?: string; code?: string }> };
+  const batch = input.approvals;
+  if (!Array.isArray(batch) || batch.length < 1 || batch.length > STRIPE_BULK_APPROVAL_LIMIT
+    || new Set(batch.map(row => `${row.account}:${row.providerCustomerReference}`)).size !== batch.length) {
+    return { ok: false as const, error: `Choose between 1 and ${STRIPE_BULK_APPROVAL_LIMIT} unique Stripe customers per batch.`, results: [] as Array<{ account: StripeSubscriptionAccount; providerCustomerReference: string; ok: boolean; error?: string; code?: string }> };
+  }
+  const client = await serverSupabase();
+  const { data: { user } } = await client.auth.getUser();
+  if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account.", results: [] as Array<{ account: StripeSubscriptionAccount; providerCustomerReference: string; ok: boolean; error?: string; code?: string }> };
+  const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
+  if (!context || input.organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) {
+    return { ok: false as const, error: "Only Madhouse owners and authorised managers can approve Stripe customer matches.", results: [] as Array<{ account: StripeSubscriptionAccount; providerCustomerReference: string; ok: boolean; error?: string; code?: string }> };
+  }
+  if (typeof input.reason !== "string") return { ok: false as const, error: "Enter review evidence and a reason (10–500 characters).", results: [] as Array<{ account: StripeSubscriptionAccount; providerCustomerReference: string; ok: boolean; error?: string; code?: string }> };
+  const reason = input.reason.trim();
+  if (reason.length < 10 || reason.length > 500) return { ok: false as const, error: "Enter review evidence and a reason (10–500 characters).", results: [] as Array<{ account: StripeSubscriptionAccount; providerCustomerReference: string; ok: boolean; error?: string; code?: string }> };
+  const evidence = await loadStripeIdentityEvidence(input.organisationId);
+  if (!evidence.ok) return { ok: false as const, error: evidence.error, results: [] as Array<{ account: StripeSubscriptionAccount; providerCustomerReference: string; ok: boolean; error?: string; code?: string }> };
+  const results = await processStripeApprovalBatch(batch, async approval => {
+    try {
+      const directory = await retrieveStripeCustomerDirectory(approval.account);
+      const providerMatches = directory.customers.data.filter(row => row.id === approval.providerCustomerReference);
+      const provider = providerMatches[0];
+      if (directory.error || !directory.customers.complete || providerMatches.length !== 1 || !provider) {
+        return { ok: false, error: "Stripe identity could not be reverified; no link was saved." };
+      }
+      const candidates = findStripeIdentityCandidates({ account: approval.account, providerCustomerReference: provider.id,
+        name: provider.name ?? null, email: provider.email ?? null, phone: provider.phone ?? null, metadata: provider.metadata ?? {} }, evidence.localCustomers);
+      const eligibility = stripeBulkEligibility(candidates);
+      const selected = candidates[0];
+      const allocatedCustomers = evidence.transactionCustomers.get(`${approval.account}:${approval.providerCustomerReference}`) ?? new Set<string>();
+      const conflictingAllocation = allocatedCustomers.size > 1 || (allocatedCustomers.size === 1 && !allocatedCustomers.has(approval.customerId));
+      if (!eligibility.eligible || conflictingAllocation || !selected || selected.customerId !== approval.customerId) {
+        return { ok: false, error: conflictingAllocation ? "Existing transaction allocation conflicts with this customer" : eligibility.reason };
+      }
+      const saved = await saveStripeCustomerIdentityLink(user.id, { organisationId: input.organisationId, account: approval.account,
+        providerCustomerReference: approval.providerCustomerReference, customerId: approval.customerId,
+        matchBasis: selected.matchBasis, reason });
+      return { ok: saved.ok, ...(!saved.ok ? { error: saved.error, code: "code" in saved ? saved.code : undefined } : {}) };
+    } catch {
+      return { ok: false, error: "Identity revalidation failed; no link was saved." };
+    }
+  }, STRIPE_BULK_APPROVAL_LIMIT);
+  return { ok: true as const, results };
 }
 
 export async function readStripeMembershipReconciliationAction(organisationId: string) {
@@ -252,7 +350,12 @@ export async function readStripeMembershipReconciliationAction(organisationId: s
 
 /** Import account-scoped Stripe financial evidence into R12's existing
  * provider ledger. Provider calls are GET-only; writes are audited local RPCs. */
-export async function importStripeFinancialHistoryAction(input: { organisationId: string; reason: string }) {
+export async function importStripeFinancialHistoryAction(input: { organisationId: string; reason: string; retryReferences?: Array<{ account: StripeSubscriptionAccount; reference: string }> }) {
+  if (input.retryReferences !== undefined && (!Array.isArray(input.retryReferences) || input.retryReferences.length > 1000
+    || input.retryReferences.some(row => !row || !["madhouse_franchise", "madhouse_products_services"].includes(row.account)
+      || !/^(ch|pi|re|dp)_[A-Za-z0-9]+$/.test(row.reference)))) {
+    return { ok: false as const, error: "The targeted retry selection is invalid or exceeds 1,000 events." };
+  }
   const client = await serverSupabase();
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account." };
@@ -260,12 +363,13 @@ export async function importStripeFinancialHistoryAction(input: { organisationId
   if (!context || input.organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) {
     return { ok: false as const, error: "Only Madhouse owners and authorised managers can import Stripe history." };
   }
+  if (typeof input.reason !== "string") return { ok: false as const, error: "Enter the reconciliation evidence and reason (10–500 characters)." };
   const reason = input.reason.trim();
   if (reason.length < 10 || reason.length > 500) return { ok: false as const, error: "Enter the reconciliation evidence and reason (10–500 characters)." };
   const accounts: StripeSubscriptionAccount[] = ["madhouse_franchise", "madhouse_products_services"];
   const snapshots = await Promise.allSettled(accounts.map(account => retrieveStripeFinancialSnapshot(account)));
   const admin = adminSupabase();
-  const results: Array<{ account: StripeSubscriptionAccount; records: number; inserted: number; updated: number; unchanged: number; linked: number; unallocated: number; deduplicated: number; failed: number; error?: string }> = [];
+  const results: Array<{ account: StripeSubscriptionAccount; records: number; inserted: number; updated: number; unchanged: number; linked: number; unallocated: number; deduplicated: number; failed: number; error?: string; failedRecords?: Array<{ reference: string; code: string; message: string }> }> = [];
   for (const [index, account] of accounts.entries()) {
     const snapshotResult = snapshots[index];
     if (snapshotResult.status !== "fulfilled") {
@@ -280,21 +384,50 @@ export async function importStripeFinancialHistoryAction(input: { organisationId
         error: snapshot.error ? `${snapshot.error.resource}_${snapshot.error.reason}${snapshot.error.missingPermission ? `_requires_${snapshot.error.missingPermission}` : ""}` : "provider_read_incomplete" });
       continue;
     }
-    const rows = prepareStripeFinancialImport(snapshot);
+    const allRows = prepareStripeFinancialImport(snapshot);
+    const retryReferences = input.retryReferences ? new Set(input.retryReferences.filter(row => row.account === account).map(row => row.reference)) : null;
+    const rows = retryReferences ? allRows.filter(row => retryReferences.has(row.provider_transaction_reference)) : allRows;
     let inserted = 0, updated = 0, unchanged = 0, linked = 0, unallocated = 0, deduplicated = 0, failed = 0;
+    const failedRecords: Array<{ reference: string; code: string; message: string }> = [];
     const batches = Array.from({ length: Math.ceil(rows.length / 100) }, (_, batchIndex) => rows.slice(batchIndex * 100, (batchIndex + 1) * 100));
     for (const batch of batches) {
       const { data, error } = await admin.rpc("club_import_stripe_financial_batch", {
         p_actor_user_id: user.id, p_organisation_id: input.organisationId, p_account_key: account,
         p_transactions: batch, p_reason: reason,
       });
-      if (error || !data || typeof data !== "object") { failed += batch.length; continue; }
+      if (error || !data || typeof data !== "object") {
+        // A batch error can be caused by one malformed/conflicting row. Retry
+        // each event through the same audited, idempotent RPC to isolate it.
+        for (const row of batch) {
+          const single = await admin.rpc("club_import_stripe_financial_batch", {
+            p_actor_user_id: user.id, p_organisation_id: input.organisationId, p_account_key: account,
+            p_transactions: [row], p_reason: reason,
+          });
+          if (single.error || !single.data || typeof single.data !== "object") {
+            failed += 1;
+            const code = typeof single.error?.code === "string" && /^[0-9A-Z]{5}$/.test(single.error.code) ? single.error.code : "UNKNOWN";
+            const messages: Record<string, string> = {
+              "22023": "Event fields failed trusted ledger validation.",
+              "23505": "An event or customer allocation conflicts with an existing record.",
+              "23514": "The event failed a financial ledger integrity constraint.",
+              "42501": "The import permission or actor authorisation check failed.",
+            };
+            failedRecords.push({ reference: String(row.provider_transaction_reference ?? "unknown"), code,
+              message: messages[code] ?? "No safe database detail was returned. Retry after checking service diagnostics." });
+            continue;
+          }
+          const one = single.data as { inserted?: number; updated?: number; unchanged?: number; linked?: number; unallocated?: number; deduplicated?: number };
+          inserted += Number(one.inserted ?? 0); updated += Number(one.updated ?? 0); unchanged += Number(one.unchanged ?? 0);
+          linked += Number(one.linked ?? 0); unallocated += Number(one.unallocated ?? 0); deduplicated += Number(one.deduplicated ?? 0);
+        }
+        continue;
+      }
       const outcome = data as { inserted?: number; updated?: number; unchanged?: number; linked?: number; unallocated?: number; deduplicated?: number };
       inserted += Number(outcome.inserted ?? 0); updated += Number(outcome.updated ?? 0); unchanged += Number(outcome.unchanged ?? 0);
       linked += Number(outcome.linked ?? 0); unallocated += Number(outcome.unallocated ?? 0);
       deduplicated += Number(outcome.deduplicated ?? 0);
     }
-    results.push({ account, records: rows.length, inserted, updated, unchanged, linked, unallocated, deduplicated, failed });
+    results.push({ account, records: rows.length, inserted, updated, unchanged, linked, unallocated, deduplicated, failed, ...(failedRecords.length ? { failedRecords } : {}) });
   }
   return { ok: true as const, accounts: results, changesMade: results.some(row => row.inserted + row.updated > 0) };
 }

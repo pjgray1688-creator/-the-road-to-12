@@ -7,12 +7,18 @@ export type ProviderFinanceTransaction = {
   currency: string;
   charge_date?: string | null;
   provider_created_at?: string | null;
+  provider_status_updated_at?: string | null;
   reconciliation_state: string;
   membership_id?: string | null;
   arrangement_id?: string | null;
   customer_id?: string | null;
   member_name?: string | null;
 };
+
+export function goCardlessFinancePeriodDate(row: Pick<ProviderFinanceTransaction, "provider_status" | "charge_date" | "provider_status_updated_at" | "provider_created_at">) {
+  if (row.provider_status === "paid_out") return row.provider_status_updated_at?.slice(0, 10) ?? null;
+  return row.charge_date ?? row.provider_created_at?.slice(0, 10) ?? null;
+}
 
 export function filterProviderFinanceTransactions(
   rows: ProviderFinanceTransaction[],

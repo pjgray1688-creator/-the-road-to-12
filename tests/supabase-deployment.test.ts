@@ -31,6 +31,20 @@ test("deployment manifest contains existing files in dependency order", () => {
   assert.ok(position("supabase/migrations/2026-12-24-staff-owner-transfer-and-member-activation-queue.sql") < position("supabase/migrations/2026-12-25-notification-generator-null-safe-auth-lookup.sql"));
   assert.ok(position("supabase/migrations/2026-12-25-notification-generator-null-safe-auth-lookup.sql") < position("supabase/migrations/2026-12-26-notification-generator-record-alias-safety.sql"));
   assert.ok(position("supabase/migrations/2026-12-26-notification-generator-record-alias-safety.sql") < position("supabase/migrations/2026-12-27-staff-claim-context.sql"));
+  const isolatedScheduleManifest = readFileSync("supabase/deployment/2027-03-06-membership-schedule-materialization-isolated.txt", "utf8");
+  assert.match(isolatedScheduleManifest, /2027-03-06-membership-schedule-materialization\.sql/);
+  assert.doesNotMatch(manifest, /2027-03-06-membership-schedule-materialization\.sql/);
+  const finalManifest = readFileSync("supabase/deployment/2026-12-03-madhouse-final-release-migrations.txt", "utf8");
+  const finalRelease = readFileSync("supabase/deployment/2026-12-03-madhouse-final-release-manifest.md", "utf8");
+  const finalPosition = (name: string) => finalManifest.indexOf(name);
+  assert.ok(finalPosition("2026-12-03-gocardless-finance-reporting-dates.sql") < finalPosition("2027-03-03-madhouse-finance-reporting-rpcs.sql"));
+  assert.ok(finalPosition("2027-03-03-madhouse-finance-reporting-rpcs.sql") < finalPosition("2026-12-03-madhouse-finance-provider-read-grants.sql"));
+  assert.ok(finalPosition("2026-12-03-madhouse-finance-provider-read-grants.sql") < finalPosition("2027-03-07-stripe-identity-constraint-correction.sql"));
+  assert.ok(finalPosition("2027-03-07-stripe-identity-constraint-correction.sql") < finalPosition("2027-03-08-member-stripe-payment-history.sql"));
+  assert.ok(finalManifest.indexOf("2026-12-05-madhouse-collection-submission-safety.sql") > 0);
+  assert.doesNotMatch(finalManifest, /2027-03-06-membership-schedule-materialization\.sql/);
+  assert.match(finalRelease, /2027-03-06-membership-schedule-materialization-isolated\.txt/);
+  assert.match(finalRelease, /2b736c498d502efea4d5dc52bb769905169bba5a20d1a70512304576cab5eccc/);
 });
 
 test("staff claim context is a narrowly scoped authenticated read model", () => {

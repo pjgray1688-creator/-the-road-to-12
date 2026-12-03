@@ -5,6 +5,7 @@ import test from "node:test";
 const action = readFileSync("app/club/payments/stripe-reconciliation/actions.ts", "utf8");
 const panel = readFileSync("components/stripe-membership-reconciliation-panel.tsx", "utf8");
 const page = readFileSync("app/club/payments/stripe-reconciliation/page.tsx", "utf8");
+const diagnostic = readFileSync("supabase/diagnostics/2026-12-03-stripe-identity-link-rpc-read-diagnostic.sql", "utf8");
 
 test("Stripe membership read requires authorised Madhouse management and exact provider references", () => {
   assert.match(action, /\["owner", "gym_admin"\]\.includes\(context\.role\)/);
@@ -23,4 +24,50 @@ test("Stripe reconciliation presents incomplete provider reads and exposes only 
   assert.match(panel, /result\.reads\.complete/);
   assert.match(panel, /localMatchState/);
   assert.match(page, /owner.*gym_admin/);
+});
+
+test("Stripe identity approval returns safe database diagnostic codes and preserves audited RPC boundary", () => {
+  assert.match(action, /rpc\("club_link_verified_stripe_customer"/);
+  assert.match(action, /const code = typeof error\.code === "string" && \/\^\[0-9A-Z\]\{5\}\$\//);
+  assert.match(action, /code === "23505"/);
+  assert.match(action, /code === "42501"/);
+  assert.match(action, /Stripe customer identity link RPC failed/);
+  assert.match(action, /transactionsAssociated: Number\(outcome\.transactions_associated \?\? 0\)/);
+  assert.doesNotMatch(action, /error: error\.message/);
+});
+
+test("Stripe bulk approval is bounded, revalidates identity evidence, and stays release-gated", () => {
+  assert.match(action, /const STRIPE_BULK_APPROVAL_ENABLED = false/);
+  assert.match(action, /STRIPE_BULK_APPROVAL_LIMIT = 25/);
+  assert.match(action, /stripeBulkEligibility\(candidates\)/);
+  assert.match(action, /retrieveStripeCustomerDirectory\(approval\.account\)/);
+  assert.match(action, /saveStripeCustomerIdentityLink\(user\.id, \{/);
+  assert.match(action, /new Set\(batch\.map/);
+  assert.match(panel, /Select all eligible/);
+  assert.match(panel, /Clear selection/);
+  assert.match(panel, /Retry failed records/);
+  assert.match(action, /Bulk approval is locked pending isolated workflow validation/);
+  assert.match(action, /conflictingAllocation/);
+  assert.match(action, /selected\.customerId !== approval\.customerId/);
+  assert.match(panel, /Bulk approval locked pending isolated workflow validation/);
+});
+
+test("Stripe history imports isolate failed rows and retry only selected account references idempotently", () => {
+  assert.match(action, /p_transactions: \[row\]/);
+  assert.match(action, /failedRecords\.push\(\{ reference:/);
+  assert.match(action, /retryReferences\.has\(row\.provider_transaction_reference\)/);
+  assert.match(action, /input\.retryReferences\.length > 1000/);
+  assert.match(panel, /Retry these events/);
+  assert.match(panel, /\$\{row\.message\} \(\$\{row\.code\}\)/);
+});
+
+test("Stripe approval diagnostic is read-only and covers RPC, audit, grants, constraints and conflicts", () => {
+  assert.match(diagnostic, /begin read only/i);
+  assert.match(diagnostic, /club_link_verified_stripe_customer/);
+  assert.match(diagnostic, /club_audit_events/);
+  assert.match(diagnostic, /has_function_privilege\('service_role'/);
+  assert.match(diagnostic, /pg_constraint/);
+  assert.match(diagnostic, /provider_account_key/);
+  assert.match(diagnostic, /conflicting_allocated_transactions/);
+  assert.doesNotMatch(diagnostic, /\b(insert|update|delete|grant|revoke)\s+(into|set|on|all|select)/i);
 });

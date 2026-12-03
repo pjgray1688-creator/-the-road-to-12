@@ -36,6 +36,37 @@ export type StripeIdentityCandidate = {
   ambiguous: boolean;
 };
 
+export function stripeBulkEligibility(candidates: StripeIdentityCandidate[]) {
+  if (candidates.length !== 1) return { eligible: false, reason: candidates.length ? "More than one R12 identity candidate" : "No evidence-backed candidate" };
+  const candidate = candidates[0];
+  if (candidate.ambiguous) return { eligible: false, reason: "Identity evidence conflicts or is shared" };
+  if (candidate.householdPayerReview) return { eligible: false, reason: "Household or responsible-payer review required" };
+  const fullNameAndEmail = candidate.evidence.includes("exact normalized full name") && candidate.evidence.includes("exact normalized email");
+  const memberIdWithCorroboration = candidate.matchBasis === "provider_member_metadata"
+    && candidate.evidence.some(value => value === "email also matches" || value === "provider and R12 phone numbers match" || value === "venue also matches");
+  if (!fullNameAndEmail && !memberIdWithCorroboration) return { eligible: false, reason: "A single suggested match is insufficient; require independent corroboration" };
+  return { eligible: true, reason: fullNameAndEmail ? "Exact full name and email; unique, non-household match" : "Exact MemberId plus independent corroboration" };
+}
+
+export async function processStripeApprovalBatch<T extends { providerCustomerReference: string }, R extends { ok: boolean; error?: string; code?: string }>(
+  records: T[], approve: (record: T) => Promise<R>, limit = 25,
+): Promise<Array<T & R>> {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 25 || records.length > limit) throw new RangeError("Stripe approval batch exceeds its configured bound");
+  const results: Array<T & R> = [];
+  for (const record of records) {
+    try { results.push({ ...record, ...await approve(record) }); }
+    catch { results.push({ ...record, ok: false, error: "Identity revalidation failed; no link was saved." } as T & R); }
+  }
+  return results;
+}
+
+export function stripeFailedApprovalRecords<T extends { providerCustomerReference: string }, R extends { providerCustomerReference: string; ok: boolean }>(
+  records: T[], results: R[],
+) {
+  const failed = new Set(results.filter(row => !row.ok).map(row => row.providerCustomerReference));
+  return records.filter(row => failed.has(row.providerCustomerReference));
+}
+
 const normalizeText = (value: string | null | undefined) => (value ?? "").normalize("NFKC")
   .toLocaleLowerCase("en-GB").replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
 const normalizeEmail = (value: string | null | undefined) => (value ?? "").normalize("NFKC").trim().toLocaleLowerCase("en-GB");

@@ -16,6 +16,24 @@
   box-shadow: 0 4px 16px rgb(28 18 42 / 5%);
 }
 
+.root > :global(button.primary) {
+  justify-self: end;
+  min-width: 132px;
+  min-height: 44px;
+  padding: 9px 16px;
+  border: 1px solid #5f3088;
+  border-radius: 9px;
+  background: linear-gradient(180deg, #8751b4 0%, #70409a 58%, #603582 100%);
+  box-shadow: inset 0 1px rgb(255 255 255 / 24%), 0 2px 4px rgb(48 27 67 / 16%);
+  color: #fff;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.root > :global(button.primary):hover { background: linear-gradient(180deg, #7946a8, #603582); }
+.root > :global(button.primary):active { transform: translateY(1px); box-shadow: inset 0 2px 4px rgb(36 18 52 / 24%); }
+.root > :global(button.primary):focus-visible { outline: 3px solid rgb(126 68 196 / 35%); outline-offset: 2px; }
+
 .root :global(.club-order-section-heading) {
   display: flex;
   align-items: end;
@@ -248,9 +266,30 @@
 .root :global(.club-management-order) {
   display: grid;
   gap: 13px;
+  border-color: #e1d9e9;
+  box-shadow: 0 5px 18px rgb(35 23 48 / 6%), inset 0 1px rgb(255 255 255 / 90%);
 }
 
+.root :global(.club-management-order header) {
+  align-items: flex-start;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #eee9f2;
+}
+
+.root :global(.club-management-order header > div) { min-width: 0; }
+.root :global(.club-management-order header > div strong) { color: #302338; font-size: 15px; }
+.root :global(.club-order-customer-meta) { display:flex; flex-wrap:wrap; gap:5px 7px; color:#665d70; font-size:11px; }
+.root :global(.club-order-customer-meta > *) { padding:3px 7px; border:1px solid #eee9f2; border-radius:6px; background:#fbfafc; line-height:1.35; }
+.root :global(.club-order-customer-meta > span:last-child) { overflow-wrap:anywhere; }
+.root :global(.club-order-statuses) { display:grid; justify-items:end; gap:6px; }
+
 .root :global(.club-order-status) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  max-width: min(100%, 310px);
+  min-height: 30px;
   padding: 5px 9px;
   border: 1px solid #d6cbe4;
   border-radius: 999px;
@@ -259,7 +298,17 @@
   font-size: 12px;
   font-weight: 700;
   text-transform: capitalize;
+  line-height: 1.3;
+  text-align: center;
 }
+
+.root :global(.club-order-status.is-paid),
+.root :global(.club-order-status.is-fulfilled) { border-color: #cce6d4; background: #eff8f1; color: #286444; }
+.root :global(.club-order-status.is-pending_payment),
+.root :global(.club-order-status.is-partially_paid) { border-color: #ecd9ae; background: #fff8e9; color: #795d1d; }
+.root :global(.club-order-status.is-cancelled),
+.root :global(.club-order-status.is-refunded) { border-color: #e7dce2; background: #f7f2f5; color: #715c68; }
+.root :global(.club-order-status.is-fulfilment) { border-color:#d8c9e8; background:#f7f2fb; color:#5e3a7e; }
 
 .root :global(.club-order-items) {
   display: grid;
@@ -271,9 +320,15 @@
 .root :global(.club-order-balance) {
   flex-wrap: wrap;
   justify-content: flex-start;
-  color: #40364e;
-  font-size: 13px;
+  gap:8px 22px;
+  color:#40364e;
 }
+
+.root :global(.club-order-balance > span) { display:grid; gap:3px; min-width:100px; }
+.root :global(.club-order-balance small) { color:#786f80; font-size:10px; }
+.root :global(.club-order-balance strong) { font-size:13px; font-variant-numeric:tabular-nums; }
+.root :global(.club-order-balance .is-outstanding strong) { color:#805a17; }
+.root :global(.club-order-balance .is-settled strong) { color:#286444; }
 
 .root :global(.club-order-payment) {
   flex-wrap: wrap;
@@ -335,10 +390,21 @@
     flex-direction: column;
   }
 
+  .root :global(.club-order-statuses) { justify-items:start; }
+  .root :global(.club-order-status) { max-width: 100%; }
+
   .root :global(.club-order-line),
   .root :global(.club-order-items > div) {
     align-items: flex-start;
   }
+}
+
+@media (min-width: 701px) and (max-width: 1099px) {
+  .root :global(.club-order-filters) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1100px) {
+  .root :global(.club-order-filters) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 .root :global(.club-order-manual-line){margin-top:14px;padding:12px;border:1px solid #e6e0e9;border-radius:10px;background:#faf9fb}

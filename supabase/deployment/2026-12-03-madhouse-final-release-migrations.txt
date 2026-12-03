@@ -10,6 +10,10 @@ supabase/migrations/2026-11-13-club-finance-member-counts-rpc.sql
 supabase/migrations/2027-03-03-stripe-provider-financial-history.sql
 supabase/migrations/2027-03-04-stripe-financial-history-deduplication-safety.sql
 supabase/migrations/2027-03-05-provider-customer-identity-duplicates.sql
+supabase/migrations/2026-12-03-gocardless-finance-reporting-dates.sql
 supabase/migrations/2027-03-03-madhouse-finance-reporting-rpcs.sql
+supabase/migrations/2026-12-03-madhouse-finance-provider-read-grants.sql
+supabase/migrations/2027-03-07-stripe-identity-constraint-correction.sql
+supabase/migrations/2027-03-08-member-stripe-payment-history.sql
 supabase/migrations/2026-12-04-madhouse-recurring-schedule-handover.sql
 supabase/migrations/2026-12-05-madhouse-collection-submission-safety.sql

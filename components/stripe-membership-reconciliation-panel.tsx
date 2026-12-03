@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { approveStripeCustomerIdentityAction, importStripeFinancialHistoryAction, readStripeCustomerMatchingAction, readStripeMembershipReconciliationAction } from "@/app/club/payments/stripe-reconciliation/actions";
+import { approveStripeCustomerIdentityAction, approveStripeCustomerIdentityBatchAction, importStripeFinancialHistoryAction, readStripeCustomerMatchingAction, readStripeMembershipReconciliationAction } from "@/app/club/payments/stripe-reconciliation/actions";
 
 type Result = Awaited<ReturnType<typeof readStripeMembershipReconciliationAction>>;
 const money = (amount: number | null, currency: string | null) => amount == null || !currency ? "Amount unavailable" : new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(amount / 100);
@@ -37,9 +37,9 @@ export function StripeMembershipReconciliationPanel({ organisationId }: { organi
       <details><summary>Invoices ({result.invoices.length})</summary><div className="club-list">{result.invoices.map(row => <article className="club-detail-row" key={row.id}><span><strong>{row.status ?? "unknown"} · {money(row.amountPaidMinor ?? row.amountDueMinor, row.currency)}</strong><small>{row.id} · subscription {row.subscriptionReference ?? "unavailable"} · customer {row.customerReference ?? "unavailable"}</small><small>Coverage {row.periodStart ?? "unknown"} – {row.periodEnd ?? "unknown"} · paid {row.paidAt ?? "not recorded"}</small></span></article>)}</div></details>
       <details><summary>Payment intents ({result.paymentIntents.length})</summary><div className="club-list">{result.paymentIntents.map(row => <article className="club-detail-row" key={row.id}><span><strong>{row.status} · {money(row.amountReceivedMinor ?? row.amountMinor, row.currency)}</strong><small>{row.id} · invoice {row.invoiceReference ?? "unavailable"} · customer {row.customerReference ?? "unavailable"}</small><small>Created {row.createdAt ?? "date unavailable"}</small></span></article>)}</div></details>
     </> : null}
-    <details className="club-detail-row">
+    <details className="stripe-recon-accordion">
       <summary><strong>Import historical Stripe financial events from both accounts</strong></summary>
-      <p>Imports successful Charges, failed attempts, refunds and disputes with available fees, net settlement, balance transaction and payout evidence. PaymentIntents and invoices are references for those events; a failed retry is not a new membership debt. No Stripe resources are created or changed.</p>
+      <p>Imports payment, failure, refund, dispute, fee and payout evidence. Stripe is read only; the import writes audited R12 reconciliation records.</p>
       <label>Reconciliation evidence and reason<textarea value={importReason} onChange={event => setImportReason(event.target.value)} minLength={10} maxLength={500} /></label>
       <button type="button" className="primary" disabled={pending || importReason.trim().length < 10} onClick={() => {
         if (!window.confirm("Import the complete read-only financial history from both Stripe accounts into R12? This writes only audited R12 reconciliation records.")) return;
@@ -49,27 +49,92 @@ export function StripeMembershipReconciliationPanel({ organisationId }: { organi
       {importResult?.ok ? <div className="club-list" role="status">{importResult.accounts.map(account => <article className="club-detail-row" key={account.account}>
         <strong>{account.account === "madhouse_franchise" ? "Madhouse Franchise" : "Madhouse Products & Services"}</strong>
         <span>{account.error ? `Import paused: ${account.error}` : `${account.records} provider events · ${account.inserted} added · ${account.updated} updated · ${account.unchanged} unchanged · ${account.deduplicated} already in R12 commerce · ${account.linked} allocated to customer · ${account.unallocated} awaiting matching · ${account.failed} failed`}</span>
+        {account.failedRecords?.length ? <><small role="alert">Failed provider events remain unimported. {account.failedRecords.map(row => `${row.reference}: ${row.message} (${row.code})`).join(" · ")}</small><button type="button" className="secondary" disabled={pending} onClick={() => startTransition(async () => setImportResult(await importStripeFinancialHistoryAction({ organisationId, reason: importReason, retryReferences: account.failedRecords!.map(row => ({ account: account.account, reference: row.reference })) })))}>Retry these events</button></> : null}
       </article>)}</div> : null}
     </details>
-    <details className="club-detail-row">
+    <details className="stripe-recon-accordion">
       <summary><strong>Review existing Stripe customer matches</strong></summary>
-      <p>Matches use available customer profiles, retained original import fields, reviewed home venue and exact provider references. MembershipNumber and MemberId stay distinct. Household payer records require individual review. Zero-result searches remain visible so managers can choose a separate manual review.</p>
+      <p>Evidence is rechecked before saving. A customer link allocates history only; it grants no billing authority, membership or access.</p>
       <button type="button" className="secondary" disabled={pending} onClick={runMatching}>{pending ? "Reading both Stripe accounts…" : "Find unlinked Stripe customers"}</button>
       {matching && !matching.ok ? <p role="alert">{matching.error}</p> : null}
       {matching?.ok ? <>
         <p className="muted">R12 customer profiles: {matching.profileCount} · approved Stripe customer links: {matching.linkedCustomerCount}</p>
-        {matching.accounts.map(account => <section className="club-list" key={account.account}>
-          <h3>{account.account === "madhouse_franchise" ? "Madhouse Franchise" : "Madhouse Products & Services"}</h3>
-          {!account.complete ? <p role="alert">{account.error}</p> : account.customers.length === 0 ? <p>No unlinked Stripe customers were returned for this account. This zero-result state is complete.</p> : <>
-            <p>{account.customers.length} unlinked Stripe customers need review.</p>
-            {account.customers.map(provider => <StripeCustomerMatchReview key={`${account.account}:${provider.providerCustomerReference}`}
-              organisationId={organisationId} account={account.account} provider={provider}
-              choices={matching.customerChoices} onComplete={runMatching}/>) }
-          </>}
-        </section>)}
+        {matching.accounts.map(account => <StripeBulkCustomerReview key={account.account} organisationId={organisationId} account={account}
+          choices={matching.customerChoices} onComplete={runMatching}/>)}
       </> : null}
     </details>
   </section>;
+}
+
+type StripeMatchingSuccess = Extract<Awaited<ReturnType<typeof readStripeCustomerMatchingAction>>, { ok: true }>;
+type StripeMatchingAccount = StripeMatchingSuccess["accounts"][number];
+function StripeBulkCustomerReview({ organisationId, account, choices, onComplete }: {
+  organisationId: string; account: StripeMatchingAccount;
+  choices: StripeMatchingSuccess["customerChoices"]; onComplete: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("all");
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<Record<string, string>>({});
+  const [reason, setReason] = useState("");
+  const [pending, startTransition] = useTransition();
+  const [outcome, setOutcome] = useState<Awaited<ReturnType<typeof approveStripeCustomerIdentityBatchAction>> | null>(null);
+  const title = account.account === "madhouse_franchise" ? "Madhouse Franchise" : "Madhouse Products & Services";
+  if (!account.complete) return <section className="stripe-recon-account"><h3>{title}</h3><p role="alert">{account.error}</p></section>;
+  const customers = account.customers;
+  const eligible = customers.filter(row => row.bulkEligible);
+  const filtered = customers.filter(row => (status === "all" || (status === "eligible" ? row.bulkEligible : !row.bulkEligible))
+    && `${row.name ?? ""} ${row.email ?? ""} ${row.providerCustomerReference}`.toLocaleLowerCase("en-GB").includes(query.trim().toLocaleLowerCase("en-GB")));
+  const pages = Math.max(1, Math.ceil(filtered.length / 20));
+  const currentPage = Math.min(page, pages);
+  const shown = filtered.slice((currentPage - 1) * 20, currentPage * 20);
+  const chosen = Object.entries(selected);
+  const submitBatch = (entries: Array<[string, string]>) => {
+    const bounded = entries.slice(0, 25);
+    if (!window.confirm(`Recheck and approve ${bounded.length} selected Stripe identities? This links historical finance records only.`)) return;
+    startTransition(async () => {
+      const result = await approveStripeCustomerIdentityBatchAction({ organisationId, reason,
+        approvals: bounded.map(([providerCustomerReference, customerId]) => ({ account: account.account, providerCustomerReference, customerId })) });
+      setOutcome(result);
+      if (result.ok) setSelected(current => Object.fromEntries(Object.entries(current).filter(([reference]) => !result.results.some(row => row.providerCustomerReference === reference && row.ok))));
+      onComplete();
+    });
+  };
+  return <section className="stripe-recon-account">
+    <div className="stripe-recon-account-head"><div><h3>{title}</h3><p>{customers.length} unlinked identities · {eligible.length} evidence eligible for bulk review</p></div>
+      <div className="stripe-recon-summary-card"><span>Historical transactions</span><strong>{customers.reduce((sum, row) => sum + row.historicalTransactionCount, 0).toLocaleString("en-GB")}</strong></div></div>
+    {!customers.length ? <p>No unlinked Stripe customers. The account read is complete.</p> : <>
+      <div className="stripe-recon-toolbar"><label>Search<input value={query} onChange={event => { setQuery(event.target.value); setPage(1); }}/></label>
+        <label>Matching status<select value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}><option value="all">All identities</option><option value="eligible">Bulk eligible</option><option value="manual">Manual review</option></select></label>
+        <button type="button" className="secondary" onClick={() => setSelected(Object.fromEntries(eligible.map(row => [row.providerCustomerReference, row.candidates[0].customerId])))}>Select all eligible ({eligible.length})</button>
+        <button type="button" className="secondary" onClick={() => setSelected({})}>Clear selection</button>
+      </div>
+      <div className="stripe-recon-status-tabs" role="group" aria-label={`${title} match status`}>
+        {([["all", `All (${customers.length})`], ["eligible", `Eligible (${eligible.length})`], ["manual", `Manual review (${customers.length - eligible.length})`]] as const).map(([key, label]) => <button type="button" key={key} className="secondary" aria-pressed={status === key} onClick={() => { setStatus(key); setPage(1); }}>{label}</button>)}
+      </div>
+      <p className="muted">Selected: {chosen.length} · approval batches are limited to 25.</p>
+      <div className="stripe-recon-customer-list">{shown.map(provider => <article className="stripe-recon-customer" key={provider.providerCustomerReference}>
+        {provider.bulkEligible ? <label className="stripe-recon-select"><input type="checkbox" checked={Boolean(selected[provider.providerCustomerReference])} onChange={event => setSelected(current => {
+          const next = { ...current }; if (event.target.checked) next[provider.providerCustomerReference] = provider.candidates[0].customerId; else delete next[provider.providerCustomerReference]; return next;
+        })}/><span>Select</span></label> : <span className="stripe-recon-manual">Manual review</span>}
+        <div className="stripe-recon-customer-main"><strong>{provider.name || "Unnamed customer"}</strong><span>{maskEmail(provider.email)} · {provider.providerCustomerReference}</span>
+          <small>Evidence: {provider.confidence.replaceAll("_", " ")} · {provider.bulkEligibilityReason}</small><small>{provider.historicalTransactionCount} historical transactions</small>
+          {provider.candidates.map(candidate => <small key={candidate.customerId}>{candidate.customerName}: {candidate.evidence.join(" · ")}{candidate.householdPayerReview ? " · household review" : ""}{candidate.ambiguous ? " · ambiguous" : ""}</small>)}
+        </div>
+        {provider.bulkEligible ? <strong className="stripe-recon-customer-target">→ {provider.candidates[0].customerName}</strong> : <StripeCustomerMatchReview organisationId={organisationId} account={account.account} provider={provider} choices={choices} onComplete={onComplete}/>}
+      </article>)}</div>
+      <nav className="club-finance-provider-pagination" aria-label={`${title} customer pages`}><button type="button" className="secondary" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>Previous</button><span>Page {currentPage} of {pages} · {filtered.length} records</span><button type="button" className="secondary" disabled={currentPage >= pages} onClick={() => setPage(currentPage + 1)}>Next</button></nav>
+      <label>Approval evidence and reason<textarea value={reason} minLength={10} maxLength={500} onChange={event => setReason(event.target.value)}/></label>
+      <button type="button" className="secondary" disabled>Bulk approval locked pending isolated workflow validation</button>
+      {chosen.length && reason.trim().length >= 10 ? <button type="button" className="secondary" disabled>{pending ? "Rechecking identities…" : `Approve next batch (${Math.min(chosen.length, 25)}) · locked`}</button> : null}
+      {outcome ? <div role={outcome.ok ? "status" : "alert"}><strong>{outcome.ok ? `${outcome.results.filter(row => row.ok).length} approved · ${outcome.results.filter(row => !row.ok).length} failed` : "Batch approval not run"}</strong><p>{outcome.ok ? outcome.results.map(row => `${row.providerCustomerReference}: ${row.ok ? "approved" : `${row.error ?? "failed"}${row.code ? ` (${row.code})` : ""}`}`).join(" · ") : outcome.error}</p>
+        {outcome.ok && outcome.results.some(row => !row.ok) ? <button type="button" className="secondary" disabled={pending} onClick={() => submitBatch(outcome.results.filter(row => !row.ok).map(row => [row.providerCustomerReference, selected[row.providerCustomerReference] ?? ""] as [string, string]))}>Retry failed records</button> : null}</div> : null}
+    </>}
+  </section>;
+}
+
+function stripeAccountLabel(account: "madhouse_franchise" | "madhouse_products_services") {
+  return account === "madhouse_franchise" ? "Madhouse Franchise" : "Madhouse Products & Services";
 }
 
 function StripeCustomerMatchReview({ organisationId, account, provider, choices, onComplete }: {
@@ -80,6 +145,7 @@ function StripeCustomerMatchReview({ organisationId, account, provider, choices,
   onComplete: () => void;
 }) {
   const [customerId, setCustomerId] = useState(provider.candidates.length === 1 ? provider.candidates[0].customerId : "");
+  const [customerSearch, setCustomerSearch] = useState("");
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState("");
   const [pending, startTransition] = useTransition();
@@ -87,7 +153,8 @@ function StripeCustomerMatchReview({ organisationId, account, provider, choices,
   return <details className="club-detail-row">
     <summary><strong>{provider.name || "Unnamed Stripe customer"}</strong> · {maskEmail(provider.email)} · {provider.providerCustomerReference} · {provider.historicalTransactionCount} historical transactions · {provider.candidates.length} suggested R12 matches</summary>
     {provider.candidates.length === 0 ? <p>No corroborated identity candidate was found. Search the R12 customer list and use a manual match only after independent manager review.</p> : <ul>{provider.candidates.map(candidate => <li key={candidate.customerId}>{candidate.customerName}: {candidate.evidence.join(" · ")}{candidate.sourceIdentifiers.length ? ` · context only: ${candidate.sourceIdentifiers.join(", ")}` : ""}{candidate.ambiguous ? " · ambiguous identity; compare all candidates before approval" : ""}{candidate.householdPayerReview ? " · household payer needs individual review" : ""}</li>)}</ul>}
-    <label>R12 customer<select value={customerId} onChange={event => setCustomerId(event.target.value)}><option value="">Choose a customer after review</option>{choices.map(choice => <option key={choice.customerId} value={choice.customerId}>{choice.displayName}{choice.email ? ` · ${choice.email}` : ""}{choice.venues.length ? ` · ${choice.venues.join("/")}` : ""}{choice.sourceIdentifiers.length ? ` · ${choice.sourceIdentifiers.join("/")}` : ""}{choice.householdReview ? " · household review" : ""}</option>)}</select></label>
+    <label>Find R12 customer<input value={customerSearch} onChange={event => setCustomerSearch(event.target.value)} placeholder="Name, email or source identifier" /></label>
+    <label>R12 customer<select value={customerId} onChange={event => setCustomerId(event.target.value)}><option value="">Choose a customer after review</option>{choices.filter(choice => `${choice.displayName} ${choice.email ?? ""} ${choice.sourceIdentifiers.join(" ")}`.toLocaleLowerCase("en-GB").includes(customerSearch.trim().toLocaleLowerCase("en-GB"))).map(choice => <option key={choice.customerId} value={choice.customerId}>{choice.displayName}{choice.email ? ` · ${choice.email}` : ""}{choice.venues.length ? ` · ${choice.venues.join("/")}` : ""}{choice.sourceIdentifiers.length ? ` · ${choice.sourceIdentifiers.join("/")}` : ""}{choice.householdReview ? " · household review" : ""}</option>)}</select></label>
     <label>Review evidence and reason<textarea value={reason} onChange={event => setReason(event.target.value)} minLength={10} maxLength={500}/></label>
     <button type="button" className="primary" disabled={pending || !customerId || reason.trim().length < 10} onClick={() => {
       if (!window.confirm("Approve this account-specific Stripe customer identity link? This allocates historical events to the selected R12 customer but does not assign a membership or activate collections.")) return;
@@ -95,7 +162,7 @@ function StripeCustomerMatchReview({ organisationId, account, provider, choices,
         const result = await approveStripeCustomerIdentityAction({ organisationId, account,
           providerCustomerReference: provider.providerCustomerReference, customerId,
           matchBasis: selectedCandidate?.matchBasis ?? "manual_verified", reason });
-        setMessage(result.ok ? "Customer link approved and audited." : result.error);
+        setMessage(result.ok ? `Customer link approved and audited. ${result.transactionsAssociated} historical transactions allocated${result.alreadyLinked ? " (link already existed)" : ""}.` : `${result.error}${"code" in result ? ` (diagnostic ${result.code})` : ""}`);
         if (result.ok) onComplete();
       });
     }}>{pending ? "Rechecking and saving…" : "Approve customer match"}</button>

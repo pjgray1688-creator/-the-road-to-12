@@ -103,7 +103,7 @@ test("password creation and recovery remain private Supabase Auth operations", (
 test("gym membership intent is informational and membership remains a separate workflow", () => {
   assert.match(migration, /add column if not exists member_intent boolean not null default false/);
   assert.match(form, /This is an information note only\. Gym membership is set up separately/);
-  assert.match(staffEditor, /Gym membership/);
+  assert.match(staffEditor, /Paid gym membership/);
   assert.doesNotMatch(migration, /insert into public\.club_memberships/);
   assert.doesNotMatch(migration, /insert into public\.club_membership_holders/);
 });
