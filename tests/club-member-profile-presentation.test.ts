@@ -43,6 +43,27 @@ test("member profile layout keeps mobile columns fluid without fixed minimum vie
   assert.doesNotMatch(styles, /min-width:\s*(?:320|375|390|430)px/);
 });
 
+test("linked and imported customer routes share the same member management presentation", () => {
+  const member = read("app/club/members/[userId]/page.tsx");
+  const customer = read("app/club/members/customer/[customerId]/page.tsx");
+  const layout = read("components/club-member-profile-layout.tsx");
+  assert.match(member, /<ClubMemberProfileLayout/);
+  assert.match(customer, /<ClubMemberProfileLayout/);
+  assert.match(customer, /accountManagement=\{accountManagement\}/);
+  assert.match(customer, /club_list_customer_stripe_transactions/);
+  assert.match(customer, /memberOrders=\{memberOrders\}/);
+  assert.match(layout, /Create order for this member/);
+  assert.match(layout, /Membership history/);
+  assert.match(layout, /Account activity/);
+});
+
+test("unlinked customer order action can preselect an imported customer", () => {
+  const orders = read("app/club/orders/page.tsx");
+  assert.match(orders, /customer\?:string/);
+  assert.match(orders, /params\?\.customer/);
+  assert.match(orders, /customerId:customer\.id/);
+});
+
 test("overview presents one operational section and a single Shift Actions destination group", () => {
   const page = read("app/club/page.tsx");
   const sectionStart = page.indexOf('<section className={overviewStyles.desktopOverview}');
