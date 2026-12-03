@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { filterProviderFinanceTransactions, providerFinancePage, type ProviderFinanceTransaction } from "@/lib/club-provider-finance";
+import { filterProviderFinanceTransactions, goCardlessFinancePeriodDate, providerFinancePage, type ProviderFinanceTransaction } from "@/lib/club-provider-finance";
 
 const statusLabels: Record<string, string> = {
   paid_out: "Paid out by provider", confirmed: "Confirmed, awaiting settlement", pending_submission: "Scheduled payment",
@@ -27,10 +27,12 @@ export function ClubProviderTransactionHistory({ transactions, provider = "gocar
       <label>Payment status<select value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}><option value="">All statuses</option>{statuses.map(value => <option key={value} value={value}>{statusLabels[value] ?? value.replaceAll("_", " ")}</option>)}</select></label>
       <label>Receiving account<select value={account} onChange={event => { setAccount(event.target.value); setPage(1); }}><option value="">Both accounts</option>{accounts.map(row=><option key={row.key} value={row.key}>{row.label}</option>)}</select></label>
     </div>
-    <p className="muted">Showing {filtered.length ? (result.page - 1) * 25 + 1 : 0}–{Math.min(result.page * 25, filtered.length)} of {filtered.length} matching records. Pending, failed and cancelled amounts are not counted as received revenue.</p>
+    <p className="muted">Showing {filtered.length ? (result.page - 1) * 25 + 1 : 0}–{Math.min(result.page * 25, filtered.length)} of {filtered.length}. Provider-paid status is not verified bank settlement.</p>
     <div className="club-list">{result.rows.map(row => <article className="club-detail-row" key={row.id}>
       <span><strong>{row.member_name ?? "Unmatched provider payment"} · {statusLabels[row.provider_status] ?? row.provider_status.replaceAll("_", " ")}</strong>
-        <small>{accountLabel(row.provider_account_key)} · {row.charge_date ?? row.provider_created_at?.slice(0,10) ?? "Date unavailable"} · {row.reconciliation_state === "matched" ? "Linked to member" : "Unmatched"}</small>
+        <small>{accountLabel(row.provider_account_key)} · {row.reconciliation_state === "matched" ? "Linked to member" : "Unmatched"}</small>
+        {provider === "gocardless" ? <><small>Created {row.provider_created_at ? new Date(row.provider_created_at).toLocaleDateString("en-GB") : "date unavailable"} · collection {row.charge_date ?? "not scheduled"}</small><small>Reporting date {goCardlessFinancePeriodDate(row) ?? "unavailable"} · {row.provider_status === "paid_out" ? "provider status update" : row.provider_status === "pending_submission" ? "scheduled collection" : row.charge_date ? "collection date" : "creation date fallback"}</small></> : <small>Provider event created {row.provider_created_at ? new Date(row.provider_created_at).toLocaleDateString("en-GB") : "date unavailable"}</small>}
+        {row.provider_status_updated_at ? <small>{row.provider_status === "paid_out" ? "Provider paid-out status updated" : "Provider status updated"} {new Date(row.provider_status_updated_at).toLocaleDateString("en-GB")} · bank receipt not verified</small> : null}
         <small>{row.provider_transaction_reference}</small></span>
       <strong>{row.currency} {(Number(row.amount_minor) / 100).toFixed(2)}</strong>
     </article>)}</div>
