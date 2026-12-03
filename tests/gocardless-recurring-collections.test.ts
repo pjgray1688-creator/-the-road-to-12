@@ -5,7 +5,7 @@ import test from "node:test";
 import { NextRequest } from "next/server";
 import { GET as runWorkerRoute } from "../app/api/internal/membership-billing-worker/route";
 import { createGoCardlessPayment, GoCardlessRequestError } from "../lib/gocardless-join-provider";
-import { goCardlessMandateEvent, goCardlessPaymentEvent, isGoCardlessPaymentReference, runGoCardlessCollections } from "../lib/gocardless-recurring";
+import { goCardlessChargeDate, goCardlessMandateEvent, goCardlessPaymentEvent, isGoCardlessPaymentReference, runGoCardlessCollections } from "../lib/gocardless-recurring";
 import { verifyGoCardlessSignature } from "../lib/join-provider-crypto";
 
 const migration = readFileSync("supabase/migrations/2026-12-02-gocardless-recurring-collections.sql", "utf8");
@@ -40,7 +40,7 @@ test("collection worker is disabled by default and performs no claim or provider
       paymentCalls++;
       throw new Error("must remain disabled");
     });
-    assert.deepEqual(result, { enabled: false, claimed: 0, created: 0, resumable: 0, failed: 0 });
+    assert.deepEqual(result, { enabled: false, claimed: 0, created: 0, resumable: 0, failed: 0, scheduleMismatch: 0 });
     assert.equal(rpcCalls, 0);
     assert.equal(paymentCalls, 0);
   } finally {
@@ -58,34 +58,47 @@ test("due collection sends the trusted claim amount with a stable provider idemp
     return new Response(JSON.stringify({ payments: { id: "PM123", amount: 4999, currency: "GBP", status: "pending_submission", charge_date: "2027-01-08", links: { mandate: "MD123" } } }), { status: 201 });
   }) as typeof fetch;
   try {
-    await createGoCardlessPayment({ obligationId: "obligation-1", arrangementId: "arrangement-1", mandateId: "MD123", amountMinor: 4999, currency: "GBP", description: "January membership" }, fetcher);
+    await createGoCardlessPayment({ obligationId: "obligation-1", arrangementId: "arrangement-1", mandateId: "MD123", amountMinor: 4999, currency: "GBP", description: "January membership", chargeDate: "2099-02-01" }, fetcher);
     assert.equal(request?.url, "https://api-sandbox.gocardless.com/payments");
     assert.equal(new Headers(request?.init?.headers).get("idempotency-key"), "r12-membership-obligation-1");
-    assert.deepEqual(JSON.parse(String(request?.init?.body)), { payments: { amount: 4999, currency: "GBP", description: "January membership", metadata: { obligation_id: "obligation-1", arrangement_id: "arrangement-1" }, links: { mandate: "MD123" } } });
+    assert.deepEqual(JSON.parse(String(request?.init?.body)), { payments: { amount: 4999, currency: "GBP", charge_date: "2099-02-01", description: "January membership", metadata: { obligation_id: "obligation-1", arrangement_id: "arrangement-1" }, links: { mandate: "MD123" } } });
   } finally { if (token === undefined) delete process.env.GOCARDLESS_ACCESS_TOKEN; else process.env.GOCARDLESS_ACCESS_TOKEN = token; if (environment === undefined) delete process.env.GOCARDLESS_ENVIRONMENT; else process.env.GOCARDLESS_ENVIRONMENT = environment; }
 });
 
 test("worker persists provider IDs and one provider failure does not stop another member", async () => withGoCardlessToken(async () => {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
-  const rows = ["one", "two"].map((id, index) => ({ id, arrangement_id: `arr-${id}`, membership_id: `member-${id}`, amount_minor: 4200, currency: "GBP", provider_subscription_reference: `MD-${id}`, provider_account_key: index ? "rotherham" : "carlton", period_key: "2027-01-01" }));
+  const rows = ["one", "two"].map((id, index) => ({ id, arrangement_id: `arr-${id}`, membership_id: `member-${id}`, amount_minor: 4200, currency: "GBP", provider_subscription_reference: `MD-${id}`, provider_account_key: index ? "rotherham" : "carlton", period_key: "2099-02-01", next_due_at: "2099-02-01T00:00:00.000Z" }));
   const client = { rpc: async (name: string, args: Record<string, unknown>) => { calls.push({ name, args }); return name === "club_claim_due_gocardless_collections" ? { data: rows, error: null } : { data: {}, error: null }; } };
   const result = await runGoCardlessCollections(client, async input => {
+    assert.equal(input.chargeDate, "2099-02-01");
     if (input.obligationId === "one") throw new GoCardlessRequestError("validation rejected", 422);
-    return { id: "PM-two", amount: 4200, currency: "GBP", status: "pending_submission", charge_date: "2027-01-05" };
+    return { id: "PM-two", amount: 4200, currency: "GBP", status: "pending_submission", charge_date: "2099-02-01" };
   }, "worker-test");
-  assert.deepEqual(result, { enabled: true, claimed: 2, created: 1, resumable: 0, failed: 1 });
+  assert.deepEqual(result, { enabled: true, claimed: 2, created: 1, resumable: 0, failed: 1, scheduleMismatch: 0 });
   assert.equal(calls.some(call => call.name === "club_fail_gocardless_collection_attempt" && call.args.p_obligation_id === "one"), true);
   assert.equal(calls.some(call => call.name === "club_store_gocardless_collection" && call.args.p_provider_payment_id === "PM-two"), true);
 }));
 
 test("ambiguous provider failures remain resumable and reuse the same logical claim", async () => withGoCardlessToken(async () => {
   const calls: string[] = [];
-  const client = { rpc: async (name: string) => { calls.push(name); return name === "club_claim_due_gocardless_collections" ? { data: [{ id: "same-obligation", arrangement_id: "a", membership_id: "m", amount_minor: 1000, currency: "GBP", provider_subscription_reference: "MD1", provider_account_key: "carlton", period_key: "2027-01" }], error: null } : { data: {}, error: null }; } };
+  const client = { rpc: async (name: string) => { calls.push(name); return name === "club_claim_due_gocardless_collections" ? { data: [{ id: "same-obligation", arrangement_id: "a", membership_id: "m", amount_minor: 1000, currency: "GBP", provider_subscription_reference: "MD1", provider_account_key: "carlton", period_key: "2099-02-01", next_due_at: "2099-02-01T00:00:00.000Z" }], error: null } : { data: {}, error: null }; } };
   const result = await runGoCardlessCollections(client, async () => { throw new GoCardlessRequestError("timeout", 0); }, "worker-test");
   assert.equal(result.resumable, 1);
   assert.equal(calls.includes("club_fail_gocardless_collection_attempt"), false);
   assert.match(migration, /collection_claimed_at<now\(\)-make_interval/);
   assert.match(readFileSync("supabase/migrations/2026-09-28-club-membership-billing-dunning.sql", "utf8"), /unique \(arrangement_id, period_key\)/i);
+}));
+
+test("provider-adjusted charge dates are persisted and flagged without a second payment", async () => withGoCardlessToken(async () => {
+  const calls: string[] = [];
+  const client = { rpc: async (name: string) => { calls.push(name); return name === "club_claim_due_gocardless_collections"
+    ? { data: [{ id: "date-obligation", arrangement_id: "a", membership_id: "m", amount_minor: 1000, currency: "GBP", provider_subscription_reference: "MD1", provider_account_key: "carlton", period_key: "2099-02-01", next_due_at: "2099-02-01T00:00:00Z" }], error: null }
+    : { data: {}, error: null }; } };
+  const result = await runGoCardlessCollections(client, async input => ({ id: "PM-adjusted", amount: 1000, currency: "GBP", status: "pending_submission", charge_date: "2099-02-02" }), "worker-test");
+  assert.equal(result.created, 1);
+  assert.equal(result.scheduleMismatch, 1);
+  assert.equal(calls.filter(name => name === "club_store_gocardless_collection").length, 1);
+  assert.equal(calls.filter(name => name === "club_flag_gocardless_charge_date_mismatch").length, 1);
 }));
 
 test("provider configuration and worker endpoint fail closed", async () => {
@@ -143,6 +156,12 @@ test("signed payment webhooks map lifecycle and ignore unsupported events", () =
   assert.equal(goCardlessPaymentEvent({ id: "EV1", resource_type: "payments", action: "resubmission_requested", created_at: "2027-01-01T00:00:00Z", links: { payment: "PM1" } })?.status, "retry_scheduled");
   assert.equal(goCardlessPaymentEvent({ id: "EV1", resource_type: "payments", action: "customer_approval_granted", created_at: "2027-01-01T00:00:00Z", links: { payment: "PM1" } })?.status, "submitted");
   assert.equal(goCardlessMandateEvent({ id: "EV2", resource_type: "mandates", action: "cancelled", created_at: "2027-01-01T00:00:00Z", links: { mandate: "MD1" } })?.status, "cancelled");
+});
+
+test("provider charge date preserves the London calendar date across UTC boundaries", () => {
+  assert.equal(goCardlessChargeDate("2099-01-01"), "2099-01-01");
+  assert.equal(goCardlessChargeDate("2099-06-30T23:30:00.000Z"), "2099-07-01");
+  assert.throws(() => goCardlessChargeDate("not-a-date"), /invalid/);
 });
 
 test("database lifecycle is duplicate-safe, ordered, success-once, and calendar-month based", () => {

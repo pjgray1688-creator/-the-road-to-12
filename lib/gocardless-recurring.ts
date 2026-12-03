@@ -3,7 +3,7 @@ import type { GoCardlessAccountKey } from "@/lib/gocardless-account-reconciliati
 
 export type RecurringCollectionClaim = {
   id: string; arrangement_id: string; membership_id: string; amount_minor: number; currency: string;
-  provider_subscription_reference: string; provider_account_key: GoCardlessAccountKey; period_key: string;
+  provider_subscription_reference: string; provider_account_key: GoCardlessAccountKey; period_key: string; next_due_at: string;
 };
 
 type RpcResult = { data: unknown; error: { message?: string } | null };
@@ -12,21 +12,34 @@ type PaymentCreator = (input: Parameters<typeof createGoCardlessPayment>[0], fet
 
 export function billingWorkerId() { return `billing-${crypto.randomUUID()}`; }
 
+export function goCardlessChargeDate(value: string) {
+  if (!value) throw new Error("Verified GoCardless collection date is missing");
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00:00Z`) : new Date(value);
+  if (Number.isNaN(date.getTime())) throw new Error("Verified GoCardless collection date is invalid");
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  const get = (type: string) => parts.find(part => part.type === type)?.value;
+  const result = `${get("year")}-${get("month")}-${get("day")}`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(result)) throw new Error("Verified GoCardless collection date is invalid");
+  return result;
+}
+
 export async function runGoCardlessCollections(client: RpcClient, createPayment: PaymentCreator = createGoCardlessPayment, workerId = billingWorkerId()) {
   if (process.env.R12_GOCARDLESS_COLLECTIONS_ENABLED !== "true") {
-    return { enabled: false as const, claimed: 0, created: 0, resumable: 0, failed: 0 };
+    return { enabled: false as const, claimed: 0, created: 0, resumable: 0, failed: 0, scheduleMismatch: 0 };
   }
   assertGoCardlessConfiguration("carlton");
   assertGoCardlessConfiguration("rotherham");
   const claimed = await client.rpc("club_claim_due_gocardless_collections", { p_limit: 25, p_worker_id: workerId, p_claim_ttl_seconds: 900 });
   if (claimed.error) throw new Error(claimed.error.message || "Due collections could not be claimed");
   const rows = Array.isArray(claimed.data) ? claimed.data as RecurringCollectionClaim[] : [];
-  const summary = { enabled: true as const, claimed: rows.length, created: 0, resumable: 0, failed: 0 };
+  const summary = { enabled: true as const, claimed: rows.length, created: 0, resumable: 0, failed: 0, scheduleMismatch: 0 };
   for (const row of rows) {
     try {
+      const chargeDate = goCardlessChargeDate(row.next_due_at);
       const payment = await createPayment({
         obligationId: row.id, arrangementId: row.arrangement_id, mandateId: row.provider_subscription_reference,
         amountMinor: row.amount_minor, currency: row.currency, description: `R12 membership ${row.period_key}`,
+        chargeDate,
       }, fetch, row.provider_account_key);
       if (!payment.id?.startsWith("PM") || payment.amount !== row.amount_minor || payment.currency !== row.currency) throw new Error("GoCardless returned an invalid payment");
       const stored = await client.rpc("club_store_gocardless_collection", {
@@ -35,6 +48,13 @@ export async function runGoCardlessCollections(client: RpcClient, createPayment:
       });
       if (stored.error) throw new Error(stored.error.message || "Collection response could not be stored");
       summary.created++;
+      if (payment.charge_date !== chargeDate) {
+        const flagged = await client.rpc("club_flag_gocardless_charge_date_mismatch", {
+          p_obligation_id: row.id, p_requested_charge_date: chargeDate, p_provider_charge_date: payment.charge_date ?? null,
+        });
+        if (flagged.error) throw new Error(flagged.error.message || "Provider collection date discrepancy could not be recorded");
+        summary.scheduleMismatch++;
+      }
     } catch (error) {
       const retryable = error instanceof GoCardlessRequestError ? error.retryable : true;
       if (retryable) { summary.resumable++; continue; }

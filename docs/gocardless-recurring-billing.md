@@ -16,7 +16,7 @@ All provider values are server-only. The worker fails before claiming work unles
 
 Invoke `GET /api/internal/membership-billing-worker` with `Authorization: Bearer <R12_BILLING_WORKER_SECRET>`. The repository schedules it daily at 06:00 UTC (`0 6 * * *`) to remain compatible with Vercel Hobby. Because obligations are monthly, daily polling preserves the due-collection and idempotency rules, but a newly due collection can wait until the next run (up to about 24 hours). If the operating policy requires faster collection initiation, use a scheduler with a more frequent cadence before launch; do not change the billing rules to compensate. Configure the schedule only after the migration and secrets have been reviewed and applied.
 
-The route processes at most 25 due obligations per invocation. One rejected member collection does not stop the remainder of the batch. Ambiguous network/provider failures retain the claim for 15 minutes, then resume with the same logical obligation and provider idempotency key.
+The route processes at most 25 obligations per invocation. New GoCardless submissions are claimed within ten calendar days of the verified due date and send that exact date as `charge_date`; the provider response date is reconciled and any adjustment blocks further scheduling for review. Previously claimed ambiguous network/provider failures resume with the same logical obligation and provider idempotency key, including after the planned submission window. The ten-day buffer is designed to preserve the Bacs three-business-day advance notice window. Confirm GoCardless payer notifications are configured for each creditor account before activation.
 
 ## Provider webhook
 
