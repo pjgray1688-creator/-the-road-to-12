@@ -17,6 +17,10 @@
 :global(.club-page .club-management-links a:hover) { background:#faf7fc; color:#43265a; }
 :global(.club-page .club-management-links a:focus-visible) { position:relative; z-index:1; outline:3px solid #b68bd0; outline-offset:-3px; }
 :global(.club-page .club-management-links a svg) { flex:0 0 16px; width:16px; height:16px; fill:none; stroke:#795a8d; stroke-width:1.8; }
+:global(.club-page .club-management-card-staff),:global(.club-page .club-management-card-membership),:global(.club-page .club-management-card-shop),:global(.club-page .club-management-card-venues) { display:grid; align-content:start; gap:10px; padding:18px!important; border-color:#e5deeb; background:linear-gradient(155deg,#fff,#fbf9fd); box-shadow:0 5px 18px rgb(39 25 53 / 5%); }
+:global(.club-page .club-management-description) { margin:-5px 0 2px; color:#746a7d; font-size:12px; line-height:1.45; }
+:global(.club-page .club-management-card-staff) h2,:global(.club-page .club-management-card-membership) h2,:global(.club-page .club-management-card-shop) h2,:global(.club-page .club-management-card-venues) h2 { margin:0; color:#34283d; font-size:15px; letter-spacing:-.01em; }
+:global(.club-page .club-management-card-staff .club-management-links),:global(.club-page .club-management-card-membership .club-management-links),:global(.club-page .club-management-card-shop .club-management-links),:global(.club-page .club-management-card-venues .club-management-links) { border-color:#e6dfeb; box-shadow:0 1px 2px rgb(37 25 47 / 3%); }
 
 @media (min-width: 1100px) {
   :global(.club-camera-scan) { display:none!important; }
@@ -357,10 +361,11 @@
 :global(body:has(.club-desktop-shell-active) .club-desktop-mobile-identity) { display: none!important; }
 
 @media (max-width: 1260px) and (min-width: 1100px) {
-  .toolbarControls { gap: 8px; }
-  .control select { width: 166px; min-width: 166px; }
-  .searchControl { flex: 1 1 auto; }
-  .search { flex: 1 1 220px; width: min(260px, 24vw); min-width: 190px; }
+  .toolbarControls { flex-wrap: wrap; gap: 8px 12px; justify-content: flex-start; }
+  .control select { width: 154px; min-width: 138px; }
+  .searchControl { flex: 1 1 250px; order: 3; }
+  .search { flex: 1 1 220px; width: min(100%, 300px); min-width: 170px; }
+  .account { margin-left: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {

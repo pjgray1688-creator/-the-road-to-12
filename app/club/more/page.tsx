@@ -14,6 +14,12 @@ const sectionLabels: Record<string, string> = {
   shop: "Shop Administration",
   venues: "Venues & Settings",
 };
+const sectionDescriptions: Partial<Record<string, string>> = {
+  staff: "Manage the team, assigned work and recurring operational routines.",
+  membership: "Review member records and maintain the Club membership catalogue.",
+  shop: "Manage customer orders, supplier products and the member facing shop.",
+  venues: "Maintain locations, shared stations and venue services.",
+};
 export default async function ClubMorePage({ searchParams }: { searchParams?: Promise<{ org?: string; section?: string }> }) {
   const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser();
   if (!user) redirect("/account?app=club&mode=signIn");
@@ -70,7 +76,7 @@ export default async function ClubMorePage({ searchParams }: { searchParams?: Pr
   return <AppShell className="module-page club-page club-management-home">
     <PageHeader title={selectedGroup?.title ?? "Management"} />
     <ClubSectionNav organisation={context.organisation} role={context.role} contexts={context.availableContexts} />
-    {visibleGroups.length ? <div className="club-management-groups">{visibleGroups.map(group => <Surface key={group.key}>{!selectedGroup ? <h2>{group.title}</h2> : null}<div className="club-management-links">{group.items.map((item,index) => <Link key={`${item.label}:${index}`} href={item.href} aria-label={item.label}><span>{item.label}</span><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m6 3 5 5-5 5" /></svg></Link>)}</div></Surface>)}</div> : <EmptyState title="No actions available">Your current management permissions do not include actions in this section.</EmptyState>}
+    {visibleGroups.length ? <div className="club-management-groups">{visibleGroups.map(group => <Surface key={group.key} className={`club-management-card club-management-card-${group.key}`}>{!selectedGroup ? <h2>{group.title}</h2> : null}{sectionDescriptions[group.key] ? <p className="club-management-description">{sectionDescriptions[group.key]}</p> : null}<div className="club-management-links">{group.items.map((item,index) => <Link key={`${item.label}:${index}`} href={item.href} aria-label={item.label}><span>{item.label}</span><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m6 3 5 5-5 5" /></svg></Link>)}</div></Surface>)}</div> : <EmptyState title="No actions available">Your current management permissions do not include actions in this section.</EmptyState>}
     <AppNav />
   </AppShell>;
 }

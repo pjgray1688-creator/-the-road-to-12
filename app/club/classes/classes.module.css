@@ -176,3 +176,6 @@
 :global(.club-main-timetable) .workspace{gap:14px;padding-top:0}
 .toolbar{align-items:center;padding-top:0}
 .timetableTitle{margin:0;color:#17131d;font-size:21px;line-height:1.2}
+
+/* Keep sticky day labels below the shared Club toolbar. */
+.dayHeader{top:var(--club-shell-sticky-offset,16px)}

@@ -71,7 +71,7 @@ export function ClubMemberProfileLayout({ organisationId, organisationSlug, memb
     </Surface>
 
     <Surface className={`${styles.panel} ${styles.membership}`}>
-      <div className={styles.panelHeading}><div><span className="eyebrow">CURRENT MEMBERSHIP</span><h2>{current ? currentPresentation?.name ?? current.productName ?? "Membership" : "No current membership"}</h2></div>{current ? <span className={styles.status}>{membershipLabel(current.status)}</span> : null}</div>
+      <div className={styles.panelHeading}><div><span className="eyebrow">CURRENT MEMBERSHIP</span><h2>{current ? currentPresentation?.name ?? current.productName ?? "Membership" : "No current membership"}</h2></div>{current ? <span className={styles.status} aria-label={`Membership status: ${membershipLabel(current.status)}`}>Membership · {membershipLabel(current.status)}</span> : null}</div>
       {current ? <>
         <p className={styles.membershipDates}>Started {formatClubDate(current.startsAt)}{currentPresentation?.validity ? ` · ${currentPresentation.validity}` : current.endsAt ? ` · Paid through ${membershipPaidThroughDate(current.endsAt)}` : " · Lifetime / no expiry"}</p>
         <ClubMembershipHousehold organisationId={organisationId} membershipId={current.id} holders={household.map(holder => ({ customerId: holder.customerId, displayName: holder.displayName ?? "Member", billingContact: holder.billingContact === true, coverageRole: holder.coverageRole }))} candidates={customers} canManage={canManageHousehold} supportsAdditionalPerson={membershipSupportsAdditionalPerson(currentPresentation?.name)} />
