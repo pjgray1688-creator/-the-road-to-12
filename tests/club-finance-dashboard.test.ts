@@ -69,3 +69,16 @@ test("Finance reads the imported Stripe provider ledger through a finance-gated 
   assert.match(migration,/t\.r12_duplicate/);
   assert.match(migration,/revoke all on function public\.club_list_stripe_finance_transactions[^;]+ from public,anon,authenticated/);
 });
+
+test("Finance keeps headline evidence compact and exposes reconciliation before transaction histories", () => {
+  const page = readFileSync("app/club/payments/page.tsx", "utf8");
+  assert.match(page, /club-finance-metric-detail/);
+  assert.match(page, /club-finance-breakdowns/);
+  assert.match(page, /GoCardless reconciliation/);
+  assert.match(page, /Stripe reconciliation/);
+  assert.match(page, /Pending payments/);
+  assert.match(page, /Failed payments/);
+  assert.match(page, /Recorded refunds/);
+  assert.match(page, /club-provider-history/);
+  assert.match(page, /Transaction history/);
+});

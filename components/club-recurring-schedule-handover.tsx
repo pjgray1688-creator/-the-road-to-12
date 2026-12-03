@@ -17,8 +17,9 @@ import type { ScheduleImportResult } from "@/lib/recurring-schedule-import";
 type ImportRow = { id: string; status: string; source_name: string; source_row_count: number; source_fingerprint: string; staged_at: string };
 type StagedRow = { id: string; import_id: string; schedule_data: Record<string, unknown>; validation_issues: unknown[]; review_exclusions: unknown[] };
 type Materialization = { import_row_id: string; materialized_at: string; reversed_at: string | null };
+const scheduleHeaders = "sourceScheduleId,organisationId,venue,memberReference,payerReference,membershipReference,productReference,provider,merchantAccount,stripeMerchantEntity,providerCustomerReference,providerSubscriptionReference,mandateOrPaymentMethodReference,amountMinor,currency,cadence,lastSuccessfulPayment,nextVerifiedCollection,pendingProviderPaymentReferences,outstandingObligationReferences,pendingRetryStatus,providerNotificationRequirement,providerNotificationLeadDays,providerNotificationEvidence,instruction,collectionAuthorityEvidence,consentEvidence,stripeMigrationOrReauthorisationEvidence,stripeAuthorityState,schedulingOwner";
 
-export function ClubRecurringScheduleHandover({ organisationId, imports, rows, materializations = [], handoverReadyImportId = null, handoverCutoffAt = null, emergencySuspended = false }: { organisationId: string; imports: ImportRow[]; rows: StagedRow[]; materializations?: Materialization[]; handoverReadyImportId?: string | null; handoverCutoffAt?: string | null; emergencySuspended?: boolean }) {
+export function ClubRecurringScheduleHandover({ organisationId, imports, rows, materializations = [], materializationAvailable = true, handoverAvailable = true, handoverReadyImportId = null, handoverCutoffAt = null, emergencySuspended = false }: { organisationId: string; imports: ImportRow[]; rows: StagedRow[]; materializations?: Materialization[]; materializationAvailable?: boolean; handoverAvailable?: boolean; handoverReadyImportId?: string | null; handoverCutoffAt?: string | null; emergencySuspended?: boolean }) {
   const [csv, setCsv] = useState(""); const [sourceName, setSourceName] = useState("");
   const [preview, setPreview] = useState<ScheduleImportResult | null>(null);
   const [message, setMessage] = useState(""); const [pending, setPending] = useState(false);
@@ -124,7 +125,9 @@ export function ClubRecurringScheduleHandover({ organisationId, imports, rows, m
       <h2>Stage a verified schedule</h2>
       <p className="muted">Upload Club Manager’s authoritative export in the agreed R12 CSV format. Preview shows exclusions. Staging does not create or submit payments.</p>
       <label>Schedule export (CSV)<input type="file" accept=".csv,text/csv" onChange={event => void readFile(event.target.files?.[0])} /></label>
-      <p className="muted">Required columns: sourceScheduleId, organisationId, venue, memberReference, payerReference, membershipReference, productReference, provider, merchantAccount, stripeMerchantEntity, providerCustomerReference, providerSubscriptionReference, mandateOrPaymentMethodReference, amountMinor, currency, cadence, lastSuccessfulPayment, nextVerifiedCollection, pendingProviderPaymentReferences, outstandingObligationReferences, pendingRetryStatus, providerNotificationRequirement, providerNotificationLeadDays, providerNotificationEvidence, instruction, collectionAuthorityEvidence, consentEvidence, stripeMigrationOrReauthorisationEvidence, stripeAuthorityState, schedulingOwner. Member, payer and membership references must resolve to their authoritative imported records. Separate multiple references with semicolons. Amounts are integer minor units. GoCardless uses at least ten calendar days of notice buffer; Stripe authority must be transferable or freshly authorized through the Franchise merchant.</p>
+      <p className="muted">Use the template to prepare one schedule per row. Resolve member, payer and membership references to authoritative imported records. Separate multiple payment or obligation references with semicolons. Amounts use integer pence. GoCardless needs at least ten calendar days’ notice; Stripe authority must be transferable or freshly authorised through the Franchise merchant.</p>
+      <a className="secondary" download="r12-schedule-handover-template.csv" href={`data:text/csv;charset=utf-8,${encodeURIComponent(`${scheduleHeaders}\n`)}`}>Download CSV template</a>
+      <details><summary>Field guide</summary><p className="muted">The template includes schedule and organisation references, named payer and membership references, provider and merchant identifiers, amount and cadence, last and next verified payment dates, pending payment and obligation references, notification evidence, consent and collection authority, Stripe authority evidence, and scheduling owner. Keep provider references exactly as supplied. Uploading or previewing never activates a payment.</p></details>
       {preview ? <>
         <p>{preview.rows.length} schedules · {preview.rows.filter(row => row.issues.length === 0).length} clear for review · {preview.rows.filter(row => row.issues.length > 0).length} excluded or requiring review</p>
         {preview.rows.map((item, index) => <div className="club-detail-row" key={`${item.row.sourceScheduleId}:${index}`}>
@@ -156,8 +159,9 @@ export function ClubRecurringScheduleHandover({ organisationId, imports, rows, m
             const record = materializations.find(entry => entry.import_row_id === itemRow.id);
             const approved = imports.find(entry => entry.id === item.id)?.status === "approved";
             if (record?.reversed_at) return <span className="muted">Materialization reversed · {new Date(record.reversed_at).toLocaleString("en-GB")}</span>;
-            if (record) return <><span className="muted">Externally managed arrangement and future obligation recorded · {new Date(record.materialized_at).toLocaleString("en-GB")} · R12 submissions blocked</span><button className="secondary" type="button" disabled={pending} onClick={() => void reverseMaterialization(itemRow)}>Remove local R12 materialization</button></>;
-            if (approved && exclusions.length === 0 && handoverReadyImportId === item.id && cutoffElapsed) return <button className="secondary" type="button" disabled={pending} onClick={() => void materialize(itemRow)}>Record verified arrangement and obligation</button>;
+            if (record) return <><span className="muted">Externally managed arrangement and future obligation recorded · {new Date(record.materialized_at).toLocaleString("en-GB")} · R12 submissions blocked</span>{materializationAvailable ? <button className="secondary" type="button" disabled={pending} onClick={() => void reverseMaterialization(itemRow)}>Remove local R12 materialization</button> : <span className="muted">Arrangement controls are unavailable until the separate materialization update is installed.</span>}</>;
+            if (approved && exclusions.length === 0 && handoverReadyImportId === item.id && cutoffElapsed && materializationAvailable) return <button className="secondary" type="button" disabled={pending} onClick={() => void materialize(itemRow)}>Record verified arrangement and obligation</button>;
+            if (approved && exclusions.length === 0 && !materializationAvailable) return <span className="muted">Verified arrangement recording is unavailable until its separate reviewed database update is installed.</span>;
             if (approved && exclusions.length === 0) return <span className="muted">Materialization requires confirmed cutoff, final collection reconciliation, pending-payment review, and a tested unsuspended handover.</span>;
             return null;
           })()}
@@ -167,7 +171,7 @@ export function ClubRecurringScheduleHandover({ organisationId, imports, rows, m
       </div>) : <p className="muted">No schedule exports have been staged.</p>}
     </section>
 
-    <section className="wide">
+    {handoverAvailable ? <section className="wide">
       <h2>Record handover evidence</h2>
       <form className="club-form-grid" onSubmit={event => void recordHandover(event)}>
         <label>Current scheduling owner<input value={owner} onChange={event => setOwner(event.target.value)} required /></label>
@@ -189,7 +193,7 @@ export function ClubRecurringScheduleHandover({ organisationId, imports, rows, m
       </form>
       <button className="secondary" type="button" disabled={pending} onClick={() => void emergencySuspend()}>Emergency block R12 collection submissions</button>
       {emergencySuspended ? <button className="secondary" type="button" disabled={pending} onClick={() => void resumeAfterReconciliation()}>Resume after provider reconciliation</button> : null}
-    </section>
+    </section> : null}
     {message ? <p className="wide" role="status" aria-live="polite">{message}</p> : null}
   </div>;
 }

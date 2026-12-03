@@ -33,13 +33,15 @@ export default async function MembershipCollectionHandoverPage({ searchParams }:
     <Surface>
       <h2>Current status</h2>
       <p className="muted">R12 recurring collections remain controlled by server-side feature flags. A staged import or recorded handover does not enable provider submissions.</p>
-      {handover ? <p className="muted">Scheduling owner: {handover.current_scheduling_owner ?? "Unconfirmed"} · External cutoff: {handover.confirmed_external_cutoff_at ? new Date(handover.confirmed_external_cutoff_at).toLocaleString("en-GB") : "Unconfirmed"} · Emergency suspension: {handover.emergency_suspended_at ? "active" : "not active"}</p> : <p className="muted">No handover evidence is recorded. Club Manager remains the current scheduling owner.</p>}
-      {importsResult.error || handoverResult.error ? <p role="status">Staging records are unavailable. No collection state was changed.</p> : null}
+      {handoverResult.error ? <p className="muted">Handover status could not be confirmed.</p> : handover ? <p className="muted">Scheduling owner: {handover.current_scheduling_owner ?? "Unconfirmed"} · External cutoff: {handover.confirmed_external_cutoff_at ? new Date(handover.confirmed_external_cutoff_at).toLocaleString("en-GB") : "Unconfirmed"} · Emergency suspension: {handover.emergency_suspended_at ? "active" : "not active"}</p> : <p className="muted">No handover evidence is recorded. Club Manager remains the current scheduling owner.</p>}
+      {importsResult.error || rowsResult.error ? <div role="status" className="club-finance-warning"><strong>Schedule staging is unavailable.</strong><p>{[importsResult.error, rowsResult.error].some(error => error?.code === "42P01") ? "The reviewed schedule staging tables are not present in this database yet. Ask an administrator to apply the schedule import staging update before uploading or reviewing exports." : "The secure schedule staging read could not be completed for this organisation. Ask an administrator to check the schedule import permissions and database update."} No collection state was changed.</p></div> : null}
+      {handoverResult.error ? <div role="status" className="club-finance-warning"><strong>Handover evidence could not be read.</strong><p>The current owner, cutoff and review state cannot be confirmed. Handover evidence and collection review controls are hidden until this read is available. No collection state was changed.</p></div> : null}
+      {materializationsResult.error?.code === "42P01" ? <p className="muted">Verified arrangement recording is not available in this database yet. This page will remain read-only for materialization until its separate reviewed update is installed.</p> : null}
     </Surface>
-    <Surface><ClubRecurringScheduleHandover organisationId={context.organisation.id} imports={imports} rows={!rowsResult.error && Array.isArray(rowsResult.data) ? rowsResult.data : []} materializations={materializations} emergencySuspended={Boolean(handover?.emergency_suspended_at)}
+    {!importsResult.error && !rowsResult.error ? <Surface><ClubRecurringScheduleHandover organisationId={context.organisation.id} imports={imports} rows={Array.isArray(rowsResult.data) ? rowsResult.data : []} materializations={materializations} materializationAvailable={!materializationsResult.error} handoverAvailable={!handoverResult.error} emergencySuspended={Boolean(handover?.emergency_suspended_at)}
       handoverCutoffAt={handover?.confirmed_external_cutoff_at ?? null}
       handoverReadyImportId={handover?.confirmed_external_cutoff_at && handover.pending_provider_payments_reviewed_at && handover.final_collection_reconciliation_evidence && handover.emergency_suspension_tested_at
-        && !handover.emergency_suspended_at ? handover.approved_import_id : null} /></Surface>
+        && !handover.emergency_suspended_at ? handover.approved_import_id : null} /></Surface> : null}
     <AppNav />
   </AppShell>;
 }
