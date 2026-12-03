@@ -38,7 +38,11 @@ export type StripeIdentityCandidate = {
 
 const normalizeText = (value: string | null | undefined) => (value ?? "").normalize("NFKC")
   .toLocaleLowerCase("en-GB").replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
-const normalizeEmail = (value: string | null | undefined) => (value ?? "").trim().toLocaleLowerCase("en-GB");
+const normalizeEmail = (value: string | null | undefined) => (value ?? "").normalize("NFKC").trim().toLocaleLowerCase("en-GB");
+const normalizePhone = (value: string | null | undefined) => {
+  const digits = (value ?? "").replace(/[^0-9]/g, "");
+  return digits.length === 12 && digits.startsWith("44") ? `0${digits.slice(2)}` : digits;
+};
 
 function branchLocation(branchId: string | undefined): string | null {
   // This is the only production BranchId supplied as verified evidence.
@@ -67,6 +71,8 @@ export function findStripeIdentityCandidates(
     ].filter((value): value is string => Boolean(value))))];
     const explicitRows = metadataMemberId ? sourceRows.filter(row => normalizeText(row.explicitMemberId) === metadataMemberId) : [];
     const localEmail = normalizeEmail(local.email);
+    const providerPhone = normalizePhone(provider.phone);
+    const phoneMatches = providerPhone.length >= 7 && providerPhone === normalizePhone(local.phone);
     const localName = normalizeText(local.displayName);
     const sourceName = sourceRows.some(row => normalizeText(row.fullName) === name);
     const sourceEmail = sourceRows.some(row => email && normalizeEmail(row.email) === email);
@@ -83,7 +89,8 @@ export function findStripeIdentityCandidates(
     const exactSourceId = explicitRows.length > 0;
     if (exactSourceId) {
       candidates.push({ customerId: local.customerId, customerName: local.displayName,
-        evidence: [`Stripe metadata MemberId matches an explicit source MemberId (${metadataMemberId})`, ...(emailMatches ? ["email also matches"] : []), ...(venueCorroborated ? ["venue also matches"] : [])],
+        evidence: [`Stripe metadata MemberId matches an explicit source MemberId (${metadataMemberId})`, ...(emailMatches ? ["email also matches"] : []),
+          ...(phoneMatches ? ["provider and R12 phone numbers match"] : []), ...(venueCorroborated ? ["venue also matches"] : [])],
         sourceIdentifiers,
         matchBasis: "provider_member_metadata", householdPayerReview: sourceRows.some(row => Boolean(row.householdReference || row.payerReference)), venueCorroborated,
         ambiguous: explicitMemberCustomerCount > 1 || emailCustomerCount > 1 });
@@ -92,7 +99,8 @@ export function findStripeIdentityCandidates(
     if (!emailMatches || !nameMatches) continue;
     const rowIsHousehold = sourceRows.some(row => Boolean(row.householdReference || row.payerReference));
     candidates.push({ customerId: local.customerId, customerName: local.displayName,
-      evidence: ["exact normalized full name", "exact normalized email", ...(venueCorroborated ? ["venue matches provider BranchId"] : []), ...(rowIsHousehold ? ["source records identify a household or responsible payer"] : [])],
+      evidence: ["exact normalized full name", "exact normalized email", ...(phoneMatches ? ["provider and R12 phone numbers match"] : []),
+        ...(venueCorroborated ? ["venue matches provider BranchId"] : []), ...(rowIsHousehold ? ["source records identify a household or responsible payer"] : [])],
       sourceIdentifiers,
       matchBasis: sourceEmail && sourceName ? "imported_provider_references" : "corroborated_identity",
       householdPayerReview: rowIsHousehold, venueCorroborated, ambiguous: emailCustomerCount > 1 });

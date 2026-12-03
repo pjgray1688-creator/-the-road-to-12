@@ -5,6 +5,11 @@ import { approveStripeCustomerIdentityAction, importStripeFinancialHistoryAction
 
 type Result = Awaited<ReturnType<typeof readStripeMembershipReconciliationAction>>;
 const money = (amount: number | null, currency: string | null) => amount == null || !currency ? "Amount unavailable" : new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(amount / 100);
+const maskEmail = (value: string | null) => {
+  if (!value) return "email unavailable";
+  const [local, domain] = value.split("@");
+  return local && domain ? `${local.slice(0, 1)}••••@${domain}` : "email unavailable";
+};
 
 export function StripeMembershipReconciliationPanel({ organisationId }: { organisationId: string }) {
   const [result, setResult] = useState<Result | null>(null);
@@ -70,7 +75,7 @@ export function StripeMembershipReconciliationPanel({ organisationId }: { organi
 function StripeCustomerMatchReview({ organisationId, account, provider, choices, onComplete }: {
   organisationId: string;
   account: "madhouse_franchise" | "madhouse_products_services";
-  provider: { providerCustomerReference: string; name: string | null; email: string | null; candidates: Array<{ customerId: string; customerName: string; evidence: string[]; sourceIdentifiers: string[]; matchBasis: "provider_member_metadata" | "imported_provider_references" | "corroborated_identity" | "manual_verified"; householdPayerReview: boolean; venueCorroborated: boolean; ambiguous: boolean }> };
+  provider: { providerCustomerReference: string; name: string | null; email: string | null; historicalTransactionCount: number; candidates: Array<{ customerId: string; customerName: string; evidence: string[]; sourceIdentifiers: string[]; matchBasis: "provider_member_metadata" | "imported_provider_references" | "corroborated_identity" | "manual_verified"; householdPayerReview: boolean; venueCorroborated: boolean; ambiguous: boolean }> };
   choices: Array<{ customerId: string; displayName: string; email: string | null; sourceIdentifiers: string[]; venues: string[]; householdReview: boolean }>;
   onComplete: () => void;
 }) {
@@ -80,7 +85,7 @@ function StripeCustomerMatchReview({ organisationId, account, provider, choices,
   const [pending, startTransition] = useTransition();
   const selectedCandidate = provider.candidates.find(candidate => candidate.customerId === customerId);
   return <details className="club-detail-row">
-    <summary><strong>{provider.name || "Unnamed Stripe customer"}</strong> · {provider.email || "email unavailable"} · {provider.providerCustomerReference} · {provider.candidates.length} suggested R12 matches</summary>
+    <summary><strong>{provider.name || "Unnamed Stripe customer"}</strong> · {maskEmail(provider.email)} · {provider.providerCustomerReference} · {provider.historicalTransactionCount} historical transactions · {provider.candidates.length} suggested R12 matches</summary>
     {provider.candidates.length === 0 ? <p>No corroborated identity candidate was found. Search the R12 customer list and use a manual match only after independent manager review.</p> : <ul>{provider.candidates.map(candidate => <li key={candidate.customerId}>{candidate.customerName}: {candidate.evidence.join(" · ")}{candidate.sourceIdentifiers.length ? ` · context only: ${candidate.sourceIdentifiers.join(", ")}` : ""}{candidate.ambiguous ? " · ambiguous identity; compare all candidates before approval" : ""}{candidate.householdPayerReview ? " · household payer needs individual review" : ""}</li>)}</ul>}
     <label>R12 customer<select value={customerId} onChange={event => setCustomerId(event.target.value)}><option value="">Choose a customer after review</option>{choices.map(choice => <option key={choice.customerId} value={choice.customerId}>{choice.displayName}{choice.email ? ` · ${choice.email}` : ""}{choice.venues.length ? ` · ${choice.venues.join("/")}` : ""}{choice.sourceIdentifiers.length ? ` · ${choice.sourceIdentifiers.join("/")}` : ""}{choice.householdReview ? " · household review" : ""}</option>)}</select></label>
     <label>Review evidence and reason<textarea value={reason} onChange={event => setReason(event.target.value)} minLength={10} maxLength={500}/></label>

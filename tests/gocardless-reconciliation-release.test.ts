@@ -8,6 +8,7 @@ const action = readFileSync("app/club/payments/gocardless-reconciliation/actions
 const ui = readFileSync("components/gocardless-reconciliation-panel.tsx", "utf8");
 const referenceMigration = readFileSync("supabase/migrations/2027-03-01-gocardless-import-reference-normalization.sql", "utf8");
 const identityMigration = readFileSync("supabase/migrations/2027-03-02-gocardless-provider-customer-identity-links.sql", "utf8");
+const duplicateIdentityMigration = readFileSync("supabase/migrations/2027-03-05-provider-customer-identity-duplicates.sql", "utf8");
 
 test("membership-choice migration records only the four verified service-role SELECT grants", () => {
   for (const table of ["club_customers", "club_membership_holders", "club_memberships", "club_products"]) {
@@ -86,8 +87,24 @@ test("approved account-scoped GoCardless customer links associate existing trans
   assert.doesNotMatch(memberIdHelper, /membershipnumber|membershipid/i);
   assert.match(action, /bulkApproveGoCardlessCustomerIdentities/);
   assert.match(ui, /Review member match suggestions/);
+  assert.match(ui, /Select all eligible/);
+  assert.match(ui, /Clear selected/);
+  assert.match(ui, /result\.failures/);
+  assert.match(action, /offset \+= 25/);
+  assert.match(action, /processed: linked \+ already_linked \+ failures\.length/);
   assert.match(ui, /Member matching summary/);
   assert.match(ui, /Approve member match/);
+});
+
+test("provider identity duplicates remain account-scoped while one local member can own historical provider records", () => {
+  assert.match(duplicateIdentityMigration, /pg_get_constraintdef\(oid\)='UNIQUE \(organisation_id, provider_type, provider_account_key, customer_id\)'/);
+  assert.match(duplicateIdentityMigration, /drop constraint %I/);
+  assert.match(duplicateIdentityMigration, /UNIQUE \(organisation_id, provider_type, provider_account_key, provider_customer_reference\)/);
+  assert.doesNotMatch(duplicateIdentityMigration, /and provider_account_key=p_account_key and customer_id=p_customer_id/);
+  assert.doesNotMatch(duplicateIdentityMigration, /customer already has a different .* customer in this account/i);
+  assert.match(duplicateIdentityMigration, /club_link_verified_stripe_customer/);
+  assert.match(duplicateIdentityMigration, /club_link_verified_gocardless_customer/);
+  assert.match(duplicateIdentityMigration, /from public\.club_provider_financial_transactions[\s\S]*customer_id<>p_customer_id/);
 });
 
 test("historical provider imports require paid-out evidence and never alter membership status or collection control", () => {

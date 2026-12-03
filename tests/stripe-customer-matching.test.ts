@@ -39,3 +39,14 @@ test("shared emails and incomplete provider identifiers cannot create a false ex
   assert.equal(result.length, 1);
   assert.equal(result[0].ambiguous, true);
 });
+
+test("normalized phone agreement is retained as corroborating evidence without replacing name and email", () => {
+  const row = { customerId: "00000000-0000-4000-8000-000000000005", displayName: "Sam Example", email: "sam@example.test",
+    phone: "+44 (7700) 900123", preferredLocation: null, sourceRows: [{ fullName: "Sam Example", email: "sam@example.test",
+      explicitMemberId: null, membershipNumber: null, legacyReference: null, homeLocation: null, householdReference: null, payerReference: null }] };
+  const match = findStripeIdentityCandidates({ ...provider(), phone: "07700 900123" }, [row]);
+  assert.equal(match.length, 1);
+  assert.ok(match[0].evidence.includes("provider and R12 phone numbers match"));
+  assert.equal(findStripeIdentityCandidates({ ...provider({ MemberId: "not-present" }), email: null, phone: row.phone }, [row]).length, 0,
+    "phone alone cannot identify a customer");
+});

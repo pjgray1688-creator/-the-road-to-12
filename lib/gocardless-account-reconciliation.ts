@@ -328,6 +328,8 @@ export function groupGoCardlessProviderRecords(
   const groups: GoCardlessProviderGroup[] = [];
   for (const snapshot of snapshots) for (const customer of snapshot.resources.customers) {
     const directRows = sourceRows.filter(row => row.providerCustomerReference === customer.id);
+    const directIds = [...new Set(directRows.flatMap(row => row.customerId ? [row.customerId] : []))];
+    const directIdentityConflict = directIds.length > 1 || directRows.some(row => row.evidenceConflict || row.venueEvidenceConflict);
     const linkedMandates = snapshot.resources.mandates.filter(row => row.customerId === customer.id);
     const metadataMembers = [...new Set([customer.legacyMemberReference, ...linkedMandates.map(row => row.legacyMemberReference)]
       .filter((value): value is string => Boolean(value?.trim())).map(value => value.trim()))];
@@ -377,20 +379,24 @@ export function groupGoCardlessProviderRecords(
       const sourceConflict = localIds.some(id => sourceRows.some(row => row.customerId === id && row.evidenceConflict));
       const sourceVenueConflict = localIds.some(id => sourceRows.some(row => row.customerId === id && row.venueEvidenceConflict));
       const legacyRefs = [...new Set(nameEmailRows.flatMap(row => row.legacyReference?.trim() ? [row.legacyReference.trim()] : []))];
-      const uniqueProvider = new Set(providerEmailOwners).size === 1;
+      // Several provider customer records can be historical identities for
+      // one real member. Provider duplicates are safe only when local Club
+      // evidence still resolves to exactly one customer; they never create a
+      // second local identity or justify merging two R12 customers.
+      const duplicateProviderRecords = new Set(providerEmailOwners).size > 1;
       const uniqueLocal = localIds.length === 1 && emailOwnerIds.length === 1 && venueRows.every(row => row.customerId === localIds[0]);
       const nameEmailIdentity = localIds.length === 1 && localIds[0] === venueRows[0]?.customerId;
-      if (nameEmailRows.length && (localIds.length !== 1 || emailOwnerIds.length !== 1 || !uniqueProvider || household || legacyRefs.length > 1 || sourceConflict)) {
+      if (nameEmailRows.length && (localIds.length !== 1 || emailOwnerIds.length !== 1 || household || legacyRefs.length > 1 || sourceConflict)) {
         identityReviewState = "ambiguous";
         identityReviewReason = household ? "Household or payer evidence requires individual review"
           : localIds.length !== 1 || emailOwnerIds.length !== 1 ? "Email or identity is shared by multiple Club customer profiles"
-            : !uniqueProvider ? "Provider email is shared by multiple provider customer records"
-              : legacyRefs.length > 1 ? "Conflicting legacy customer references require individual review"
+            : legacyRefs.length > 1 ? "Conflicting legacy customer references require individual review"
                 : sourceVenueConflict ? "Imported venue evidence conflicts with the current Club customer profile"
                   : "Imported identity evidence conflicts with the current Club customer profile";
-      } else if (nameEmailRows.length && venueRows.length && uniqueLocal && uniqueProvider && nameEmailIdentity) {
+      } else if (nameEmailRows.length && venueRows.length && uniqueLocal && nameEmailIdentity) {
         const rows = venueRows;
-        const evidence = ["Provider and Club customer names match", "Provider and Club customer emails match", "Club home venue agrees with provider account"];
+        const evidence = ["Provider and Club customer names match", "Provider and Club customer emails match", "Club home venue agrees with provider account",
+          ...(duplicateProviderRecords ? ["Email also appears on other provider customer records; each provider identity is linked separately"] : [])];
         const importedAmounts = [...new Set(rows.map(row => sourceAmountMinor(row.billingAmount)).filter((value): value is number => value !== null))];
         const importedIntervals = [...new Set(rows.map(row => sourceFrequency(row.billingInterval)).filter((value): value is NonNullable<ReturnType<typeof sourceFrequency>> => value !== null))];
         const mandateTerms = linkedMandates.filter(row => row.amountMinor !== null && row.currency === "GBP" && row.frequency && row.frequency !== "other");
@@ -411,6 +417,11 @@ export function groupGoCardlessProviderRecords(
         identityReviewState = "unmatched";
         identityReviewReason = "No matching Club customer evidence";
       }
+    }
+    if (directIdentityConflict || identityCandidates.length > 1) {
+      identityCandidates.length = 0;
+      identityReviewState = "ambiguous";
+      identityReviewReason = "Exact imported identifiers conflict; individual review is required";
     }
     const metadataRows = directRows.length === 0 && metadataMembers.length === 1
       ? sourceRows.filter(row => row.memberId?.trim().normalize("NFKC").toLocaleLowerCase("en-GB") === metadataMembers[0].normalize("NFKC").toLocaleLowerCase("en-GB")
