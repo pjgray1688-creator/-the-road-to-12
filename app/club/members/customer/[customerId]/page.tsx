@@ -16,6 +16,12 @@ import { ClubMemberProfileLayout } from "@/components/club-member-profile-layout
 import type { ClubMemberOperationalRead } from "@/lib/club-operational";
 import styles from "@/components/club-member-management.module.css";
 
+function membershipIsWithinCurrentDateWindow(membership: { startsAt: string; endsAt?: string } | undefined) {
+  if (!membership) return false;
+  const now = Date.now();
+  return Date.parse(membership.startsAt) <= now && (!membership.endsAt || Date.parse(membership.endsAt) > now);
+}
+
 export default async function ClubCustomerProfilePage({ params, searchParams }: { params: Promise<{ customerId: string }>; searchParams?: Promise<{ org?: string; returnTo?: string }> }) {
   const supabase = await serverSupabase(); const { data: { user } } = await supabase.auth.getUser(); if (!user) redirect("/account?app=club&mode=signIn");
   const pageParams = await searchParams;
@@ -73,9 +79,9 @@ export default async function ClubCustomerProfilePage({ params, searchParams }: 
   const current = memberships.find(item => item.status === "active") ?? memberships.find(item => item.status === "paused");
   const activeMembership = memberships.find(item => item.status === "active");
   const activeProduct = products.find(product => product.id === activeMembership?.productId);
-  const membershipWithinDates = Boolean(activeMembership && Date.parse(activeMembership.startsAt) <= Date.now() && (!activeMembership.endsAt || Date.parse(activeMembership.endsAt) > Date.now()));
+  const membershipWithinDates = membershipIsWithinCurrentDateWindow(activeMembership);
   const hasCurrentGymAccess = safety?.membershipEligible === true || Boolean(membershipWithinDates && activeProduct?.entitlements?.some(entitlement => entitlement.entitlementKey === "gym_access"));
-  const entitlements = (activeProduct?.entitlements ?? []).map((grant, index) => ({ id: `${activeMembership?.id ?? customer.id}:${index}`, userId: customer.userId ?? customer.id, organisationId: context.organisation.id, membershipId: activeMembership?.id, entitlementKey: grant.entitlementKey, scope: grant.scope, ...(grant.locationIds ? { locationIds: grant.locationIds } : {}), validity: { startsAt: activeMembership?.startsAt ?? new Date(0).toISOString(), ...(activeMembership?.endsAt ? { endsAt: activeMembership.endsAt } : {}) }, source: "migration" as const, ...(grant.allowance ? { allowance: grant.allowance } : {}), ...(grant.discount ? { discount: grant.discount } : {}) }));
+  const entitlements = (activeProduct?.entitlements ?? []).map((grant, index) => ({ id: `${activeMembership?.id ?? customer.id}:${index}`, userId: customer.userId ?? customer.id, organisationId: context.organisation.id, membershipId: activeMembership?.id, entitlementKey: grant.entitlementKey, scope: grant.scope, ...(grant.locationIds ? { locationIds: grant.locationIds } : {}), startsAt: activeMembership?.startsAt ?? new Date(0).toISOString(), ...(activeMembership?.endsAt ? { endsAt: activeMembership.endsAt } : {}), source: "migration" as const, ...(grant.allowance ? { allowance: grant.allowance } : {}), ...(grant.discount ? { discount: grant.discount } : {}) }));
   const customerProfile = {
     member: { id: customer.id, organisationId: context.organisation.id, userId: customer.userId ?? customer.id, role: "member", active: true },
     customer: { id: customer.id, displayName: customer.displayName, ...(customer.email ? { email: customer.email } : {}), ...(customer.phone ? { phone: customer.phone } : {}) },

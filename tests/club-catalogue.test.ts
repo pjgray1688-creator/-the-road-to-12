@@ -19,6 +19,28 @@ test("catalogue management uses the authoritative pricing capability and exact G
   assert.match(component, /Barcode/);
   assert.match(component, /Physical stock tracked/);
   assert.match(component, /mediaUrl/);
+  assert.match(component, /Finance reporting category/);
+  assert.match(action, /club_set_product_reporting_category_secure/);
+});
+
+test("historical reporting category corrections are explicit, product scoped, and audited", () => {
+  const migration = readFileSync(new URL("../supabase/migrations/2027-03-10-commerce-reporting-category-history-and-stripe-recovery.sql", import.meta.url), "utf8");
+  const component = readFileSync(new URL("../components/club-product-reporting-categories.tsx", import.meta.url), "utf8");
+  assert.match(component, /Correct existing order lines for this exact product/);
+  assert.match(action, /p_apply_to_existing_order_lines:input\.applyToExistingOrderLines===true/);
+  assert.match(migration, /commerce\.reporting_category_corrected/);
+  assert.match(migration, /product_id=p_product_id and organisation_id=p_organisation_id/);
+  assert.match(migration, /historical_lines_updated/);
+  assert.match(migration, /p_order_id is null or order_id=p_order_id/);
+});
+
+test("historical ABE correction uses only the two verified product IDs and exact order identity", () => {
+  const migration = readFileSync(new URL("../supabase/migrations/2027-03-11-abe-sachet-reporting-category-correction.sql", import.meta.url), "utf8");
+  assert.match(migration, /18ec8bca-72e5-4c38-a98f-8e57ba21d49a/);
+  assert.match(migration, /5b3ee679-ac0b-4e99-924e-94429ffe7cec/);
+  assert.match(migration, /8f827abd-7f7f-4a70-a5e9-c0916f05a971/);
+  assert.match(migration, /reporting_category='supplements'/);
+  assert.doesNotMatch(migration, /stripe_merchant_entity/);
 });
 
 test("catalogue preparation never creates stock movements", () => {

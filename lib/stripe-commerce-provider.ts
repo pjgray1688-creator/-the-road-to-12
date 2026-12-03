@@ -16,6 +16,7 @@ export type StripeCommerceSession = {
   status: "open" | "complete" | "expired" | null;
   payment_status: "paid" | "unpaid" | "no_payment_required";
   amount_total: number | null;
+  currency?: string | null;
   payment_intent: string | { id: string } | null;
   customer: string | { id: string } | null;
   metadata?: Record<string, string>;
@@ -30,7 +31,7 @@ export function retrieveStripeCommerceCharge(id: string, fetcher?: typeof fetch)
 }
 
 export function retrieveStripeCommercePaymentIntent(id: string, fetcher?: typeof fetch) {
-  return (async () => { await verifyStripeMerchantAccount("madhouse_products_services", fetcher); return stripeMerchantRequest<{ id: string; metadata?: Record<string, string> }>("madhouse_products_services", `/payment_intents/${encodeURIComponent(id)}`, {}, fetcher); })();
+  return (async () => { await verifyStripeMerchantAccount("madhouse_products_services", fetcher); return stripeMerchantRequest<{ id: string; status?: string; amount_received?: number; currency?: string; created?: number; customer?: string | { id: string } | null; metadata?: Record<string, string> }>("madhouse_products_services", `/payment_intents/${encodeURIComponent(id)}`, {}, fetcher); })();
 }
 
 export async function retrieveStripeCommerceCheckoutSession(id: string, fetcher?: typeof fetch) {

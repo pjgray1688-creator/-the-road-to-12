@@ -1,0 +1,3 @@
+# Generic isolated acceptance sequence only. Production evidence correction is deliberately excluded.
+supabase/migrations/2027-03-09-stripe-dispute-import-and-commerce-classification.sql
+supabase/migrations/2027-03-10-commerce-reporting-category-history-and-stripe-recovery.sql

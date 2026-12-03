@@ -57,8 +57,11 @@ test("Stripe history imports isolate failed rows and retry only selected account
   assert.match(action, /failedRecords\.push\(\{ reference:/);
   assert.match(action, /retryReferences\.has\(row\.provider_transaction_reference\)/);
   assert.match(action, /input\.retryReferences\.length > 1000/);
-  assert.match(panel, /Retry these events/);
-  assert.match(panel, /\$\{row\.message\} \(\$\{row\.code\}\)/);
+  assert.match(action, /du\)\_\[A-Za-z0-9\]/);
+  assert.match(action, /retrieveStripeDisputeFinancialSnapshot/);
+  assert.match(panel, /Retry failed events/);
+  assert.match(panel, /Failures \(/);
+  assert.match(panel, /\{row\.message\} <code>\{row\.code\}<\/code>/);
 });
 
 test("Stripe approval diagnostic is read-only and covers RPC, audit, grants, constraints and conflicts", () => {

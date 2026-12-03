@@ -78,6 +78,9 @@ test("product category snapshots preserve historical unknowns as Uncategorised",
   assert.match(reportsSql,/coalesce\(i\.reporting_category,'uncategorized'\)/);
   assert.match(reportsSql,/historical_uncategorised_remains_uncategorised/);
   for(const category of ["pt_transformation","apparel","supplements","food_drink_consumables","classes","other_products_services","uncategorized"]) assert.ok(reportsSql.includes(category));
+  assert.match(reportsSql,/select category,sum\(allocated_minor[\s\S]*from line_values group by category/);
+  assert.match(reportsSql,/jsonb_build_object\('category',c\.category,'sales_minor'/);
+  assert.match(reportsSql,/coalesce\(i\.reporting_category,'uncategorized'\) category/);
 });
 
 test("finance reporting distinguishes balance spending, top-ups and point-in-time liability",()=>{
