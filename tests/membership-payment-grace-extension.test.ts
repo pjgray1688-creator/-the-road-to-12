@@ -8,6 +8,7 @@ const migration = readFileSync("supabase/migrations/2027-01-26-membership-paymen
 const action = readFileSync("app/club/members/actions.ts", "utf8");
 const customerProfile = readFileSync("app/club/members/customer/[customerId]/page.tsx", "utf8");
 const memberProfile = readFileSync("app/club/members/[userId]/page.tsx", "utf8");
+const sharedMemberProfile = readFileSync("components/club-member-profile-layout.tsx", "utf8");
 const control = readFileSync("components/club-membership-grace-extension.tsx", "utf8");
 const approvalFunction = migration.slice(migration.indexOf("create or replace function public.club_extend_membership_payment_grace"), migration.indexOf("create or replace function public.club_evaluate_membership_billing"));
 
@@ -68,7 +69,8 @@ test("shared-holder impact and recovery are recorded without overriding separate
 
 test("staff profiles show the secure control and member-facing reads cannot see its notes", () => {
   assert.match(customerProfile, /ClubMembershipGraceExtension/);
-  assert.match(memberProfile, /ClubMembershipGraceExtension/);
+  assert.match(memberProfile, /ClubMemberProfileLayout/);
+  assert.match(sharedMemberProfile, /ClubMembershipGraceExtension/);
   assert.match(action, /"payments\.extend_grace"/);
   assert.match(migration, /not public\.club_capability_allowed\(p_organisation_id,auth\.uid\(\),'payments\.extend_grace'\)/);
   assert.match(migration, /revoke all on public\.club_membership_payment_grace_extensions,public\.club_membership_payment_grace_extension_closures from public,anon,authenticated/);

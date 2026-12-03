@@ -11,7 +11,9 @@ The Vercel project `the-road-to-12` currently has two branch-specific Preview Su
 
 The first URL is a separate Supabase project and the branch-scoped Stripe settings show it was the previous hosted payment-test path. Before reuse, an operator with Supabase dashboard access must confirm project `cpfmddinellyohjcyefu` is non-production, has no copied Production member/payment records, has the expected current schema, and is retained/available. Vercel metadata cannot establish the contents or current health of the Supabase database. If that check fails, stop; do not repoint Preview to Production. Use a new Supabase Free-plan project only if the existing isolated project is unavailable, then configure it from reviewed migrations and test-only records.
 
-The existing Preview variables are pinned to the old branch rather than this release branch. Do not use `vercel env pull`, copy Production variables, or read/print secret values. In Vercel → `the-road-to-12` → Settings → Environment Variables, add or update **Preview-only, Git branch `launch/madhouse-final`** variables. Use the Supabase project URL and its own anon/service-role keys from `cpfmddinellyohjcyefu`; values remain in Vercel and must not be pasted into logs, chat, or source control.
+Hosted execution is currently deferred: the isolated Supabase project has not been dashboard-verified, and the Vercel Preview variables are attached to a different Git branch. No Preview deployment for `launch/madhouse-membership-readiness` is available to test. Operator action is limited to verifying the isolated project and adding the branch-scoped values below; no Production credentials or database are needed.
+
+The existing Preview variables are pinned to the old branch rather than this release branch. Do not use `vercel env pull`, copy Production variables, or read/print secret values. In Vercel → `the-road-to-12` → Settings → Environment Variables, add or update **Preview-only, Git branch `launch/madhouse-membership-readiness`** variables. Use the Supabase project URL and its own anon/service-role keys from `cpfmddinellyohjcyefu`; values remain in Vercel and must not be pasted into logs, chat, or source control.
 
 Required branch-scoped values:
 
@@ -33,13 +35,15 @@ Required branch-scoped values:
 
 Keep all other payment providers unavailable for this acceptance. Set Preview variables before deployment, then create a Vercel Preview from the exact integration commit. Do not assign a Production domain or promote it. Confirm the deployment reports Preview and the expected commit SHA before testing.
 
+Apply the reviewed migrations to the isolated test project, including `2027-03-06-membership-schedule-materialization.sql`, only after verifying the project identity. Run the accompanying postflight SQL there. Do not run either against the Production project. The checkout lifecycle scenarios below should use disposable identities and provider test mode only.
+
 ## Configure signed test webhooks
 
 In Stripe Dashboard, switch to **test mode** for the Madhouse Franchise account, then add one endpoint for the stable branch Preview URL:
 
-`https://the-road-to-12-git-launch-madhouse-final-peter-gray.vercel.app/api/webhooks/stripe`
+`https://<current-branch-preview-alias>/api/webhooks/stripe`
 
-Use the exact branch alias Vercel displays if its generated hostname differs. Subscribe to:
+Use the exact branch alias Vercel displays for `launch/madhouse-membership-readiness`; the old `launch/madhouse-final` hostname was only an earlier example and must not be used unless Vercel assigns it to this branch. Subscribe to:
 
 `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `payment_intent.payment_failed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `invoice.payment_action_required`, `charge.refunded`, `charge.updated`, `charge.dispute.created`, and `charge.dispute.closed`.
 

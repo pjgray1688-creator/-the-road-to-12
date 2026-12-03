@@ -13,3 +13,4 @@ supabase/migrations/2027-03-05-provider-customer-identity-duplicates.sql
 supabase/migrations/2027-03-03-madhouse-finance-reporting-rpcs.sql
 supabase/migrations/2026-12-04-madhouse-recurring-schedule-handover.sql
 supabase/migrations/2026-12-05-madhouse-collection-submission-safety.sql
+supabase/migrations/2027-03-06-membership-schedule-materialization.sql

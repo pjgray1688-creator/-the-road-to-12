@@ -9,6 +9,8 @@ const reception=readFileSync(new URL("../components/glow-zone-reception-scanner.
 const manual=readFileSync(new URL("../components/club-sunbed-operations.tsx",import.meta.url),"utf8");
 const transactional=readFileSync(new URL("../supabase/migrations/2026-10-13-glow-zone-transactional.sql",import.meta.url),"utf8");
 const operations=readFileSync(new URL("../supabase/migrations/2026-10-14-glow-zone-operations.sql",import.meta.url),"utf8");
+const ageSafety=readFileSync(new URL("../supabase/migrations/2027-01-23-glow-customer-details-and-age-safety.sql",import.meta.url),"utf8");
+const carltonGuards=readFileSync(new URL("../supabase/migrations/2027-01-24-glow-zone-carlton-operations-guards.sql",import.meta.url),"utf8");
 
 test("Glow Zone session duration is restricted to every integer from 1 to 15",()=>{
  assert.deepEqual(GLOW_SESSION_MINUTES,{min:1,max:15});
@@ -55,10 +57,10 @@ test("approval is capability, location and adult-verification gated",()=>{
  assert.match(migration,/club_location_authorized\(p_organisation_id,p_location_id\)/);
  assert.match(migration,/lower\(name\) like '%carlton%'/);
  assert.match(migration,/club_glow_spend\(p_organisation_id,r\.user_id,p_location_id,r\.duration_minutes/);
- assert.match(transactional,/status='verified' and date_of_birth <= \(current_date - interval '18 years'\)::date/);
- assert.match(transactional,/if not coalesce\(adult,false\) then raise exception 'Glow Zone age verification required'/);
+ assert.match(ageSafety,/create or replace function public\.club_glow_effective_age_status/);
+ assert.match(carltonGuards,/club_glow_effective_age_status\(p_organisation_id,p_user_id\)<>'verified'[\s\S]*Glow Zone age verification required/);
  assert.match(migration,/club_capability_allowed\(p_organisation_id,auth\.uid\(\),'induction\.perform'\)/);
- assert.match(reception,/request\.age_status==="verified"/);
+ assert.match(reception,/request\.age_status === "verified"/);
 });
 
 test("concurrent or duplicate approval can produce only one deduction",()=>{
@@ -72,16 +74,16 @@ test("concurrent or duplicate approval can produce only one deduction",()=>{
 });
 
 test("reception requires explicit bed and duration confirmation and remains truthful",()=>{
- assert.match(reception,/bedConfirmed&&durationConfirmed/);
- assert.match(reception,/I confirm the member selected/);
- assert.match(reception,/I confirm the requested duration/);
- assert.match(reception,/does not claim to activate the physical bed/);
+ assert.match(reception,/bedConfirmed &&\s+durationConfirmed/);
+ assert.match(reception,/I confirm the customer selected the/);
+ assert.match(reception,/I confirm the requested duration is/);
+ assert.match(reception,/Start the sunbed manually/);
  assert.match(reception,/BarcodeDetector/);
- assert.match(reception,/reception scanner or enter the code/);
+ assert.match(reception,/Enter the customer’s code instead/);
 });
 
 test("customer lookup, cash top-up and manager adjustments remain while session spending is QR-confirmed only",()=>{
  for(const contract of ["searchGlowCustomersAction","completeGlowSaleAction","adjustGlowMinutesAction","removeGlowMinutesAction"])assert.match(manual,new RegExp(contract));
  assert.doesNotMatch(manual,/recordSunbedUseAction|USE MINUTES/);
- assert.match(manual,/minutes are deducted only when reception approves the customer’s current session QR/);
+ assert.match(reception,/Minutes are deducted only after this confirmation succeeds/);
 });
