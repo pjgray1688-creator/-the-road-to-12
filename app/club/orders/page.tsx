@@ -6,6 +6,7 @@ import { ClubManagementOrders } from "@/components/club-management-orders";
 import type { ManagementOrderRecord } from "@/app/club/shop/actions";
 import { resolveClubOrganisationContext } from "@/lib/club-server-context";
 import { serverSupabase } from "@/lib/supabase-server";
+import { adminSupabase } from "@/lib/supabase-admin";
 
 export const dynamic="force-dynamic";
 export default async function ClubManagementOrdersPage({searchParams}:{searchParams?:Promise<{org?:string;member?:string}>}){
@@ -17,6 +18,10 @@ export default async function ClubManagementOrdersPage({searchParams}:{searchPar
     client.rpc("club_management_list_orders_secure",{p_organisation_id:context.organisation.id,p_search:null,p_status:null,p_location_id:null,p_limit:100}),
     client.rpc("club_management_list_payment_accounts_secure",{p_organisation_id:context.organisation.id}),
   ]);
+  const {data:attemptRows}=await adminSupabase().from("club_payment_attempts").select("order_id")
+    .eq("organisation_id",context.organisation.id).eq("status","pending")
+    .eq("stripe_merchant_entity","madhouse_products_services").not("stripe_checkout_session_id","is",null);
+  const recoverableStripeOrderIds=Array.isArray(attemptRows)?[...new Set(attemptRows.map(row=>String(row.order_id)))]:[];
   const locations=await Promise.all(locationsResult.filter(location=>location.active).map(async location=>{
     const {data,error}=await client.rpc("club_location_authorized",{p_organisation_id:context.organisation.id,p_location_id:location.id});
     return !error&&data===true?location:null;
@@ -34,5 +39,5 @@ export default async function ClubManagementOrdersPage({searchParams}:{searchPar
   const paymentAccounts=!accountsResult.error&&Array.isArray(accountsResult.data)?accountsResult.data.map(raw=>{const row=raw as Record<string,unknown>;return{id:String(row.id),provider:String(row.provider),purpose:String(row.purpose),...(typeof row.external_account_reference==="string"?{externalAccountReference:String(row.external_account_reference)}:{})};}):[];
   if(!allowedLocations.length)return <AppShell className="module-page club-page"><PageHeader title="Orders & external payments"/><EmptyState title="No authorised venue">Your account has no active venue access for creating orders.</EmptyState><AppNav/></AppShell>;
   return <AppShell className="module-page club-page"><PageHeader title="Orders & external payments"/><ClubSectionNav organisation={context.organisation} role={context.role} contexts={context.availableContexts}/>
-    {ordersResult.error?<EmptyState title="Orders are unavailable">The secure order reporting operation is missing or unavailable. Apply the reviewed order-management migration before using this workspace.</EmptyState>:<ClubManagementOrders organisationId={context.organisation.id} locations={allowedLocations.map(location=>({id:location.id,name:location.name}))} paymentAccounts={paymentAccounts} products={[]} orders={orders} initialMember={initialMember} today={new Date().toISOString().slice(0,10)}/>}<AppNav/></AppShell>;
+    {ordersResult.error?<EmptyState title="Orders are unavailable">The secure order reporting operation is missing or unavailable. Apply the reviewed order-management migration before using this workspace.</EmptyState>:<ClubManagementOrders organisationId={context.organisation.id} locations={allowedLocations.map(location=>({id:location.id,name:location.name}))} paymentAccounts={paymentAccounts} products={[]} orders={orders} recoverableStripeOrderIds={recoverableStripeOrderIds} initialMember={initialMember} today={new Date().toISOString().slice(0,10)}/>}<AppNav/></AppShell>;
 }

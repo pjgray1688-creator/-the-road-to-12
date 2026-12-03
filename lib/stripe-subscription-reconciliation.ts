@@ -296,6 +296,28 @@ export async function retrieveStripeFinancialSnapshot(
   };
 }
 
+/** Read a single dispute and the charge/settlement evidence needed to normalize it.
+ * This is used by failed-record retries so a handful of failures does not cause
+ * a complete provider-history scan. */
+export async function retrieveStripeDisputeFinancialSnapshot(
+  account: StripeMerchantEntity, disputeId: string, fetcher: typeof fetch = fetch,
+): Promise<StripeFinancialSnapshot> {
+  if (!/^du_[A-Za-z0-9]+$/.test(disputeId)) throw new Error("stripe_dispute_reference_invalid");
+  readStripeMerchantConfig(account);
+  await verifyStripeMerchantAccount(account, fetcher);
+  const dispute = await stripeMerchantRequest<StripeDisputeRow>(account, `/disputes/${encodeURIComponent(disputeId)}`, {}, fetcher);
+  const chargeId = stripeRef(dispute.charge);
+  const [charge, balance] = await Promise.all([
+    chargeId ? stripeMerchantRequest<StripeChargeRow>(account, `/charges/${encodeURIComponent(chargeId)}`, {}, fetcher) : Promise.resolve(null),
+    Promise.resolve(dispute.balance_transactions ?? []),
+  ]);
+  const disputes = { data: [dispute], pages: 1, complete: true };
+  const charges = { data: charge ? [charge] : [], pages: charge ? 1 : 0, complete: true };
+  const balanceTransactions = { data: balance, pages: balance.length ? 1 : 0, complete: true };
+  const empty = { data: [], pages: 0, complete: true };
+  return { account, disputes, charges, balanceTransactions, paymentIntents: empty, customers: empty, refunds: empty, payouts: empty, error: null };
+}
+
 export async function retrieveStripeCustomerDirectory(account: StripeMerchantEntity, fetcher: typeof fetch = fetch): Promise<StripeCustomerDirectory> {
   readStripeMerchantConfig(account);
   await verifyStripeMerchantAccount(account, fetcher);

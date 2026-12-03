@@ -37,6 +37,15 @@ async function reserveStaffOrderStock(value: ShopContext, orderId: string) { con
 async function cleanupStaffSale(value: ShopContext | undefined, orderId: string | undefined) { if (!value || !orderId) return; try { await (await serverSupabase()).rpc("club_release_order_reservations", { p_order_id: orderId, p_status: "cancelled" }); } catch {} try { await value.repository.cancelStaffPendingOrder(value.organisation.id, orderId); } catch {} }
 async function reserveAndSettleStaffOrder(value: ShopContext, orderId: string, settle: () => Promise<unknown>) { await reserveStaffOrderStock(value,orderId); try { await settle(); } catch (error) { await cleanupStaffSale(value,orderId); throw error; } }
 async function hasUnownedPackage(value: ShopContext, items: Array<{productId:string;quantity:number}>, customerId?: string) { if (customerId) return false; const products = await value.repository.listCommerceProducts(value.organisation.id); return items.some(item => products.some(product => product.id === item.productId && Number(product.serviceCreditQuantity ?? 0)>0)); }
+async function completeStripeCommerceRecoverySideEffects(attemptId:string,sessionId:string) {
+  const admin=adminSupabase();
+  const {data,error}=await admin.rpc("club_mark_madhouse_apparel_paid",{p_attempt_id:attemptId,p_event_id:`r12_checkout_recovery:${sessionId}`});
+  if(error&&!/not found|P0002/i.test(`${error.message} ${error.code??""}`))throw new Error("stripe_recovery_fulfilment_pending");
+  if(!error&&data&&typeof data==="object"&&typeof (data as Record<string,unknown>).order_id==="string"&&typeof (data as Record<string,unknown>).order_number==="string"){
+    const recipients=(process.env.MADHOUSE_APPAREL_ORDER_RECIPIENTS??"").split(",").map(value=>value.trim()).filter(Boolean);
+    if(recipients.length){const queued=await admin.rpc("club_queue_madhouse_apparel_order_alert",{p_order_id:(data as Record<string,unknown>).order_id,p_recipients:recipients});if(queued.error)throw new Error("stripe_recovery_notification_pending");}
+  }
+}
 /** Evaluate the basket through the canonical database promotion engine. This is
  * shared by Club and Member Shop so the displayed total cannot diverge from
  * the authoritative order calculation. */
@@ -137,7 +146,7 @@ export async function beginExternalPaymentAttemptAction(input: { organisationId:
   }
 }
 
-export async function resumeStripeCommerceCheckoutAction(attemptId: string): Promise<{ ok: true; state: "open" | "pending" | "expired"; url?: string } | { ok: false; error: string }> {
+export async function resumeStripeCommerceCheckoutAction(attemptId: string): Promise<{ ok: true; state: "open" | "pending" | "expired" | "recovered"; url?: string } | { ok: false; error: string }> {
   try {
     const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser();
     if (!user || !/^[0-9a-f-]{36}$/i.test(attemptId)) return { ok: false, error: "This checkout cannot be resumed." };
@@ -159,8 +168,77 @@ export async function resumeStripeCommerceCheckoutAction(attemptId: string): Pro
       await adminSupabase().rpc("club_abort_stripe_commerce_attempt", { p_attempt_id: attemptId, p_reason: "Stripe Checkout expired" });
       return { ok: true, state: "expired" };
     }
+    if (session.status === "complete" && session.payment_status === "paid") {
+      const paymentIntentId = typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
+      const authoritativeCustomerId = customerId;
+      if (!paymentIntentId || !authoritativeCustomerId || session.currency?.toUpperCase() !== String((payload.order as Record<string, unknown>).currency).toUpperCase()) {
+        return { ok: false, error: "Stripe payment evidence is incomplete; no order change was made." };
+      }
+      const intent = await retrieveStripeCommercePaymentIntent(paymentIntentId);
+      if (intent.id !== paymentIntentId || intent.status !== "succeeded" || intent.amount_received !== Number(attempt.external_amount_minor)
+        || intent.currency?.toUpperCase() !== String((payload.order as Record<string, unknown>).currency).toUpperCase()
+        || (typeof intent.customer === "string" ? intent.customer : intent.customer?.id) !== authoritativeCustomerId
+        || intent.metadata?.merchant_entity !== "madhouse_products_services" || intent.metadata?.payment_attempt_id !== attemptId) {
+        return { ok: false, error: "Stripe PaymentIntent does not verify this checkout; no order change was made." };
+      }
+      const recovered = await adminSupabase().rpc("club_recover_stripe_commerce_checkout", {
+        p_actor_user_id: user.id, p_attempt_id: attemptId, p_session_id: session.id,
+        p_payment_intent_id: paymentIntentId, p_customer_id: authoritativeCustomerId,
+        p_amount_minor: intent.amount_received, p_currency: intent.currency, p_account_id: config.accountId,
+      });
+      if (recovered.error) return { ok: false, error: "Verified payment could not be safely reconciled. No new payment was started." };
+      await completeStripeCommerceRecoverySideEffects(attemptId,session.id);
+      return { ok: true, state: "recovered" };
+    }
     return { ok: true, state: "pending" };
-  } catch { return { ok: false, error: "Checkout status could not be verified." }; }
+  } catch (error) { return { ok: false, error: error instanceof Error && error.message.startsWith("stripe_recovery_") ? "Payment was verified; order fulfilment follow-up is pending. Retry this status check or contact Club support. No new payment was taken." : "Checkout status could not be verified." }; }
+}
+
+/** Staff recovery for a previously successful Checkout whose webhook did not
+ * complete. The exact stored Session and its authoritative PaymentIntent are
+ * re-read before the audited transactional recovery RPC runs. */
+export async function recoverStripeCommerceOrderAction(input: { organisationId: string; orderId: string }): Promise<{ ok: true; orderId: string; alreadyPaid: boolean } | { ok: false; error: string }> {
+  try {
+    const value = await context(input.organisationId);
+    if (!value || !(await value.repository.hasCapability(value.organisation.id, value.userId, "finance.manage"))) return { ok: false, error: "Finance management access is required to reconcile this order." };
+    if (!/^[0-9a-f-]{36}$/i.test(input.orderId)) return { ok: false, error: "Choose a valid order." };
+    const config = readStripeMerchantConfig("madhouse_products_services");
+    const admin = adminSupabase();
+    const { data: order, error: orderError } = await admin.from("club_orders").select("id,organisation_id,user_id,status,currency")
+      .eq("id", input.orderId).eq("organisation_id", value.organisation.id).maybeSingle();
+    if (orderError || !order || !["pending_payment","paid","fulfilled"].includes(String(order.status)) || typeof order.user_id !== "string") return { ok: false, error: "Only an identified pending or already paid order can be checked." };
+    const { data: attempts, error: attemptError } = await admin.from("club_payment_attempts")
+      .select("id,user_id,status,external_amount_minor,stripe_merchant_entity,stripe_account_id,stripe_checkout_session_id,stripe_payment_intent_id,stripe_customer_id")
+      .eq("organisation_id", value.organisation.id).eq("order_id", input.orderId).eq("stripe_merchant_entity", "madhouse_products_services");
+    if (attemptError || !Array.isArray(attempts) || attempts.length !== 1) return { ok: false, error: "The order does not have one unambiguous stored Stripe checkout attempt." };
+    const attempt = attempts[0] as Record<string, unknown>;
+    const sessionId = typeof attempt.stripe_checkout_session_id === "string" ? attempt.stripe_checkout_session_id : "";
+    if (! ["pending","paid"].includes(String(attempt.status)) || attempt.user_id !== order.user_id || attempt.stripe_account_id !== config.accountId || !/^cs_[A-Za-z0-9]+$/.test(sessionId)) return { ok: false, error: "Stored checkout evidence does not match the order." };
+    const session = await retrieveStripeCommerceCheckoutSession(sessionId);
+    const sessionCustomerId = typeof session.customer === "string" ? session.customer : session.customer?.id;
+    const sessionPaymentIntentId = typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
+    if (session.id !== sessionId || session.status !== "complete" || session.payment_status !== "paid"
+      || session.metadata?.merchant_entity !== "madhouse_products_services" || session.metadata?.payment_attempt_id !== String(attempt.id)
+      || session.amount_total !== Number(attempt.external_amount_minor) || session.currency?.toUpperCase() !== String(order.currency).toUpperCase()
+      || !sessionCustomerId || !sessionPaymentIntentId) return { ok: false, error: "Stripe Checkout does not prove a completed payment for this order." };
+    const intent = await retrieveStripeCommercePaymentIntent(sessionPaymentIntentId);
+    if (intent.id !== sessionPaymentIntentId || intent.status !== "succeeded" || intent.amount_received !== Number(attempt.external_amount_minor)
+      || intent.currency?.toUpperCase() !== String(order.currency).toUpperCase()
+      || (typeof intent.customer === "string" ? intent.customer : intent.customer?.id) !== sessionCustomerId
+      || intent.metadata?.merchant_entity !== "madhouse_products_services" || intent.metadata?.payment_attempt_id !== String(attempt.id)
+      || attempt.stripe_payment_intent_id && attempt.stripe_payment_intent_id !== sessionPaymentIntentId
+      || attempt.stripe_customer_id && attempt.stripe_customer_id !== sessionCustomerId) return { ok: false, error: "Stripe PaymentIntent does not match the stored checkout session and order." };
+    const { data, error } = await admin.rpc("club_recover_stripe_commerce_checkout", {
+      p_actor_user_id: value.userId, p_attempt_id: attempt.id, p_session_id: sessionId,
+      p_payment_intent_id: sessionPaymentIntentId, p_customer_id: sessionCustomerId,
+      p_amount_minor: intent.amount_received, p_currency: intent.currency, p_account_id: config.accountId,
+    });
+    if (error || !data || typeof data !== "object") return { ok: false, error: "Verified payment could not be safely reconciled. No new payment was started." };
+    const result = data as Record<string, unknown>;
+    await completeStripeCommerceRecoverySideEffects(String(attempt.id),sessionId);
+    revalidatePath("/club/orders"); revalidatePath("/club/payments"); revalidatePath("/club/shop");
+    return { ok: true, orderId: String(result.order_id ?? input.orderId), alreadyPaid: result.already_paid === true };
+  } catch (error) { return { ok: false, error: error instanceof Error && error.message.startsWith("stripe_recovery_") ? "Payment was verified; order fulfilment follow-up is pending. Retry recovery or contact Club support. No new payment was started." : "Stripe payment recovery could not be verified. No new payment was started." }; }
 }
 
 export async function cancelPaymentAttemptAction(attemptId: string, reason = "Customer cancelled") {
@@ -323,9 +401,9 @@ export async function configureManagementPaymentAccountAction(input:{organisatio
 export async function searchReportingProductsAction(input:{organisationId:string;query?:string}):Promise<{ok:true;products:Array<{id:string;name:string;sku?:string;category:ProductReportingCategory}>}|{ok:false;error:string}>{
   try{const value=await context(input.organisationId);if(!value||!(await value.repository.hasCapability(value.organisation.id,value.userId,"commerce.pricing_manage")))return{ok:false,error:"Product classification access is required."};const {data,error}=await(await serverSupabase()).rpc("club_management_list_reporting_products_secure",{p_organisation_id:value.organisation.id,p_search:input.query?.trim()||null,p_limit:100});if(error||!Array.isArray(data))return{ok:false,error:"Product list is unavailable."};return{ok:true,products:data.map(raw=>{const row=raw as Record<string,unknown>;return{id:String(row.id),name:String(row.name),...(typeof row.sku==="string"?{sku:row.sku}:{}),category:String(row.reporting_category??"uncategorized") as ProductReportingCategory};})};}catch{return{ok:false,error:"Product list is unavailable."};}
 }
-export async function setReportingCategoryAction(input:{organisationId:string;productId:string;category:ProductReportingCategory;reason:string}):Promise<{ok:true}|{ok:false;error:string}>{
+export async function setReportingCategoryAction(input:{organisationId:string;productId:string;category:ProductReportingCategory;reason:string;applyToExistingOrderLines?:boolean;orderId?:string}):Promise<{ok:true;historicalLinesUpdated:number}|{ok:false;error:string}>{
   const allowed:ProductReportingCategory[]=["pt_transformation","apparel","supplements","food_drink_consumables","classes","other_products_services","uncategorized"];
-  try{const value=await context(input.organisationId);if(!value||!(await value.repository.hasCapability(value.organisation.id,value.userId,"commerce.pricing_manage"))||!allowed.includes(input.category)||input.reason.trim().length<3)return{ok:false,error:"Classification requires product-pricing permission and an audit reason."};const {error}=await(await serverSupabase()).rpc("club_set_product_reporting_category_secure",{p_organisation_id:value.organisation.id,p_product_id:input.productId,p_reporting_category:input.category,p_reason:input.reason.trim()});if(error)return{ok:false,error:"Product reporting category was not changed."};revalidatePath("/club/products/reporting-categories");revalidatePath("/club/payments");return{ok:true};}catch{return{ok:false,error:"Product reporting category was not changed."};}
+  try{const value=await context(input.organisationId);if(!value||!(await value.repository.hasCapability(value.organisation.id,value.userId,"commerce.pricing_manage"))||!allowed.includes(input.category)||input.reason.trim().length<3||input.reason.trim().length>240||input.orderId&&!/^[0-9a-f-]{36}$/i.test(input.orderId))return{ok:false,error:"Classification requires product-pricing permission and an audit reason."};const {data,error}=await(await serverSupabase()).rpc("club_set_product_reporting_category_secure",{p_organisation_id:value.organisation.id,p_product_id:input.productId,p_reporting_category:input.category,p_reason:input.reason.trim(),p_apply_to_existing_order_lines:input.applyToExistingOrderLines===true,p_order_id:input.orderId??null});if(error)return{ok:false,error:"Product reporting category was not changed."};const result=data&&typeof data==="object"?data as Record<string,unknown>:{};revalidatePath("/club/products/reporting-categories");revalidatePath("/club/payments");revalidatePath("/club/orders");return{ok:true,historicalLinesUpdated:Number(result.historical_lines_updated??0)};}catch{return{ok:false,error:"Product reporting category was not changed."};}
 }
 
 export async function createManagementOrderAction(input: { organisationId:string; locationId:string; customerId?:string; memberId?:string; items:ManagementOrderLineInput[]; idempotencyKey:string }): Promise<{ok:true;orderId:string;totalMinor:number;replayed:boolean}|{ok:false;error:string}> {
@@ -469,7 +547,7 @@ export async function receiveDeliveryAction(input: { organisationId: string; loc
   try { const value = await context(input.organisationId); if (!value || !(await locationAuthorized(input.organisationId, input.locationId)) || !(await value.repository.hasCapability(value.organisation.id, value.userId, "supplier.receive"))) return { ok: false, error: "You don’t have permission to receive deliveries." }; if (!input.locationId || !input.lines.length || input.lines.some(line => !Number.isInteger(line.quantityReceived) || line.quantityReceived <= 0 || line.unitCost !== undefined && parseMinorUnits(line.unitCost) === undefined)) return { ok: false, error: "Add a venue and at least one valid delivery line." }; await value.repository.receiveInventoryDelivery({ organisationId: value.organisation.id, locationId: input.locationId, supplierName: input.supplierName, supplierReference: input.supplierReference, receivedAt: input.receivedAt, notes: input.notes, lines: input.lines.map(line => ({ productId: line.productId, quantityReceived: line.quantityReceived, ...(line.unitCost?.trim() ? { unitCostMinor: parseMinorUnits(line.unitCost)! } : {}) })), idempotencyKey: crypto.randomUUID() }); revalidatePath("/club/shop"); return { ok: true }; } catch { return { ok: false, error: "Delivery couldn’t be received." }; }
 }
 
-export async function saveCatalogueProductAction(input: { organisationId: string; id?: string; name: string; brand?: string; category?: string; price: string; costPrice?: string; barcode?: string; sku?: string; stockTracked: boolean; active: boolean; mediaUrl?: string; channels: Array<"pos"|"online">; unitLabel: string; sourceProductId?: string; unitsPerSource: string; serviceProduct: boolean; serviceCredits: string; serviceValidityDays: string; stripeMerchantEntity?: "unconfigured" | "madhouse_products_services"; stripeProductId?: string; stripePriceId?: string }): Promise<{ ok: true; productName: string } | { ok: false; error: string }> {
+export async function saveCatalogueProductAction(input: { organisationId: string; id?: string; name: string; brand?: string; category?: string; reportingCategory?: ProductReportingCategory; price: string; costPrice?: string; barcode?: string; sku?: string; stockTracked: boolean; active: boolean; mediaUrl?: string; channels: Array<"pos"|"online">; unitLabel: string; sourceProductId?: string; unitsPerSource: string; serviceProduct: boolean; serviceCredits: string; serviceValidityDays: string; stripeMerchantEntity?: "unconfigured" | "madhouse_products_services"; stripeProductId?: string; stripePriceId?: string }): Promise<{ ok: true; productName: string } | { ok: false; error: string }> {
   try {
     const value = await context(input.organisationId); const priceMinor = parseMinorUnits(input.price); const costPriceMinor = input.costPrice?.trim() ? parseMinorUnits(input.costPrice) : undefined;
     if (!value || !(await value.repository.hasCapability(value.organisation.id, value.userId, "commerce.pricing_manage"))) return { ok: false, error: "Catalogue editing is limited to Club administrators." };
@@ -477,8 +555,16 @@ export async function saveCatalogueProductAction(input: { organisationId: string
     const merchantEntity = input.stripeMerchantEntity === "madhouse_products_services" ? input.stripeMerchantEntity : null;
     const stripeProductId = input.stripeProductId?.trim() || null; const stripePriceId = input.stripePriceId?.trim() || null;
     if (!input.name.trim() || priceMinor === undefined || costPriceMinor === undefined && input.costPrice?.trim() || !input.channels.length || !input.unitLabel.trim() || input.unitLabel.length>40 || (input.serviceProduct && input.stockTracked) || credits !== undefined && (!Number.isInteger(credits)||credits<1) || validity !== undefined && (!Number.isInteger(validity)||validity<1) || units !== undefined && (!Number.isInteger(units)||units<1) || Boolean(input.sourceProductId)!==Boolean(units) || merchantEntity && (!/^prod_[A-Za-z0-9]+$/.test(stripeProductId ?? "") || !/^price_[A-Za-z0-9]+$/.test(stripePriceId ?? "")) || !merchantEntity && (stripeProductId || stripePriceId)) return { ok: false, error: "Check the price, sales channels, sellable unit, service details and confirmed Stripe product routing." };
-    const product = await value.repository.saveCommerceProduct({ id: input.id, organisationId: value.organisation.id, name: input.name.trim(), brand: input.brand?.trim() || undefined, category: input.category?.trim() || undefined, sellPriceMinor: priceMinor, ...(costPriceMinor !== undefined ? { costPriceMinor } : {}), currency: "GBP", barcode: input.barcode?.trim() || undefined, sku: input.sku?.trim() || undefined, stockTracked: input.serviceProduct ? false : input.stockTracked, active: input.active, salesChannels: input.channels, unitLabel: input.unitLabel.trim(), sourceProductId: input.sourceProductId, unitsPerSource: units, isServiceProduct: input.serviceProduct, serviceCreditQuantity: credits, serviceValidityDays: validity, ...(input.mediaUrl?.trim() ? { media: { url: input.mediaUrl.trim() } } : {}) });
     const client = await serverSupabase();
+    const product = await value.repository.saveCommerceProduct({ id: input.id, organisationId: value.organisation.id, name: input.name.trim(), brand: input.brand?.trim() || undefined, category: input.category?.trim() || undefined, sellPriceMinor: priceMinor, ...(costPriceMinor !== undefined ? { costPriceMinor } : {}), currency: "GBP", barcode: input.barcode?.trim() || undefined, sku: input.sku?.trim() || undefined, stockTracked: input.serviceProduct ? false : input.stockTracked, active: input.active, salesChannels: input.channels, unitLabel: input.unitLabel.trim(), sourceProductId: input.sourceProductId, unitsPerSource: units, isServiceProduct: input.serviceProduct, serviceCreditQuantity: credits, serviceValidityDays: validity, ...(input.mediaUrl?.trim() ? { media: { url: input.mediaUrl.trim() } } : {}) });
+    if (input.reportingCategory && !["pt_transformation","apparel","supplements","food_drink_consumables","classes","other_products_services","uncategorized"].includes(input.reportingCategory)) return { ok: false, error: "Choose a valid reporting category." };
+    if (input.reportingCategory) {
+      const { error: classificationError } = await client.rpc("club_set_product_reporting_category_secure", {
+        p_organisation_id: value.organisation.id, p_product_id: product.id,
+        p_reporting_category: input.reportingCategory, p_reason: "Assigned through authorised catalogue create/edit form",
+      });
+      if (classificationError) return { ok: false, error: "Product saved, but its reporting category could not be saved. Reopen the product reporting categories page to retry." };
+    }
     const { error: routeError } = await client.rpc("club_set_commerce_stripe_route", { p_organisation_id: value.organisation.id, p_product_id: product.id, p_merchant_entity: merchantEntity, p_stripe_product_id: stripeProductId, p_stripe_price_id: stripePriceId });
     if (routeError) return { ok: false, error: "Product was saved, but its Stripe ownership route could not be updated. The previous route remains in effect." };
     await value.repository.appendAuditEvent({ organisationId: value.organisation.id, action: input.id ? "catalogue.product_updated" : "catalogue.product_created", targetType: "commerce_product", targetId: product.id });

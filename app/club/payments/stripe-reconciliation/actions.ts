@@ -5,7 +5,7 @@ import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext } from "@/lib/club-server-context";
 import { MADHOUSE_ORGANISATION_ID } from "@/lib/stripe-live-test";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
-import { prepareStripeFinancialImport, retrieveStripeCustomerDirectory, retrieveStripeFinancialSnapshot, retrieveStripeSubscriptionSnapshot, stripeRef, stripeSubscriptionCoveragePeriod, type StripeSubscriptionAccount } from "@/lib/stripe-subscription-reconciliation";
+import { prepareStripeFinancialImport, retrieveStripeCustomerDirectory, retrieveStripeDisputeFinancialSnapshot, retrieveStripeFinancialSnapshot, retrieveStripeSubscriptionSnapshot, stripeRef, stripeSubscriptionCoveragePeriod, type StripeSubscriptionAccount } from "@/lib/stripe-subscription-reconciliation";
 import { findStripeIdentityCandidates, processStripeApprovalBatch, stripeBulkEligibility, type StripeCustomerEvidence, type StripeLocalCustomerEvidence } from "@/lib/stripe-customer-matching";
 
 const PAGE_SIZE = 1000;
@@ -353,7 +353,7 @@ export async function readStripeMembershipReconciliationAction(organisationId: s
 export async function importStripeFinancialHistoryAction(input: { organisationId: string; reason: string; retryReferences?: Array<{ account: StripeSubscriptionAccount; reference: string }> }) {
   if (input.retryReferences !== undefined && (!Array.isArray(input.retryReferences) || input.retryReferences.length > 1000
     || input.retryReferences.some(row => !row || !["madhouse_franchise", "madhouse_products_services"].includes(row.account)
-      || !/^(ch|pi|re|dp)_[A-Za-z0-9]+$/.test(row.reference)))) {
+      || !/^(ch|pi|re|dp|du)_[A-Za-z0-9]+$/.test(row.reference)))) {
     return { ok: false as const, error: "The targeted retry selection is invalid or exceeds 1,000 events." };
   }
   const client = await serverSupabase();
@@ -367,7 +367,18 @@ export async function importStripeFinancialHistoryAction(input: { organisationId
   const reason = input.reason.trim();
   if (reason.length < 10 || reason.length > 500) return { ok: false as const, error: "Enter the reconciliation evidence and reason (10–500 characters)." };
   const accounts: StripeSubscriptionAccount[] = ["madhouse_franchise", "madhouse_products_services"];
-  const snapshots = await Promise.allSettled(accounts.map(account => retrieveStripeFinancialSnapshot(account)));
+  const targeted = input.retryReferences !== undefined;
+  const retryByAccount = new Map(accounts.map(account => [account, input.retryReferences?.filter(row => row.account === account) ?? []]));
+  const disputeOnlyRetry = targeted && input.retryReferences!.length > 0
+    && input.retryReferences!.every(row => row.reference.startsWith("du_"));
+  const snapshots = await Promise.allSettled(accounts.map(async account => {
+    const refs = retryByAccount.get(account) ?? [];
+    if (disputeOnlyRetry) {
+      const snapshots = await Promise.all(refs.map(row => retrieveStripeDisputeFinancialSnapshot(account, row.reference)));
+      return snapshots;
+    }
+    return [await retrieveStripeFinancialSnapshot(account)];
+  }));
   const admin = adminSupabase();
   const results: Array<{ account: StripeSubscriptionAccount; records: number; inserted: number; updated: number; unchanged: number; linked: number; unallocated: number; deduplicated: number; failed: number; error?: string; failedRecords?: Array<{ reference: string; code: string; message: string }> }> = [];
   for (const [index, account] of accounts.entries()) {
@@ -376,15 +387,20 @@ export async function importStripeFinancialHistoryAction(input: { organisationId
       results.push({ account, records: 0, inserted: 0, updated: 0, unchanged: 0, linked: 0, unallocated: 0, deduplicated: 0, failed: 0, error: "provider_read_failed" });
       continue;
     }
-    const snapshot = snapshotResult.value;
-    const completeness = [snapshot.customers, snapshot.paymentIntents, snapshot.charges, snapshot.refunds,
-      snapshot.disputes, snapshot.balanceTransactions, snapshot.payouts].every(resource => resource.complete);
+    const snapshotParts = snapshotResult.value;
+    if (snapshotParts.length === 0) {
+      results.push({ account, records: 0, inserted: 0, updated: 0, unchanged: 0, linked: 0, unallocated: 0, deduplicated: 0, failed: 0 });
+      continue;
+    }
+    const snapshot = snapshotParts[0];
+    const completeness = snapshotParts.every(part => [part.customers, part.paymentIntents, part.charges, part.refunds,
+      part.disputes, part.balanceTransactions, part.payouts].every(resource => resource.complete));
     if (snapshot.error || !completeness) {
       results.push({ account, records: 0, inserted: 0, updated: 0, unchanged: 0, linked: 0, unallocated: 0, deduplicated: 0, failed: 0,
         error: snapshot.error ? `${snapshot.error.resource}_${snapshot.error.reason}${snapshot.error.missingPermission ? `_requires_${snapshot.error.missingPermission}` : ""}` : "provider_read_incomplete" });
       continue;
     }
-    const allRows = prepareStripeFinancialImport(snapshot);
+    const allRows = snapshotParts.flatMap(part => prepareStripeFinancialImport(part));
     const retryReferences = input.retryReferences ? new Set(input.retryReferences.filter(row => row.account === account).map(row => row.reference)) : null;
     const rows = retryReferences ? allRows.filter(row => retryReferences.has(row.provider_transaction_reference)) : allRows;
     let inserted = 0, updated = 0, unchanged = 0, linked = 0, unallocated = 0, deduplicated = 0, failed = 0;
