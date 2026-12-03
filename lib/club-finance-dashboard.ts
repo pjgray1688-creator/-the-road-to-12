@@ -1,0 +1,65 @@
+export type FinanceCategoryRow = {
+  category: string;
+  sales_minor: number;
+  refund_minor: number;
+  net_minor: number;
+};
+
+export function categoryNetSales(rows: readonly FinanceCategoryRow[] | undefined, excluded: readonly string[] = []) {
+  if (!rows) return undefined;
+  if (rows.some(row => !Number.isSafeInteger(row.sales_minor) || row.sales_minor < 0
+    || !Number.isSafeInteger(row.refund_minor) || row.refund_minor < 0
+    || !Number.isSafeInteger(row.net_minor) || row.net_minor !== row.sales_minor - row.refund_minor)) return undefined;
+  const omitted = new Set(excluded);
+  return rows.filter(row => !omitted.has(row.category)).reduce((sum, row) => sum + row.net_minor, 0);
+}
+
+export type ProviderStatusTotal = { status: string; count: number; amount_minor: number; currency: string };
+
+export function providerStatusTotal(rows: readonly ProviderStatusTotal[] | undefined, status: string, currency = "GBP") {
+  if (!rows || rows.some(row => !Number.isSafeInteger(row.count) || row.count < 0
+    || !Number.isSafeInteger(row.amount_minor) || row.amount_minor < 0)) return undefined;
+  return rows.filter(row => row.status === status && row.currency === currency)
+    .reduce((sum, row) => sum + row.amount_minor, 0);
+}
+
+export type CommercePaymentFact = { amount_minor: number; currency?: string; method: string; status: string };
+export function summarizeCommercePayments(rows: readonly CommercePaymentFact[] | undefined) {
+  if (!rows || rows.some(row => !Number.isSafeInteger(row.amount_minor) || row.amount_minor < 0
+    || !/^[A-Z]{3}$/.test(row.currency ?? "") || !row.method || !row.status)) return undefined;
+  const gbp = rows.filter(row => row.currency === "GBP");
+  const amountFor = (predicate: (row: CommercePaymentFact) => boolean) => gbp.filter(predicate).reduce((sum,row)=>sum+row.amount_minor,0);
+  return {
+    receivedMinor: amountFor(row=>row.status==="paid"&&!['balance','wallet'].includes(row.method)),
+    balanceRedemptionsMinor: amountFor(row=>row.status==="paid"&&['balance','wallet'].includes(row.method)),
+    processingMinor: amountFor(row=>row.status==="pending"),
+    failedMinor: amountFor(row=>row.status==="failed"),
+    cancelledMinor: amountFor(row=>row.status==="cancelled"),
+    otherCurrencyCount: rows.filter(row=>row.currency!=="GBP").length,
+  };
+}
+
+export function sumGbpRefunds(rows: readonly {amount_minor:number;currency?:string}[]|undefined) {
+  if (!rows || rows.some(row=>!Number.isSafeInteger(row.amount_minor)||row.amount_minor<0||!/^([A-Z]{3})$/.test(row.currency??""))) return undefined;
+  return { amountMinor:rows.filter(row=>row.currency==="GBP").reduce((sum,row)=>sum+row.amount_minor,0),otherCurrencyCount:rows.filter(row=>row.currency!=="GBP").length };
+}
+
+export function moneyMinor(amount: number | undefined) {
+  return amount === undefined ? "Incomplete" : `£${(amount / 100).toFixed(2)}`;
+}
+
+export type FinanceExportRecord = {
+  date: string; source: string; reference: string; venue: string; category: string; receivingAccount?: string;
+  grossMinor: number; refundMinor?: number; currency: string; status: string;
+  providerStatus?: string; reconciliation?: string;
+};
+
+export function financeTransactionsCsv(rows: readonly FinanceExportRecord[]) {
+  const columns = ["date", "source", "reference", "venue", "revenue_category", "receiving_account", "gross_minor", "refund_minor", "net_minor", "currency", "status", "provider_status", "reconciliation"];
+  const escape = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`;
+  return [columns.join(","), ...rows.map(row => {
+    const refundMinor = row.refundMinor ?? 0;
+    return [row.date,row.source,row.reference,row.venue,row.category,row.receivingAccount??"",row.grossMinor,refundMinor,row.grossMinor-refundMinor,
+      row.currency,row.status,row.providerStatus ?? "",row.reconciliation ?? ""].map(escape).join(",");
+  })].join("\n");
+}

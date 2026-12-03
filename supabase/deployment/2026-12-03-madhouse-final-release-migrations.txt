@@ -1,0 +1,15 @@
+# Candidate Madhouse final release migrations in dependency order.
+# Production preflight determines which files are already applied. Apply only absent entries.
+# Verify the checksum against the release manifest before each manual application.
+supabase/migrations/2026-12-02-club-customer-orders-workflow.sql
+supabase/migrations/2026-12-02-gocardless-financial-import-read-grants.sql
+supabase/migrations/2026-12-11-club-pos-line-refunds.sql
+supabase/migrations/2026-11-13-club-finance-revenue-breakdowns.sql
+supabase/migrations/2026-11-13-club-glow-finance-report-rpc.sql
+supabase/migrations/2026-11-13-club-finance-member-counts-rpc.sql
+supabase/migrations/2027-03-03-stripe-provider-financial-history.sql
+supabase/migrations/2027-03-04-stripe-financial-history-deduplication-safety.sql
+supabase/migrations/2027-03-05-provider-customer-identity-duplicates.sql
+supabase/migrations/2027-03-03-madhouse-finance-reporting-rpcs.sql
+supabase/migrations/2026-12-04-madhouse-recurring-schedule-handover.sql
+supabase/migrations/2026-12-05-madhouse-collection-submission-safety.sql

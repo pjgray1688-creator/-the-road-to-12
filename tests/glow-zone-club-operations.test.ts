@@ -90,11 +90,11 @@ test("finance reports Glow Zone as its own headline category separate from comme
   assert.match(migration, /s\.status='completed'/);
   assert.match(migration, /club_capability_allowed\(p_organisation_id,auth\.uid\(\),'finance\.view'\)/);
   assert.match(page, /title: "Glow Zone sales"/);
-  assert.match(page, /Products &amp; Services income excludes Glow Zone sales/);
-  assert.match(page, /freshReceiptTotal\(payments\) - summary\.refundMinor;/);
-  assert.doesNotMatch(page, /freshReceiptTotal\(payments\) - summary\.refundMinor \+ glowSalesMinor/);
+  assert.match(page, /Products & Services net sales/);
+  assert.doesNotMatch(page, /pAndSSales\s*\+\s*glowSalesMinor/);
+  assert.match(page, /Madhouse Balance redemptions are not new cash receipts/);
   assert.doesNotMatch(page, /Glow Zone sales · Products &amp; Services/);
-  assert.match(page, /\["balance", "wallet"\]/);
+  assert.match(page, /Combined income is incomplete/);
   assert.match(page, /Total business income/);
 });
 

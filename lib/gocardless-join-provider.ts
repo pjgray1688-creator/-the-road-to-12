@@ -87,8 +87,10 @@ export async function retrieveGoCardlessMandate(id: string, fetcher?: typeof fet
   return value.mandates;
 }
 
-export async function createGoCardlessPayment(input: { obligationId: string; arrangementId: string; mandateId: string; amountMinor: number; currency: string; description: string }, fetcher?: typeof fetch, account?: GoCardlessAccountKey) {
-  if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0 || !/^[A-Z]{3}$/.test(input.currency) || !input.mandateId.startsWith("MD")) {
+export async function createGoCardlessPayment(input: { obligationId: string; arrangementId: string; mandateId: string; amountMinor: number; currency: string; description: string; chargeDate: string }, fetcher?: typeof fetch, account?: GoCardlessAccountKey) {
+  const parsedChargeDate = new Date(`${input.chargeDate}T12:00:00Z`);
+  if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0 || !/^[A-Z]{3}$/.test(input.currency) || !input.mandateId.startsWith("MD")
+    || !/^\d{4}-\d{2}-\d{2}$/.test(input.chargeDate) || Number.isNaN(parsedChargeDate.getTime()) || parsedChargeDate.toISOString().slice(0, 10) !== input.chargeDate) {
     throw new Error("Invalid recurring collection request");
   }
   const value = await request<{ payments: GoCardlessPayment }>("/payments", {
@@ -97,6 +99,7 @@ export async function createGoCardlessPayment(input: { obligationId: string; arr
     body: JSON.stringify({ payments: {
       amount: input.amountMinor,
       currency: input.currency,
+      charge_date: input.chargeDate,
       description: input.description.slice(0, 255),
       metadata: { obligation_id: input.obligationId, arrangement_id: input.arrangementId },
       links: { mandate: input.mandateId },

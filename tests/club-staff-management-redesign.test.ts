@@ -23,7 +23,7 @@ test("staff roster uses compact rows and keeps active and suspended access disti
 
 test("staff management groups every capability exactly once and collapses details by default", () => {
   const groupSource = editor.match(/const groups: Group\[\] = \[([\s\S]*?)\n\];/)?.[1] ?? "";
-  const grouped = [...groupSource.matchAll(/"([a-z]+(?:\.[a-z_]+)+)"/g)].map(match => match[1]);
+  const grouped = [...groupSource.matchAll(/"([a-z_]+(?:\.[a-z_]+)+)"/g)].map(match => match[1]);
   assert.equal(grouped.length, clubCapabilities.length);
   assert.deepEqual([...grouped].sort(), [...clubCapabilities].sort());
   assert.match(editor, /<details className="staff-permission-group"/);

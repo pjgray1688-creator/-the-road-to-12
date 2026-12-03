@@ -234,7 +234,7 @@ test("legacy import identity crosswalk attaches source rows to one actual Club c
   assert.deepEqual(resolveGoCardlessImportCustomerIdentity(null, "MAD10999", [...identities, { sourceMemberReference: "MAD10999", customerId: "second-customer" }]), { customerId: null, conflict: true });
 });
 
-test("corroborated match suggestions reject shared emails, household markers, duplicate provider customers and venue mismatch", () => {
+test("corroborated suggestions reject shared Club emails, households and venue conflicts while allowing provider duplicates", () => {
   const provider = { ...baseResource("CU-SUGGEST", "active"), displayName: "Taylor Member", email: "taylor@example.test" };
   const resources = { customers: [provider], mandates: [], subscriptions: [], payments: [] };
   const one = normalizeGoCardlessImportSourceRow("club-one", { fullName: "Taylor Member", email: "taylor@example.test" });
@@ -245,8 +245,22 @@ test("corroborated match suggestions reject shared emails, household markers, du
   assert.equal(matches([{ ...corroborated, householdReference: "household-1" }]).identityCandidates.length, 0, "household evidence is held");
   assert.equal(matches([{ ...corroborated, evidenceConflict: true }])["identityReviewState"], "ambiguous", "contradictory retained source evidence is held");
   assert.equal(matches([{ ...corroborated, homeLocation: "Rotherham" }]).identityCandidates.length, 0, "different venue is not corroboration");
+  const providerReferenceConflict = groupGoCardlessProviderRecords([{ account: "carlton", resources }], [
+    { ...corroborated, providerCustomerReference: provider.id },
+    { ...corroborated, customerId: "club-two", providerCustomerReference: provider.id, memberLabel: "Taylor Other" },
+  ])[0];
+  assert.equal(providerReferenceConflict.identityCandidates.length, 0, "exact imported provider identity conflicts are never bulk candidates");
+  assert.equal(providerReferenceConflict.identityReviewState, "ambiguous");
   const duplicateProvider = { ...baseResource("CU-SUGGEST-2", "active"), displayName: "Taylor Member", email: "taylor@example.test" };
-  assert.equal(groupGoCardlessProviderRecords([{ account: "carlton", resources: { ...resources, customers: [provider, duplicateProvider] } }], [corroborated])[0].identityCandidates.length, 0, "shared provider email is held");
+  const duplicateProviderGroup = groupGoCardlessProviderRecords([{ account: "carlton", resources: { ...resources, customers: [provider, duplicateProvider] } }], [corroborated])[0];
+  assert.equal(duplicateProviderGroup.identityCandidates.length, 1, "each historical provider identity may map to the same unique Club customer");
+  assert.ok(duplicateProviderGroup.identityCandidates[0].evidence.some(value => value.includes("other provider customer records")));
+  assert.equal(duplicateProviderGroup.identityCandidates[0].bulkReviewEligible, true);
+  assert.equal(duplicateProviderGroup.identityCandidates[0].bulkSafe, false);
+  const duplicateGroups = groupGoCardlessProviderRecords([{ account: "carlton", resources: { ...resources, customers: [provider, duplicateProvider] } }], [corroborated, { ...corroborated, providerCustomerReference: duplicateProvider.id }]);
+  assert.equal(duplicateGroups.length, 2);
+  assert.deepEqual(duplicateGroups.map(group => group.identityCandidates[0].customerId), ["club-one", "club-one"]);
+  assert.equal(duplicateGroups[0].identityCandidates[0].identityGroupKey, duplicateGroups[1].identityCandidates[0].identityGroupKey);
 });
 
 test("conflicting imported customer or legacy references remain manual review, including repeated provider mandate rows", () => {

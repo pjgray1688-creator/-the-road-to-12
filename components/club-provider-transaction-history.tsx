@@ -9,7 +9,7 @@ const statusLabels: Record<string, string> = {
   charged_back: "Payment reversal", refunded: "Refunded", partially_refunded: "Partially refunded",
 };
 
-export function ClubProviderTransactionHistory({ transactions }: { transactions: ProviderFinanceTransaction[] }) {
+export function ClubProviderTransactionHistory({ transactions, provider = "gocardless" }: { transactions: ProviderFinanceTransaction[]; provider?: "gocardless" | "stripe" }) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [account, setAccount] = useState("");
@@ -17,16 +17,20 @@ export function ClubProviderTransactionHistory({ transactions }: { transactions:
   const filtered = useMemo(() => filterProviderFinanceTransactions(transactions, search, status, account), [transactions, search, status, account]);
   const result = useMemo(() => providerFinancePage(filtered, page), [filtered, page]);
   const statuses = [...new Set(transactions.map(row => row.provider_status))].sort();
-  return <section aria-label="Imported provider payment history">
+  const accounts = provider === "stripe"
+    ? [{ key: "madhouse_franchise", label: "Madhouse Franchise" }, { key: "madhouse_products_services", label: "Madhouse Products & Services" }]
+    : [{ key: "carlton", label: "Carlton" }, { key: "rotherham", label: "Rotherham" }];
+  const accountLabel = (key: string) => accounts.find(row => row.key === key)?.label ?? "Unrecognised account";
+  return <section aria-label={`Imported ${provider === "stripe" ? "Stripe" : "GoCardless"} payment history`}>
     <div className="club-finance-provider-filters">
       <label>Search member or reference<input value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} /></label>
       <label>Payment status<select value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}><option value="">All statuses</option>{statuses.map(value => <option key={value} value={value}>{statusLabels[value] ?? value.replaceAll("_", " ")}</option>)}</select></label>
-      <label>Receiving account<select value={account} onChange={event => { setAccount(event.target.value); setPage(1); }}><option value="">Both accounts</option><option value="carlton">Carlton</option><option value="rotherham">Rotherham</option></select></label>
+      <label>Receiving account<select value={account} onChange={event => { setAccount(event.target.value); setPage(1); }}><option value="">Both accounts</option>{accounts.map(row=><option key={row.key} value={row.key}>{row.label}</option>)}</select></label>
     </div>
     <p className="muted">Showing {filtered.length ? (result.page - 1) * 25 + 1 : 0}–{Math.min(result.page * 25, filtered.length)} of {filtered.length} matching records. Pending, failed and cancelled amounts are not counted as received revenue.</p>
     <div className="club-list">{result.rows.map(row => <article className="club-detail-row" key={row.id}>
       <span><strong>{row.member_name ?? "Unmatched provider payment"} · {statusLabels[row.provider_status] ?? row.provider_status.replaceAll("_", " ")}</strong>
-        <small>{row.provider_account_key === "carlton" ? "Carlton" : "Rotherham"} · {row.charge_date ?? "Date unavailable"} · {row.reconciliation_state === "matched" ? "Linked to member" : "Unmatched"}</small>
+        <small>{accountLabel(row.provider_account_key)} · {row.charge_date ?? row.provider_created_at?.slice(0,10) ?? "Date unavailable"} · {row.reconciliation_state === "matched" ? "Linked to member" : "Unmatched"}</small>
         <small>{row.provider_transaction_reference}</small></span>
       <strong>{row.currency} {(Number(row.amount_minor) / 100).toFixed(2)}</strong>
     </article>)}</div>

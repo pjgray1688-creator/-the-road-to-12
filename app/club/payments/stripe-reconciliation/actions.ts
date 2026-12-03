@@ -9,6 +9,11 @@ import { prepareStripeFinancialImport, retrieveStripeCustomerDirectory, retrieve
 import { findStripeIdentityCandidates, type StripeCustomerEvidence, type StripeLocalCustomerEvidence } from "@/lib/stripe-customer-matching";
 
 const PAGE_SIZE = 1000;
+const maskIdentityEmail = (value: string | null) => {
+  if (!value) return null;
+  const [local, domain] = value.split("@");
+  return local && domain ? `${local.slice(0, 1)}••••@${domain}` : null;
+};
 async function readAllRows<T>(load: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>) {
   const rows: T[] = [];
   for (let from = 0; ; from += PAGE_SIZE) {
@@ -91,23 +96,33 @@ export async function readStripeCustomerMatchingAction(organisationId: string) {
   const context = await resolveClubOrganisationContext(client, user.id, organisationId);
   if (!context || organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) return { ok: false as const, error: "Only Madhouse owners and authorised managers can review Stripe customer matching." };
   const accounts: StripeSubscriptionAccount[] = ["madhouse_franchise", "madhouse_products_services"];
-  const [evidence, providerResults] = await Promise.all([
+  const [evidence, providerResults, historyRows] = await Promise.all([
     loadStripeIdentityEvidence(organisationId),
     Promise.allSettled(accounts.map(account => retrieveStripeCustomerDirectory(account))),
+    readAllRows<{ id: string; provider_account_key: string; provider_customer_reference: string }>((from, to) => adminSupabase().from("club_provider_financial_transactions")
+      .select("id,provider_account_key,provider_customer_reference").eq("organisation_id", organisationId).eq("provider_type", "stripe")
+      .order("id").range(from, to)),
   ]);
   if (!evidence.ok) return evidence;
+  if (historyRows.error) return { ok: false as const, error: "Imported Stripe transaction counts could not be read completely. Matching is paused." };
+  const historicalTransactionCounts = new Map<string, number>();
+  for (const row of historyRows.rows) {
+    const key = `${row.provider_account_key}:${row.provider_customer_reference}`;
+    historicalTransactionCounts.set(key, (historicalTransactionCounts.get(key) ?? 0) + 1);
+  }
   const accountRows = accounts.map((account, index) => {
     const result = providerResults[index];
     if (result.status === "rejected" || result.value.error || !result.value.customers.complete) return { account, complete: false, error: "Customer records could not be read completely.", customers: [] };
     const customers = result.value.customers.data.map((row): StripeCustomerEvidence => ({ account, providerCustomerReference: row.id,
       name: row.name ?? null, email: row.email ?? null, phone: row.phone ?? null, metadata: row.metadata ?? {} }))
       .filter(row => !evidence.linked.has(`${account}:${row.providerCustomerReference}`))
-      .map(row => ({ ...row, candidates: findStripeIdentityCandidates(row, evidence.localCustomers) }));
+      .map(row => ({ ...row, historicalTransactionCount: historicalTransactionCounts.get(`${account}:${row.providerCustomerReference}`) ?? 0,
+        candidates: findStripeIdentityCandidates(row, evidence.localCustomers) }));
     return { account, complete: true, error: null, customers };
   });
   return { ok: true as const, checkedAt: new Date().toISOString(), accounts: accountRows,
     profileCount: evidence.localCustomers.length, linkedCustomerCount: evidence.linked.size,
-    customerChoices: evidence.localCustomers.map(row => ({ customerId: row.customerId, displayName: row.displayName, email: row.email,
+    customerChoices: evidence.localCustomers.map(row => ({ customerId: row.customerId, displayName: row.displayName, email: maskIdentityEmail(row.email),
       sourceIdentifiers: [...new Set(row.sourceRows.flatMap(source => [source.membershipNumber ? `membership number ${source.membershipNumber}` : null,
         source.legacyReference ? `legacy reference ${source.legacyReference}` : null].filter((value): value is string => Boolean(value))))],
       venues: [...new Set(row.sourceRows.flatMap(source => source.homeLocation ? [source.homeLocation] : []))],
