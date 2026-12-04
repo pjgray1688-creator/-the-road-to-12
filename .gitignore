@@ -4,3 +4,5 @@ node_modules/
 *.tsbuildinfo
 
 .env.local
+.madhouse-payment-acceptance.state.json
+.madhouse-payment-acceptance.state.json.*.tmp

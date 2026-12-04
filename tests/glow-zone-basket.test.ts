@@ -17,9 +17,10 @@ test("Glow Zone basket totals packages and per-minute purchases in minor units",
 test("Glow Zone purchase and account surfaces stay non-transactional and identity-scoped", () => {
   const basket = readFileSync("components/glow-zone-basket.tsx", "utf8");
   const account = readFileSync("app/api/glow-zone/account/route.ts", "utf8");
-  assert.match(basket, /Pay by card — Coming soon/);
-  assert.match(basket, /disabled/);
-  assert.doesNotMatch(basket, /fetch\(|stripe|grant.*minute/i);
+  assert.match(basket, /createGlowZoneStripePurchaseAction/);
+  assert.match(basket, /Pay by card/);
+  assert.match(basket, /working/);
+  assert.doesNotMatch(basket, /club_glow_complete_sale|grant.*minute/i);
   assert.match(account, /client\.auth\.getUser\(\)/);
   assert.match(account, /resolveGlowZoneCustomerContext\(client, user\.id\)/);
   assert.match(account, /club_glow_my_customer_account_secure/);

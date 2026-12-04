@@ -13,6 +13,7 @@
     "start": "next start",
     "lint": "eslint .",
     "test": "tsx --test tests/**/*.test.ts",
+    "acceptance:madhouse": "node --env-file-if-exists=.env.local --env-file-if-exists=.env --import ../r12-launch-final/node_modules/tsx/dist/loader.mjs scripts/madhouse-payment-acceptance.mjs",
     "account-deletion:test-user:check": "node --import tsx scripts/provision-account-deletion-test-user.ts --check",
     "account-deletion:test-user:provision": "node --import tsx scripts/provision-account-deletion-test-user.ts --provision",
     "exercise-library:validate": "node --import tsx scripts/validate-exercise-library.ts",
