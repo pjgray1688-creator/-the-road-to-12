@@ -313,10 +313,21 @@ export async function verifyStripeMerchantAccount(
     }
     return config;
   }
-  const account = await stripeMerchantRequest<{ id?: string; company?: { name?: string | null } }>(entity, "/account", {}, fetcher, env);
+  const account = await stripeMerchantRequest<{
+    id?: string;
+    company?: { name?: string | null };
+    business_profile?: { name?: string | null };
+  }>(entity, "/account", {}, fetcher, env);
   const accountIdMatches = account.id === config.accountId;
-  const legalNameMatches = canonicalLegalName(account.company?.name) === canonicalLegalName(config.label);
-  if (!accountIdMatches || !legalNameMatches) {
+  const legalCompanyNameMatches = canonicalLegalName(account.company?.name) === canonicalLegalName(config.label);
+  // Stripe omits company.name for some verified test accounts. In that case,
+  // require the account's business profile name to match the known merchant
+  // identity as well as the exact configured Stripe account ID.
+  const businessProfileNameMatches = canonicalLegalName(account.business_profile?.name) === canonicalLegalName(expectedStripeAccountNames[entity]);
+  const merchantNameMatches = account.company?.name
+    ? legalCompanyNameMatches
+    : businessProfileNameMatches;
+  if (!accountIdMatches || !merchantNameMatches) {
     // Account IDs and registered company names are safe diagnostic metadata;
     // never log the credential or any response headers/body beyond these fields.
     console.warn("[stripe-merchant] test account identity mismatch", {
@@ -325,8 +336,12 @@ export async function verifyStripeMerchantAccount(
       observedAccountId: account.id ?? null,
       configuredLegalName: config.label,
       observedLegalName: account.company?.name ?? null,
+      expectedBusinessProfileName: expectedStripeAccountNames[entity],
+      observedBusinessProfileName: account.business_profile?.name ?? null,
       accountIdMatches,
-      legalNameMatches,
+      legalCompanyNameMatches,
+      businessProfileNameMatches,
+      merchantNameMatches,
     });
     throw new Error(`${config.label} Stripe account identity does not match configuration`);
   }
