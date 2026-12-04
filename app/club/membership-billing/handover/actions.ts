@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext } from "@/lib/club-server-context";
 import { parseRecurringScheduleCsv, previewRecurringScheduleImport } from "@/lib/recurring-schedule-import";
+import { prepareClubManagerScheduleEvidence } from "@/lib/clubmanager-schedule-staging";
 
 async function authorised(organisationId: string) {
   const client = await serverSupabase();
@@ -55,6 +56,27 @@ export async function stageRecurringScheduleAction(organisationId: string, sourc
     return { ok: true as const, result: data };
   } catch {
     return { ok: false as const, error: "Schedule could not be staged. No collection was activated." };
+  }
+}
+
+export async function stageClubManagerRecurringEvidenceAction(organisationId: string, files: Array<{ name: string; contents: string }>) {
+  try {
+    if (process.env.R12_CLUB_MANAGER_MIGRATION_STAGING_ENABLED !== "true") return { ok: false as const, error: "Club Manager evidence staging is disabled until isolated database and source reconciliation checks are approved." };
+    const access = await authorised(organisationId);
+    if (!access) return { ok: false as const, error: "Membership management access required." };
+    const prepared = prepareClubManagerScheduleEvidence(files, organisationId);
+    const { data, error } = await access.client.rpc("club_stage_clubmanager_recurring_evidence", {
+      p_organisation_id: organisationId,
+      p_source_name: "Club Manager recurring instruction evidence",
+      p_source_fingerprint: prepared.aggregateFingerprint,
+      p_source_manifest: prepared.manifest,
+      p_rows: prepared.rows,
+    });
+    if (error) return { ok: false as const, error: "Legacy recurrence evidence could not be staged. No billing arrangement or collection was activated." };
+    revalidatePath("/club/membership-billing/handover"); revalidatePath("/club/members/import");
+    return { ok: true as const, result: data, rows: prepared.rows.length };
+  } catch {
+    return { ok: false as const, error: "Legacy recurrence evidence failed strict validation and was not staged." };
   }
 }
 

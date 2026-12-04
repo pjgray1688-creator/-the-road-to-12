@@ -6,6 +6,7 @@ const read = (path: string) => readFileSync(path, "utf8");
 const fix = read("supabase/migrations/2027-02-11-club-membership-management-detail-ledger-compat.sql");
 const providerSchema = read("supabase/migrations/2026-09-28-club-membership-billing-dunning.sql");
 const page = read("app/club/members/customer/[customerId]/page.tsx");
+const profile = read("components/club-member-profile-layout.tsx");
 const accessControl = read("components/club-membership-access-status.tsx");
 const editor = read("components/club-member-profile-editor.tsx");
 const actions = read("app/club/members/actions.ts");
@@ -43,10 +44,11 @@ test("cash payment action checks management capabilities and calls only the exis
 
 test("customer profile distinguishes RPC failure and places account linking in a collapsed section", () => {
   assert.match(page, /club_get_membership_management_detail/);
-  assert.match(page, /membershipManagementResults\[customerMemberships\.indexOf\(item\)\]\?\.error/);
-  assert.match(page, /<details className=\{styles\.accountDetails\}>/);
-  assert.match(page, /<summary>Link R12 account<\/summary>/);
-  assert.match(page, /separate from Glow Zone age verification/);
+  assert.match(profile, /Membership controls could not be loaded\. Refresh or ask an administrator/);
+  assert.match(page, /membershipManagementResults\[index\]\?\.data/);
+  assert.match(profile, /<details className=\{styles\.accountDetails\}>/);
+  assert.match(profile, /<summary>Link R12 account<\/summary>/);
+  assert.doesNotMatch(page, /Glow Zone age verification/);
   assert.match(editor, />Edit details<\/button>/);
 });
 

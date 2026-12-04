@@ -133,7 +133,7 @@ test("migration enforces two fixed merchant slots, one £1 attempt each and idem
 });
 
 test("webhooks reconcile the controlled test before normal fulfilment and keep class events isolated", () => {
-  assert.ok(franchiseWebhook.indexOf("reconcileControlledStripeLiveTestWebhook") < franchiseWebhook.indexOf("stripeMembershipEvent(event)"));
+  assert.ok(franchiseWebhook.indexOf("reconcileControlledStripeLiveTestWebhook") < franchiseWebhook.indexOf("stripeMembershipEvent(event as unknown as Parameters<typeof stripeMembershipEvent>[0])"));
   assert.ok(productsWebhook.indexOf("reconcileControlledStripeLiveTestWebhook") < productsWebhook.indexOf("club_record_stripe_commerce_event"));
   assert.match(classWebhook, /controlled_live_test === "1"[\s\S]*status: 204/);
   assert.match(migration, /provider_event_id text primary key/);

@@ -33,7 +33,7 @@ test("linked member profiles show the name once and retain contact editing", () 
   assert.doesNotMatch(linked, /IDENTITY<\/span><h2>\{customer\?\.displayName/);
   assert.doesNotMatch(customer, /IDENTITY<\/span><h2>\{customer\.displayName/);
   assert.match(linkedLayout, /<ClubMemberProfileEditor/);
-  assert.match(customer, /<ClubMemberProfileEditor/);
+  assert.match(customer, /ClubMemberProfileLayout/);
   assert.match(linkedLayout, /Identity, contact &amp; access/);
 });
 

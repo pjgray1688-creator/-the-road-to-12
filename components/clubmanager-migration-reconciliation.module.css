@@ -1,0 +1,24 @@
+.section { display: grid; gap: 12px; }
+.upload { display: grid; gap: 6px; max-width: 520px; font-size: 12px; font-weight: 700; }
+.upload input { min-height: 44px; padding: 8px; border: 1px solid #d9d2df; border-radius: 8px; background: #fff; }
+.metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+.metrics > div { display: grid; gap: 4px; min-width: 0; padding: 12px; border: 1px solid #e4dfe8; border-radius: 9px; background: #fff; }
+.metrics strong { font-size: 20px; line-height: 1.2; color: #302a37; }
+.metrics span,.note,.safety { color: #726b79; font-size: 12px; line-height: 1.5; }
+.toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.toolbar h3 { margin: 0; }
+.exceptions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 16px; margin: 0; padding: 0; list-style: none; }
+.exceptions li { padding: 10px 12px; border-left: 3px solid #8e64bd; background: rgba(255,255,255,.55); }
+.exceptions strong { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; }
+.exceptions p { margin: 5px 0 0; color: #726b79; font-size: 11px; line-height: 1.45; }
+.missing { padding: 12px; border: 1px solid #e4dfe8; border-radius: 8px; font-size: 12px; }
+.missing ul { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px 20px; margin: 8px 0 0; padding-left: 20px; color: #726b79; }
+.tableWrap { overflow-x: auto; }
+.tableWrap table { width: 100%; border-collapse: collapse; font-size: 11px; text-align: left; }
+.tableWrap th,.tableWrap td { padding: 8px; border-bottom: 1px solid #e4dfe8; white-space: nowrap; }
+.tableWrap code { font-size: 10px; }
+.labels { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px 24px; margin: 10px 0 0; padding: 0; list-style: none; }
+.labels li { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; border-bottom: 1px solid #e4dfe8; font-size: 12px; }
+.safety { padding: 10px 12px; border-radius: 8px; background: rgba(115,75,155,.08); }
+@media(max-width:760px) { .metrics { grid-template-columns: repeat(2,minmax(0,1fr)); } .exceptions { grid-template-columns: 1fr; } }
+@media(max-width:480px) { .metrics { grid-template-columns: 1fr 1fr; } .toolbar { align-items: stretch; flex-direction: column; } .toolbar button { width: 100%; } .missing ul,.labels { grid-template-columns: 1fr; } }

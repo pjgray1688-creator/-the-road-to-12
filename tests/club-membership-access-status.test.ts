@@ -8,6 +8,7 @@ const memberPage = readFileSync("app/club/members/[userId]/page.tsx", "utf8");
 const customerPage = readFileSync("app/club/members/customer/[customerId]/page.tsx", "utf8");
 const manager = readFileSync("components/club-membership-manager.tsx", "utf8");
 const accessStatus = readFileSync("components/club-membership-access-status.tsx", "utf8");
+const profileLayout = readFileSync("components/club-member-profile-layout.tsx", "utf8");
 const manifest = readFileSync("supabase/deployment/2026-11-22-madhouse-launch-migrations.txt", "utf8");
 
 test("membership access pause/reactivation is transactional, capability-gated and auditable", () => {
@@ -33,7 +34,8 @@ test("staff and unlinked customer profiles expose only capability-authorized lif
   assert.match(action, /club_set_membership_access_status/);
   assert.match(memberPage, /canChangeMembershipAccess/);
   assert.match(customerPage, /club_list_customer_memberships/);
-  assert.match(customerPage, /ClubMembershipAccessStatus/);
+  assert.match(customerPage, /ClubMemberProfileLayout/);
+  assert.match(profileLayout, /<ClubMembershipAccessStatus/);
   assert.match(accessStatus, /Access is paused\. Membership dates and recurring billing are unchanged\./);
 });
 

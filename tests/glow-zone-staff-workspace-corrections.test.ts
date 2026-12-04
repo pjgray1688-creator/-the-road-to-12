@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { listLinkedInstructorIdentities } from "../lib/club-instructor-name";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 const root = new URL("../", import.meta.url);
 const read = (path: string) => readFile(new URL(path, root), "utf8");
@@ -81,13 +83,27 @@ test("linked staff names prefer complete same-account identities without name-ba
     read("app/club/page.tsx"),
     read("app/club/classes/page.tsx"),
   ]);
-  assert.match(helper, /merged\.set\(identity\.userId, identity\)/);
+  assert.match(helper, /merged\.set\(key, identity\)/);
   assert.match(helper, /nameCompleteness/);
   assert.match(migration, /p\.first_name/);
   assert.match(migration, /p\.last_name/);
-  assert.match(overview, /resolveInstructorName\(session\.hostUserId, memberIdentities/);
-  assert.match(classes, /resolveInstructorName\(session\.hostUserId, identities/);
+  assert.match(overview, /resolveInstructorName\(session\.hostUserId, session\.instructorAssignmentId, memberIdentities/);
+  assert.match(classes, /resolveInstructorName\(session\.hostUserId, session\.instructorAssignmentId, identities/);
   assert.doesNotMatch(helper, /Luke Morris|Luke George|Keenan Freer|Steve Hardy/);
+});
+
+test("instructor identities merge by account or assignment ID and prefer the complete linked profile name", async () => {
+  const responses: Record<string, unknown[]> = {
+    club_list_schedule_staff: [{ user_id: "user-one", display_name: "Coach" }, { assignment_id: "assignment-only", name: "Cover Coach" }],
+    club_list_member_identities: [{ user_id: "user-one", display_name: "Coach One" }, { user_id: "user-two", display_name: "Coach Two" }],
+    club_list_class_instructor_identities: [{ userId: "user-two", displayName: "Coach" }],
+  };
+  const client = { rpc: async (name: string) => ({ data: responses[name] ?? [], error: null }) } as unknown as SupabaseClient;
+  const identities = await listLinkedInstructorIdentities(client, "organisation");
+  assert.equal(identities.length, 3);
+  assert.equal(identities.find(item => item.userId === "user-one")?.displayName, "Coach One");
+  assert.equal(identities.find(item => item.userId === "user-two")?.displayName, "Coach Two");
+  assert.equal(identities.find(item => item.assignmentId === "assignment-only")?.displayName, "Cover Coach");
 });
 
 test("staff invitation attachment no longer coerces roles or grants Coach access", async () => {

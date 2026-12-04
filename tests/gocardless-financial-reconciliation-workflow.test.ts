@@ -5,7 +5,8 @@ import test from "node:test";
 const sql = readFileSync("supabase/migrations/2027-02-28-gocardless-financial-reconciliation-workflow.sql", "utf8");
 const actions = readFileSync("app/club/payments/gocardless-reconciliation/actions.ts", "utf8");
 const finance = readFileSync("app/club/payments/page.tsx", "utf8");
-const profile = readFileSync("app/club/members/customer/[customerId]/page.tsx", "utf8");
+const profile = readFileSync("components/club-member-profile-layout.tsx", "utf8");
+const customerPage = readFileSync("app/club/members/customer/[customerId]/page.tsx", "utf8");
 const panel = readFileSync("components/gocardless-reconciliation-panel.tsx", "utf8");
 const batchRpc = sql.split("create or replace function public.club_import_gocardless_financial_batch(")[1]?.split("create or replace function public.club_sync_gocardless_transaction_status()")[0] ?? "";
 
@@ -56,7 +57,7 @@ test("provider transactions are visible in existing Finance and member payment h
   assert.match(finance, /club_list_gocardless_finance_transactions/);
   assert.match(finance, /provider_paid_out_minor/);
   assert.match(finance, /Paid out by GoCardless is shown as provider-paid, not as bank settlement/);
-  assert.match(profile, /club_list_customer_gocardless_transactions/);
+  assert.match(customerPage, /club_list_customer_gocardless_transactions/);
   assert.match(profile, /GoCardless payment history/);
   assert.match(finance, /p_limit:3000/);
   assert.match(sql, /club_capability_allowed\(p_organisation_id,auth\.uid\(\),'finance\.view'\)/);

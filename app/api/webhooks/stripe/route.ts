@@ -5,10 +5,11 @@ import { retrieveStripeCharge, retrieveStripeInvoice } from "@/lib/stripe-join-p
 import { adminSupabase } from "@/lib/supabase-admin";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
 import { reconcileControlledStripeLiveTestWebhook } from "@/lib/stripe-live-test";
+import { existingMemberStripeEventPayload } from "@/lib/stripe-existing-member-events";
 
 export const runtime = "nodejs";
 
-type StripeEvent = { id: string; type: string; created: number; livemode: boolean; account?: string; data: { object: Parameters<typeof stripeMembershipEvent>[0]["data"]["object"] } };
+type StripeEvent = { id: string; type: string; created: number; livemode: boolean; account?: string; data: { object: { id: string; [key: string]: unknown } } };
 
 export async function POST(request: NextRequest) {
   const body = await request.text();
@@ -22,7 +23,20 @@ export async function POST(request: NextRequest) {
   if (event.account && event.account !== config.accountId) return NextResponse.json({ error: "Stripe event is from the wrong merchant account" }, { status: 400 });
   const controlled = await reconcileControlledStripeLiveTestWebhook(event as unknown as Parameters<typeof reconcileControlledStripeLiveTestWebhook>[0], "madhouse_franchise", config.accountId);
   if (controlled.handled) return new NextResponse(null, { status: controlled.status });
-  let parsed = stripeMembershipEvent(event);
+  // Existing-member payment actions are reconciled only from Stripe's signed,
+  // merchant-account-scoped events. Browser return URLs never grant authority.
+  const existingMemberEvent = existingMemberStripeEventPayload(event, config.accountId);
+  if (existingMemberEvent?.ignore) return new NextResponse(null, { status: 204 });
+  if (existingMemberEvent) {
+    try {
+      const { error } = await adminSupabase().rpc("club_record_existing_member_stripe_event", existingMemberEvent.rpc);
+      if (error) throw error;
+      return new NextResponse(null, { status: 204 });
+    } catch {
+      return NextResponse.json({ error: "Stripe membership payment event could not be recorded" }, { status: 500 });
+    }
+  }
+  let parsed = stripeMembershipEvent(event as unknown as Parameters<typeof stripeMembershipEvent>[0]);
   if (!parsed) return new NextResponse(null, { status: 204 });
   try {
     // Dispute objects do not carry invoice/subscription metadata. Resolve the

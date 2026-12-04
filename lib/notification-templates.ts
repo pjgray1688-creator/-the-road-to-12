@@ -7,6 +7,7 @@ export type NotificationTemplateKey =
   | "coach_relationship_invite"
   | "join_incomplete"
   | "monthly_payment_failed"
+  | "existing_member_payment_setup"
   | "yearly_renewal_1_month"
   | "yearly_renewal_1_week"
   | "yearly_renewal_final_days"
@@ -90,6 +91,11 @@ export function renderNotification(input: NotificationTemplateInput) {
       subject = "Continue joining Madhouse"; body = "You have a saved Madhouse joining application. Sign in to R12 to continue where you left off."; path = "/join/madhouse"; break;
     case "monthly_payment_failed":
       sender = "billing"; subject = "Action needed for your Madhouse membership payment"; body = "A recurring monthly payment needs your attention. Your current membership/access state is unchanged by this message; sign in to review the payment action."; path = "/member-hub"; break;
+    case "existing_member_payment_setup":
+      sender = "billing"; subject = "Authorise a payment method for your existing Madhouse membership";
+      heading = "Your existing membership payment setup";
+      body = "Use the secure Stripe page to authorise a card for your existing membership. This does not charge you or change your membership. Recurring billing will only begin after a separate, confirmed handover.";
+      cta = "AUTHORISE PAYMENT METHOD"; path = "/account"; break;
     case "yearly_renewal_1_month":
       sender = "billing"; subject = "Your Madhouse membership renewal is coming up"; body = "Your one-off annual membership is approaching its paid-through date. Sign in to review renewal options."; path = "/member-hub"; break;
     case "yearly_renewal_1_week":
@@ -122,6 +128,9 @@ export function renderNotification(input: NotificationTemplateInput) {
     } catch {
       // A missing or untrusted invitation URL never replaces the normal safe fallback.
     }
+  }
+  if (input.templateKey === "existing_member_payment_setup") {
+    try { const candidate = new URL(text(p.checkoutUrl)); if (candidate.protocol === "https:" && candidate.hostname === "checkout.stripe.com") url = candidate.toString(); } catch { /* Keep the safe account fallback when a link is untrusted. */ }
   }
   const testPrefix = testMode ? "[TEST] " : "";
   const textContent = `${testMode ? "TEST EMAIL — nothing will be changed.\n\n" : ""}${heading ? `${personalityLine}\n\n${heading}\n\n` : `${greeting}\n\n`}${accessSummary.length ? `YOUR ACCESS\n${accessSummary.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\n` : ""}${body}\n\n${cta}: ${url}\n\n${footerPersonality ? `${footerPersonality}\n\n` : ""}R12 × MADHOUSE\nYour club. Your progress.`;

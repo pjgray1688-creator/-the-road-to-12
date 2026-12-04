@@ -6,6 +6,37 @@
   min-width: 0;
 }
 
+.stripePayments {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #e8e0ee;
+  border-radius: 12px;
+  background: #faf8fc;
+}
+
+.stripeActions {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.stripeActions button,
+.stripePayments a {
+  min-height: 44px;
+}
+
+.stripeActions textarea {
+  width: 100%;
+  min-width: 0;
+}
+
+.stripeActions a {
+  display: inline-flex;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

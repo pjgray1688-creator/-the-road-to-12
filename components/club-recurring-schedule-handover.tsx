@@ -14,7 +14,7 @@ import {
 } from "@/app/club/membership-billing/handover/actions";
 import type { ScheduleImportResult } from "@/lib/recurring-schedule-import";
 
-type ImportRow = { id: string; status: string; source_name: string; source_row_count: number; source_fingerprint: string; staged_at: string };
+type ImportRow = { id: string; status: string; source_name: string; source_row_count: number; source_fingerprint: string; staged_at: string; source_manifest?: unknown };
 type StagedRow = { id: string; import_id: string; schedule_data: Record<string, unknown>; validation_issues: unknown[]; review_exclusions: unknown[] };
 type Materialization = { import_row_id: string; materialized_at: string; reversed_at: string | null };
 const scheduleHeaders = "sourceScheduleId,organisationId,venue,memberReference,payerReference,membershipReference,productReference,provider,merchantAccount,stripeMerchantEntity,providerCustomerReference,providerSubscriptionReference,mandateOrPaymentMethodReference,amountMinor,currency,cadence,lastSuccessfulPayment,nextVerifiedCollection,pendingProviderPaymentReferences,outstandingObligationReferences,pendingRetryStatus,providerNotificationRequirement,providerNotificationLeadDays,providerNotificationEvidence,instruction,collectionAuthorityEvidence,consentEvidence,stripeMigrationOrReauthorisationEvidence,stripeAuthorityState,schedulingOwner";
@@ -144,6 +144,7 @@ export function ClubRecurringScheduleHandover({ organisationId, imports, rows, m
       <h2>Staged imports</h2>
       {imports.length ? imports.map(item => <div className="club-detail-row" key={item.id}>
         <div><strong>{item.source_name}</strong><span className="muted">{item.source_row_count} rows · fingerprint {item.source_fingerprint.slice(0, 12)}… · {new Date(item.staged_at).toLocaleString("en-GB")}</span></div>
+        {Array.isArray(item.source_manifest) ? <details className="wide"><summary>Club Manager source provenance · {item.source_manifest.length} files</summary>{item.source_manifest.map((source, index) => { const item = source && typeof source === "object" ? source as Record<string, unknown> : {}; return <p className="muted" key={index}>{String(item.source ?? "Source unavailable")} · {String(item.venue ?? "Venue unknown")} · {String(item.branchId ?? "Branch unknown")} · {String(item.rows ?? 0)} rows · extracted {String(item.extractedAt ?? "unknown")} · SHA-256 {String(item.sha256 ?? "unavailable").slice(0, 12)}…</p>; })}</details> : null}
         <span className="status-pill">{item.status}</span>
         {item.status === "staged" ? <button className="secondary" type="button" disabled={pending} onClick={() => void approve(item.id)}>Approve reviewed schedule</button> : null}
         <div className="wide">
@@ -151,7 +152,7 @@ export function ClubRecurringScheduleHandover({ organisationId, imports, rows, m
             const schedule = itemRow.schedule_data;
             const exclusions = [...itemRow.validation_issues, ...itemRow.review_exclusions].map(String);
             return <div className="club-detail-row" key={`${item.id}:${index}`}>
-              <div><strong>{String(schedule.memberReference ?? `Row ${index + 1}`)} · {String(schedule.venue ?? "Venue unknown")}</strong>
+              <div><strong>{String(schedule.displayMemberReference ?? schedule.memberReference ?? `Row ${index + 1}`)} · {String(schedule.venue ?? "Venue unknown")}</strong>
                 <span className="muted">{String(schedule.provider ?? "Provider unknown")} · {String(schedule.merchantAccount ?? "Account unknown")} · {String(schedule.nextVerifiedCollection ?? "Date missing")} · {String(schedule.currency ?? "")} {Number(schedule.amountMinor ?? 0) / 100}</span>
                 {exclusions.map((reason, issueIndex) => <span className="muted" key={`${issueIndex}:${reason}`}>{reason}</span>)}
               </div><span className="status-pill">{exclusions.length ? "Excluded / review" : "Staged only"}</span>

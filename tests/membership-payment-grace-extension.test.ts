@@ -68,7 +68,12 @@ test("shared-holder impact and recovery are recorded without overriding separate
 });
 
 test("staff profiles show the secure control and member-facing reads cannot see its notes", () => {
-  assert.match(customerProfile, /ClubMembershipGraceExtension/);
+  // Both profile routes render the shared operational layout. Keep the assertion
+  // on the actual integration boundary rather than requiring the control to be
+  // imported directly by every route.
+  assert.match(customerProfile, /ClubMemberProfileLayout/);
+  assert.match(customerProfile, /graceContexts=\{graceContexts\}/);
+  assert.match(customerProfile, /canExtendPaymentGrace/);
   assert.match(memberProfile, /ClubMemberProfileLayout/);
   assert.match(sharedMemberProfile, /ClubMembershipGraceExtension/);
   assert.match(action, /"payments\.extend_grace"/);

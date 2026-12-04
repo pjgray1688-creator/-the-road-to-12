@@ -58,8 +58,10 @@ test("membership administration exposes linking and fixed-term handling", () => 
 test("operations directory and customer profile support unlinked people", () => {
   const directory = readFileSync("components/club-members-directory.tsx", "utf8");
   const page = readFileSync("app/club/members/customer/[customerId]/page.tsx", "utf8");
+  const profile = readFileSync("components/club-member-profile-layout.tsx", "utf8");
   assert.match(directory, /membershipName/);
   assert.match(directory, /row.imported \|\| !row.userId/);
   assert.match(directory, /`\/club\/members\/customer\/\$\{encodeURIComponent\(row.id\)\}`/);
-  assert.match(page, /ClubMembershipAssignment/);
+  assert.match(page, /ClubMemberProfileLayout/);
+  assert.match(profile, /<ClubMembershipAssignment/);
 });

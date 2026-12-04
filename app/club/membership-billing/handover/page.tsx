@@ -14,8 +14,8 @@ export default async function MembershipCollectionHandoverPage({ searchParams }:
   if (!context || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.manage"))) {
     return <AppShell><PageHeader eyebrow="R12 CLUB · MEMBERSHIP BILLING" title="Collection handover" /><EmptyState title="Membership management access required">Only authorised Club managers can review recurring collection schedules and handover evidence.</EmptyState><AppNav /></AppShell>;
   }
-  const [importsResult, handoverResult, rowsResult, materializationsResult] = await Promise.all([
-    client.from("club_membership_schedule_imports").select("id,status,source_name,source_row_count,source_fingerprint,staged_at")
+  const [importsWithManifest, handoverResult, rowsResult, materializationsResult] = await Promise.all([
+    client.from("club_membership_schedule_imports").select("id,status,source_name,source_row_count,source_fingerprint,staged_at,source_manifest")
       .eq("organisation_id", context.organisation.id).order("staged_at", { ascending: false }).limit(50),
     client.from("club_membership_collection_handovers").select("current_scheduling_owner,confirmed_external_cutoff_at,approved_by,approved_at,emergency_suspended_at,emergency_suspension_tested_at,approved_import_id,pending_provider_payments_reviewed_at,final_collection_reconciliation_evidence")
       .eq("organisation_id", context.organisation.id).maybeSingle(),
@@ -24,6 +24,9 @@ export default async function MembershipCollectionHandoverPage({ searchParams }:
     client.from("club_membership_schedule_materializations").select("import_row_id,materialized_at,reversed_at")
       .eq("organisation_id", context.organisation.id),
   ]);
+  const importsResult = importsWithManifest.error?.code === "42703"
+    ? await client.from("club_membership_schedule_imports").select("id,status,source_name,source_row_count,source_fingerprint,staged_at").eq("organisation_id", context.organisation.id).order("staged_at", { ascending: false }).limit(50)
+    : importsWithManifest;
   const imports = !importsResult.error && Array.isArray(importsResult.data) ? importsResult.data : [];
   const handover = handoverResult.data;
   const materializations = !materializationsResult.error && Array.isArray(materializationsResult.data) ? materializationsResult.data : [];

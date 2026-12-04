@@ -1,0 +1,109 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { resolveClubOperationalContext } from "@/lib/club-server-context";
+import { serverSupabase } from "@/lib/supabase-server";
+import { adminSupabase } from "@/lib/supabase-admin";
+import { notificationConfig } from "@/lib/notification-provider";
+import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
+import { createExistingMemberStripeCustomer, createExistingMemberStripeSetupSession, createExistingMembershipObligationCheckout, createExistingMemberStripeSubscription } from "@/lib/stripe-join-provider";
+
+type Result = { ok: true; url?: string; flowId?: string; message?: string } | { ok: false; error: string };
+const enabled = () => process.env.R12_EXISTING_MEMBER_STRIPE_PAYMENTS_ENABLED === "true";
+
+async function manager(input: { organisationId: string }) {
+  const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser();
+  if (!user) return null;
+  const context = await resolveClubOperationalContext(client, user.id, input.organisationId);
+  if (!context || context.organisation.slug !== "madhouse-gym" || !["owner", "gym_admin"].includes(context.role)
+    || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.manage"))) return null;
+  return { client, context, user };
+}
+function record(value: unknown): Record<string, unknown> | null { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null; }
+const safeError = () => "The existing-member Stripe action could not be completed. No membership or access was changed.";
+
+async function prepareVerifiedStripeCustomer(auth: NonNullable<Awaited<ReturnType<typeof manager>>>, customerId: string, result: Record<string, unknown>) {
+  let stripeCustomerId = typeof result.stripe_customer_id === "string" ? result.stripe_customer_id : "";
+  if (stripeCustomerId) return stripeCustomerId;
+  const customer = await auth.context.repository.listCustomers(auth.context.organisation.id);
+  const profile = customer.find(item => item.id === customerId);
+  if (!profile?.email) throw new Error("A verified Stripe customer or current member email is required.");
+  const stripeCustomer = await createExistingMemberStripeCustomer({ customerId, displayName: profile.displayName, email: profile.email });
+  const linked = await adminSupabase().rpc("club_link_verified_stripe_customer", {
+    p_actor_user_id: auth.user.id, p_organisation_id: auth.context.organisation.id, p_account_key: "madhouse_franchise",
+    p_provider_customer_reference: stripeCustomer.id, p_customer_id: customerId, p_match_basis: "corroborated_identity",
+    p_reason: "New Stripe customer created from this verified R12 member profile for payment setup.",
+  });
+  if (linked.error) throw new Error("The newly created Stripe customer could not be linked to the verified member record.");
+  return stripeCustomer.id;
+}
+
+export async function createExistingMemberCardSetupAction(input: { organisationId: string; membershipId: string; customerId: string; idempotencyKey: string }): Promise<Result> {
+  try {
+    if (!enabled()) return { ok: false, error: "Existing-member Stripe setup is disabled until its isolated release checks are approved." };
+    const auth = await manager(input); if (!auth) return { ok: false, error: "Authorised Madhouse management access is required." };
+    if (!/^[0-9a-f-]{36}$/i.test(input.membershipId) || !/^[0-9a-f-]{36}$/i.test(input.customerId) || !/^[0-9a-f-]{36}$/i.test(input.idempotencyKey)) return { ok: false, error: "Membership setup details are invalid." };
+    const staged = await auth.client.rpc("club_prepare_existing_member_stripe_card_setup", { p_organisation_id: input.organisationId, p_membership_id: input.membershipId, p_customer_id: input.customerId, p_idempotency_key: input.idempotencyKey });
+    if (staged.error) return { ok: false, error: "An existing active membership and its current billing arrangement are required." };
+    const flow = record(staged.data); if (!flow || typeof flow.flow_id !== "string") return { ok: false, error: safeError() };
+    const customerId = await prepareVerifiedStripeCustomer(auth, input.customerId, flow);
+    const origin = notificationConfig().appBaseUrl;
+    const amountMinor = Number(flow.amount_minor);
+    const currency = typeof flow.currency === "string" ? flow.currency.toUpperCase() : "";
+    const frequency = flow.frequency;
+    const nextDueAt = typeof flow.next_due_at === "string" ? flow.next_due_at : "";
+    if (!Number.isSafeInteger(amountMinor) || !["weekly", "monthly", "quarterly", "annual"].includes(String(frequency)) || !nextDueAt) return { ok: false, error: "Current agreed billing terms are unavailable; no setup link was created." };
+    const session = await createExistingMemberStripeSetupSession({ setupId: flow.flow_id, memberId: input.customerId, membershipId: input.membershipId, stripeCustomerId: customerId, amountMinor, currency, frequency: frequency as "weekly" | "monthly" | "quarterly" | "annual", nextDueAt, successUrl: `${origin}/club/payment-setup/complete?flow=${encodeURIComponent(flow.flow_id)}`, cancelUrl: `${origin}/club/payment-setup/cancelled?flow=${encodeURIComponent(flow.flow_id)}` });
+    if (!session.url) return { ok: false, error: "Stripe did not return a secure card setup link." };
+    const config = readStripeMerchantConfig("madhouse_franchise");
+    const stored = await adminSupabase().rpc("club_store_existing_member_stripe_resource", { p_flow_id: flow.flow_id, p_stripe_account_id: config.accountId, p_checkout_session_id: session.id, p_checkout_url: session.url, p_customer_id: customerId, p_setup_intent_id: session.setup_intent ?? null });
+    if (stored.error) return { ok: false, error: "The secure card setup link could not be recorded. Do not send or reuse it; ask an administrator to review the member payment history." };
+    revalidatePath(`/club/members/${encodeURIComponent(input.customerId)}`);
+    return { ok: true, url: session.url, flowId: flow.flow_id, message: "Card setup link created. This authorises a card only; it does not start recurring billing." };
+  } catch { return { ok: false, error: safeError() }; }
+}
+
+export async function createExistingMemberObligationPaymentLinkAction(input: { organisationId: string; membershipId: string; customerId: string; obligationId: string; collectionClearEvidence: string; idempotencyKey: string }): Promise<Result> {
+  try {
+    if (!enabled()) return { ok: false, error: "Existing-member Stripe payments are disabled until isolated release checks are approved." };
+    const auth = await manager(input); if (!auth || !(await auth.context.repository.hasCapability(input.organisationId, auth.user.id, "payments.take"))) return { ok: false, error: "Authorised membership payment access is required." };
+    if (!/^[0-9a-f-]{36}$/i.test(input.membershipId) || !/^[0-9a-f-]{36}$/i.test(input.customerId) || !/^[0-9a-f-]{36}$/i.test(input.obligationId) || !/^[0-9a-f-]{36}$/i.test(input.idempotencyKey) || input.collectionClearEvidence.trim().length < 10) return { ok: false, error: "Confirm the member obligation and record how overlapping external collection was checked." };
+    const staged = await auth.client.rpc("club_prepare_existing_member_obligation_checkout", { p_organisation_id: input.organisationId, p_membership_id: input.membershipId, p_customer_id: input.customerId, p_obligation_id: input.obligationId, p_collection_clear_evidence: input.collectionClearEvidence.trim(), p_idempotency_key: input.idempotencyKey });
+    if (staged.error) return { ok: false, error: "The obligation is not available for a one-off payment or an external collection may still be pending." };
+    const flow = record(staged.data); if (!flow || typeof flow.flow_id !== "string") return { ok: false, error: safeError() };
+    const stripeCustomerId = typeof flow.stripe_customer_id === "string" ? flow.stripe_customer_id : null;
+    const session = await createExistingMembershipObligationCheckout({ checkoutId: flow.flow_id, memberId: input.customerId, membershipId: input.membershipId, obligationId: input.obligationId, stripeCustomerId, customerEmail: typeof flow.customer_email === "string" ? flow.customer_email : null, amountMinor: Number(flow.amount_minor), currency: String(flow.currency), description: String(flow.description ?? "Madhouse membership payment"), successUrl: `${notificationConfig().appBaseUrl}/club/payment-setup/complete?flow=${encodeURIComponent(flow.flow_id)}`, cancelUrl: `${notificationConfig().appBaseUrl}/club/payment-setup/cancelled?flow=${encodeURIComponent(flow.flow_id)}` });
+    if (!session.url) return { ok: false, error: "Stripe did not return a secure one-off payment link." };
+    const config = readStripeMerchantConfig("madhouse_franchise");
+    const stored = await adminSupabase().rpc("club_store_existing_member_stripe_resource", { p_flow_id: flow.flow_id, p_stripe_account_id: config.accountId, p_checkout_session_id: session.id, p_checkout_url: session.url, p_customer_id: session.customer, p_payment_intent_id: session.payment_intent });
+    if (stored.error) return { ok: false, error: "The payment link could not be recorded. No membership or access was changed." };
+    return { ok: true, url: session.url, flowId: flow.flow_id, message: "One-off obligation payment link created. A signed Stripe confirmation is required before recording payment." };
+  } catch { return { ok: false, error: safeError() }; }
+}
+
+export async function activateExistingMemberStripeRecurringAction(input: { organisationId: string; flowId: string; collectionStopEvidence: string }): Promise<Result> {
+  try {
+    if (!enabled()) return { ok: false, error: "Existing-member Stripe activation is disabled until isolated release checks are approved." };
+    const auth = await manager(input); if (!auth) return { ok: false, error: "Authorised Madhouse management access is required." };
+    if (!/^[0-9a-f-]{36}$/i.test(input.flowId) || input.collectionStopEvidence.trim().length < 10) return { ok: false, error: "Record evidence that the prior collection arrangement has stopped and its cutoff is confirmed." };
+    const staged = await auth.client.rpc("club_prepare_existing_member_stripe_subscription_activation", { p_organisation_id: input.organisationId, p_flow_id: input.flowId, p_collection_stop_evidence: input.collectionStopEvidence.trim() });
+    if (staged.error) return { ok: false, error: "Recurring activation is blocked until the member card and external collection handover are verified." };
+    const flow = record(staged.data); if (!flow || typeof flow.flow_id !== "string") return { ok: false, error: safeError() };
+    if (typeof flow.stripe_checkout_session_id !== "string" || typeof flow.checkout_url !== "string") return { ok: false, error: "The member's verified setup session could not be matched. No recurring agreement was requested." };
+    const session = await createExistingMemberStripeSubscription({ setupId: flow.flow_id, memberId: String(flow.customer_id), membershipId: String(flow.membership_id), stripeCustomerId: String(flow.stripe_customer_id), paymentMethodId: String(flow.stripe_payment_method_id), amountMinor: Number(flow.amount_minor), currency: String(flow.currency), frequency: flow.frequency as "weekly" | "monthly" | "quarterly" | "annual", nextDueAt: String(flow.next_due_at) });
+    const config = readStripeMerchantConfig("madhouse_franchise");
+    const stored = await adminSupabase().rpc("club_store_existing_member_stripe_resource", { p_flow_id: flow.flow_id, p_stripe_account_id: config.accountId, p_checkout_session_id: flow.stripe_checkout_session_id, p_checkout_url: flow.checkout_url, p_customer_id: session.customer, p_subscription_id: session.id });
+    if (stored.error) return { ok: false, error: "Stripe created a recurring resource, but R12 could not record it. Stop and escalate before retrying." };
+    return { ok: true, flowId: flow.flow_id, message: "Recurring billing was requested for the existing agreed terms. Access and membership were not changed; the signed Stripe event must confirm activation." };
+  } catch { return { ok: false, error: safeError() }; }
+}
+
+export async function emailExistingMemberStripeSetupAction(input: { organisationId: string; flowId: string }): Promise<Result> {
+  try {
+    if (process.env.R12_EXISTING_MEMBER_STRIPE_PAYMENT_EMAILS_ENABLED !== "true") return { ok: false, error: "Payment setup email delivery is disabled until its release checks are approved." };
+    const auth = await manager(input); if (!auth) return { ok: false, error: "Authorised Madhouse management access is required." };
+    const { data, error } = await auth.client.rpc("club_queue_existing_member_payment_email", { p_organisation_id: input.organisationId, p_flow_id: input.flowId });
+    if (error) return { ok: false, error: "The member payment link could not be queued for email." };
+    const result = record(data); return result?.queued === true ? { ok: true, flowId: input.flowId, message: "Payment setup email queued. It does not activate a membership or recurring billing." } : { ok: false, error: safeError() };
+  } catch { return { ok: false, error: safeError() }; }
+}

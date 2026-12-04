@@ -23,11 +23,12 @@ test("paid Madhouse products cannot bypass trusted checkout through staff assign
 });
 
 test("reception can create a person without activating a paid membership", () => {
-  assert.match(onboarding, /required=\{Boolean\(existingId\)\}/);
+  assert.match(onboarding, /disabled=\{pending \|\| !canAssign \|\| mode === "existing" && !existingId\}/);
   assert.match(onboarding, /No membership yet/);
   assert.match(onboarding, /Add member record/);
   assert.match(onboarding, /Open member record/);
-  assert.match(onboarding, /on their own device/);
+  assert.match(onboarding, /Person added\. Choose a membership when payment details are ready/);
+  assert.match(onboarding, /createClubCustomerAction/);
 });
 
 test("membership assignment retries use one client-generated idempotency key", () => {

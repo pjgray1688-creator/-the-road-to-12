@@ -136,12 +136,16 @@ export async function GET(request: NextRequest) {
       if (runtimeSafeBatchSize < 1) break;
       operation = "claim_intents";
       const includeMadhouseInvitations = invitationDeliveryEnabled && madhouseInvitationsClaimed < 250;
-      const { data: rows, error } = await client.rpc("club_claim_notification_intents_for_worker", {
+      const claimParameters = {
         p_limit: Math.min(includeMadhouseInvitations ? 25 : limits.batchSize, runtimeSafeBatchSize),
         p_worker_id: workerId(),
         p_include_member_activation: process.env.R12_MEMBER_ACTIVATION_EMAILS_ENABLED === "true",
         p_include_madhouse_member_invitations: includeMadhouseInvitations,
-      });
+      };
+      const includeExistingMemberPaymentSetup = process.env.R12_EXISTING_MEMBER_STRIPE_PAYMENT_EMAILS_ENABLED === "true";
+      const { data: rows, error } = includeExistingMemberPaymentSetup
+        ? await client.rpc("club_claim_notification_intents_for_worker", { ...claimParameters, p_include_existing_member_payment_setup: true })
+        : await client.rpc("club_claim_notification_intents_for_worker", claimParameters);
       if (error) throw error;
       const batch = Array.isArray(rows) ? rows as Array<{ id: string; target_email: string; template_key: string; payload: Record<string, unknown> | null; attempts: number }> : [];
       if (!batch.length) break;

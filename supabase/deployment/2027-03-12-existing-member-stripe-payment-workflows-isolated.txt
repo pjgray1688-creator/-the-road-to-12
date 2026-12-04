@@ -1,0 +1,4 @@
+# Isolated validation only. This is not part of the Madhouse production release manifest.
+# Prerequisites are the existing member import, schedule handover/materialization,
+# provider customer identity, and March 11 Madhouse final release migrations.
+supabase/migrations/2027-03-12-existing-member-stripe-payment-workflows.sql

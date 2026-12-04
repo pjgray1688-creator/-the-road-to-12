@@ -64,7 +64,9 @@ test("reception and member profiles show age, induction and 24-hour outcomes in 
   assert.match(accessUi, /24-hour access:/);
   assert.match(memberProfileLayout, /CURRENT ACCESS/);
   assert.match(memberProfileLayout, /24-hour access/);
-  assert.match(customerPage, /ACCESS ELIGIBILITY/);
+  assert.match(memberProfileLayout, /Under 18 · no 24-hour access/);
+  assert.match(memberProfileLayout, /inductionStatus/);
+  assert.match(memberProfileLayout, /24-hour access · not eligible or needs review/);
 });
 
 test("family holder summaries remain organisation-scoped and reveal names only to member-view staff", () => {
@@ -72,7 +74,8 @@ test("family holder summaries remain organisation-scoped and reveal names only t
   assert.match(migration, /club_capability_allowed\(p_organisation_id,auth\.uid\(\),'members\.view'\)/);
   assert.match(migration, /c\.organisation_id=h\.organisation_id/);
   assert.match(memberProfileLayout, /ClubMembershipHousehold/);
-  assert.match(customerPage, /Shared with/);
+  assert.match(memberProfileLayout, /<ClubMembershipHousehold/);
+  assert.match(readFileSync("components/club-membership-household.tsx", "utf8"), /Shared membership/);
 });
 
 test("family holder changes are capability-checked, membership-locked, constrained, and audited", () => {

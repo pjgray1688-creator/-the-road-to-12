@@ -13,6 +13,139 @@ export type StripeCheckoutSession = {
   subscription: string | null;
   metadata?: Record<string, string>;
 };
+export type StripeExistingMemberCheckoutSession = {
+  id: string; url: string | null; mode: "setup" | "payment"; status: "open" | "complete" | "expired" | null;
+  payment_status: "paid" | "unpaid" | "no_payment_required"; amount_total: number | null;
+  payment_intent: string | null; setup_intent?: string | null; customer: string | null; subscription: string | null;
+  metadata?: Record<string, string>;
+};
+
+export function buildExistingMemberSetupCheckoutBody(input: { setupId: string; memberId: string; membershipId: string; stripeCustomerId: string; amountMinor: number; currency: string; frequency: "weekly" | "monthly" | "quarterly" | "annual"; nextDueAt: string; successUrl: string; cancelUrl: string }) {
+  if (!/^cus_[A-Za-z0-9]+$/.test(input.stripeCustomerId) || !input.setupId || !input.memberId || !input.membershipId
+    || !Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0 || !/^[A-Z]{3}$/.test(input.currency)
+    || !["weekly", "monthly", "quarterly", "annual"].includes(input.frequency) || !Number.isFinite(Date.parse(input.nextDueAt))) throw new Error("Verified current membership billing terms and Stripe customer are required");
+  const nextDueEpoch = String(Math.floor(Date.parse(input.nextDueAt) / 1000));
+  const expiresAt = Math.floor((Date.now() + 12 * 60 * 60 * 1000) / 1000);
+  const amount = new Intl.NumberFormat("en-GB", { style: "currency", currency: input.currency }).format(input.amountMinor / 100);
+  const cadence = ({ weekly: "week", monthly: "month", quarterly: "3 months", annual: "year" } as const)[input.frequency];
+  const nextDue = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(input.nextDueAt));
+  const consent = `Save card to authorise ${amount} each ${cadence}; first collection ${nextDue}. Existing membership only.`.slice(0, 120);
+  return new URLSearchParams({
+    mode: "setup", success_url: input.successUrl, cancel_url: input.cancelUrl,
+    expires_at: String(expiresAt),
+    client_reference_id: input.setupId, customer: input.stripeCustomerId,
+    "payment_method_types[0]": "card",
+    "consent_collection[payment_method_reuse_agreement][position]": "auto",
+    "custom_text[submit][message]": consent,
+    "setup_intent_data[usage]": "off_session",
+    "setup_intent_data[description]": consent,
+    "setup_intent_data[metadata][existing_membership_setup_id]": input.setupId,
+    "setup_intent_data[metadata][member_id]": input.memberId,
+    "setup_intent_data[metadata][membership_id]": input.membershipId,
+    "setup_intent_data[metadata][merchant_entity]": "madhouse_franchise",
+    "setup_intent_data[metadata][amount_minor]": String(input.amountMinor),
+    "setup_intent_data[metadata][currency]": input.currency,
+    "setup_intent_data[metadata][frequency]": input.frequency,
+    "setup_intent_data[metadata][next_due_epoch]": nextDueEpoch,
+    "metadata[existing_membership_setup_id]": input.setupId,
+    "metadata[member_id]": input.memberId,
+    "metadata[membership_id]": input.membershipId,
+    "metadata[merchant_entity]": "madhouse_franchise",
+  });
+}
+
+export function buildExistingMembershipObligationCheckoutBody(input: { checkoutId: string; memberId: string; membershipId: string; obligationId: string; stripeCustomerId?: string | null; customerEmail?: string | null; amountMinor: number; currency: string; description: string; successUrl: string; cancelUrl: string }) {
+  if (!input.checkoutId || !input.memberId || !input.membershipId || !input.obligationId || !Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0 || !/^[A-Z]{3}$/.test(input.currency)) throw new Error("Verified unpaid membership obligation is required");
+  if (input.stripeCustomerId && !/^cus_[A-Za-z0-9]+$/.test(input.stripeCustomerId)) throw new Error("Verified Stripe customer reference is invalid");
+  if (!input.stripeCustomerId && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.customerEmail ?? "")) throw new Error("Member contact email is unavailable");
+  const body = new URLSearchParams({
+    mode: "payment", success_url: input.successUrl, cancel_url: input.cancelUrl,
+    client_reference_id: input.checkoutId, "payment_method_types[0]": "card",
+    "line_items[0][quantity]": "1", "line_items[0][price_data][currency]": input.currency.toLowerCase(),
+    "line_items[0][price_data][unit_amount]": String(input.amountMinor),
+    "line_items[0][price_data][product_data][name]": input.description.slice(0, 120),
+    "metadata[existing_membership_checkout_id]": input.checkoutId,
+    "metadata[member_id]": input.memberId, "metadata[membership_id]": input.membershipId,
+    "metadata[obligation_id]": input.obligationId, "metadata[merchant_entity]": "madhouse_franchise",
+    "payment_intent_data[metadata][existing_membership_checkout_id]": input.checkoutId,
+    "payment_intent_data[metadata][member_id]": input.memberId,
+    "payment_intent_data[metadata][membership_id]": input.membershipId,
+    "payment_intent_data[metadata][obligation_id]": input.obligationId,
+    "payment_intent_data[metadata][merchant_entity]": "madhouse_franchise",
+  });
+  if (input.stripeCustomerId) body.set("customer", input.stripeCustomerId);
+  else { body.set("customer_email", input.customerEmail!); body.set("customer_creation", "always"); }
+  return body;
+}
+
+function assertExistingMemberStripeActionEnabled() {
+  if (process.env.R12_EXISTING_MEMBER_STRIPE_PAYMENTS_ENABLED !== "true") throw new Error("Existing-member Stripe actions are disabled");
+}
+
+export function createExistingMemberStripeSetupSession(input: Parameters<typeof buildExistingMemberSetupCheckoutBody>[0], fetcher?: typeof fetch) {
+  assertExistingMemberStripeActionEnabled();
+  const entity = stripeMerchantForCategory("gym_membership");
+  const config = readStripeMerchantConfig(entity); assertStripeLiveCheckoutEnabled(entity, config.mode);
+  const body = buildExistingMemberSetupCheckoutBody(input);
+  return (async () => {
+    await verifyStripeMerchantAccount(entity, fetcher);
+    return stripeMerchantRequest<StripeExistingMemberCheckoutSession>(entity, "/checkout/sessions", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `r12-existing-member-setup-${input.setupId}` }, body }, fetcher);
+  })();
+}
+
+export function createExistingMemberStripeCustomer(input: { customerId: string; displayName: string; email: string }, fetcher?: typeof fetch) {
+  assertExistingMemberStripeActionEnabled();
+  if (!input.customerId || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) throw new Error("Verified member profile contact details are required");
+  const entity = stripeMerchantForCategory("gym_membership");
+  const config = readStripeMerchantConfig(entity); assertStripeLiveCheckoutEnabled(entity, config.mode);
+  const body = new URLSearchParams({ name: input.displayName.slice(0, 120), email: input.email, "metadata[r12_customer_id]": input.customerId, "metadata[merchant_entity]": "madhouse_franchise" });
+  return (async () => {
+    await verifyStripeMerchantAccount(entity, fetcher);
+    return stripeMerchantRequest<{ id: string; email?: string }>(entity, "/customers", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `r12-existing-member-customer-${input.customerId}` }, body }, fetcher);
+  })();
+}
+
+export function createExistingMembershipObligationCheckout(input: Parameters<typeof buildExistingMembershipObligationCheckoutBody>[0], fetcher?: typeof fetch) {
+  assertExistingMemberStripeActionEnabled();
+  const entity = stripeMerchantForCategory("gym_membership");
+  const config = readStripeMerchantConfig(entity); assertStripeLiveCheckoutEnabled(entity, config.mode);
+  const body = buildExistingMembershipObligationCheckoutBody(input);
+  return (async () => {
+    await verifyStripeMerchantAccount(entity, fetcher);
+    return stripeMerchantRequest<StripeExistingMemberCheckoutSession>(entity, "/checkout/sessions", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `r12-existing-member-obligation-${input.checkoutId}` }, body }, fetcher);
+  })();
+}
+
+export function buildExistingMemberSubscriptionBody(input: { setupId: string; memberId: string; membershipId: string; stripeCustomerId: string; paymentMethodId: string; amountMinor: number; currency: string; frequency: "weekly" | "monthly" | "quarterly" | "annual"; nextDueAt: string }) {
+  if (!/^cus_[A-Za-z0-9]+$/.test(input.stripeCustomerId) || !/^pm_[A-Za-z0-9]+$/.test(input.paymentMethodId)
+    || !Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0 || !/^[A-Z]{3}$/.test(input.currency)
+    || !Number.isFinite(Date.parse(input.nextDueAt)) || Date.parse(input.nextDueAt) < Date.now() + 48 * 60 * 60 * 1000) throw new Error("Verified future membership billing terms are required");
+  const interval = input.frequency === "quarterly" ? "month" : input.frequency === "annual" ? "year" : input.frequency === "weekly" ? "week" : "month";
+  const intervalCount = input.frequency === "quarterly" ? "3" : "1";
+  if (!["weekly", "monthly", "quarterly", "annual"].includes(input.frequency)) throw new Error("Unsupported recurring cadence");
+  const trialEnd = Math.floor(Date.parse(input.nextDueAt) / 1000);
+  return new URLSearchParams({
+    customer: input.stripeCustomerId, "default_payment_method": input.paymentMethodId,
+    collection_method: "charge_automatically", "payment_behavior": "error_if_incomplete",
+    "items[0][price_data][currency]": input.currency.toLowerCase(), "items[0][price_data][unit_amount]": String(input.amountMinor),
+    "items[0][price_data][recurring][interval]": interval, "items[0][price_data][recurring][interval_count]": intervalCount,
+    "items[0][price_data][product_data][name]": "Madhouse existing membership",
+    "trial_end": String(trialEnd), "proration_behavior": "none",
+    "metadata[existing_membership_setup_id]": input.setupId, "metadata[member_id]": input.memberId,
+    "metadata[membership_id]": input.membershipId, "metadata[merchant_entity]": "madhouse_franchise",
+  });
+}
+
+export function createExistingMemberStripeSubscription(input: Parameters<typeof buildExistingMemberSubscriptionBody>[0], fetcher?: typeof fetch) {
+  assertExistingMemberStripeActionEnabled();
+  const entity = stripeMerchantForCategory("gym_membership");
+  const config = readStripeMerchantConfig(entity); assertStripeLiveCheckoutEnabled(entity, config.mode);
+  const body = buildExistingMemberSubscriptionBody(input);
+  return (async () => {
+    await verifyStripeMerchantAccount(entity, fetcher);
+    return stripeMerchantRequest<{ id: string; customer: string; status: string; current_period_end?: number }>(entity, "/subscriptions", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `r12-existing-member-subscription-${input.setupId}` }, body }, fetcher);
+  })();
+}
 
 export type StripeCharge = { id: string; invoice: string | null; payment_intent: string | null; customer: string | null };
 export type StripeInvoice = {
