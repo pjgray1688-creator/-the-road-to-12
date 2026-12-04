@@ -320,13 +320,16 @@ export async function verifyStripeMerchantAccount(
   }>(entity, "/account", {}, fetcher, env);
   const accountIdMatches = account.id === config.accountId;
   const legalCompanyNameMatches = canonicalLegalName(account.company?.name) === canonicalLegalName(config.label);
-  // Stripe omits company.name for some verified test accounts. In that case,
-  // require the account's business profile name to match the known merchant
-  // identity as well as the exact configured Stripe account ID.
+  // The exact Stripe account ID is the authoritative identity binding. Some
+  // test accounts omit both optional name fields; validate either field when
+  // Stripe supplies it, but don't reject an otherwise exact account match for
+  // absent metadata. A supplied conflicting name remains a hard failure.
   const businessProfileNameMatches = canonicalLegalName(account.business_profile?.name) === canonicalLegalName(expectedStripeAccountNames[entity]);
   const merchantNameMatches = account.company?.name
     ? legalCompanyNameMatches
-    : businessProfileNameMatches;
+    : account.business_profile?.name
+      ? businessProfileNameMatches
+      : true;
   if (!accountIdMatches || !merchantNameMatches) {
     // Account IDs and registered company names are safe diagnostic metadata;
     // never log the credential or any response headers/body beyond these fields.

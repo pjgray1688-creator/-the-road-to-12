@@ -38,7 +38,7 @@ test("merchant config requires separate entity-specific credentials and never fa
   assert.throws(() => readStripeMerchantConfig("madhouse_products_services", { ...productsEnv, STRIPE_PRODUCTS_SERVICES_SECRET_KEY: "sk_live_wrongmode" }), /does not match its configured mode/);
 });
 
-test("Franchise test identity accepts the exact merchant profile when Stripe omits company.name", async () => {
+test("Franchise test identity requires the exact account ID and rejects any conflicting returned name", async () => {
   const env = {
     NODE_ENV: "test",
     STRIPE_FRANCHISE_SECRET_KEY: "sk_test_franchiseonly",
@@ -55,8 +55,14 @@ test("Franchise test identity accepts the exact merchant profile when Stripe omi
   assert.equal(config.accountId, "acct_franchise");
   assert.equal(requests, 1);
 
+  const noNames = (async () => Response.json({ id: "acct_franchise", company: { name: null }, business_profile: { name: null } })) as typeof fetch;
+  assert.equal((await verifyStripeMerchantAccount("madhouse_franchise", noNames, env)).accountId, "acct_franchise");
+
   const wrongAccount = (async () => Response.json({ id: "acct_other", company: { name: null }, business_profile: { name: "Madhouse Gym Rotherham" } })) as typeof fetch;
   await assert.rejects(verifyStripeMerchantAccount("madhouse_franchise", wrongAccount, env), /account identity does not match configuration/);
+
+  const wrongName = (async () => Response.json({ id: "acct_franchise", company: { name: "Another Merchant Limited" } })) as typeof fetch;
+  await assert.rejects(verifyStripeMerchantAccount("madhouse_franchise", wrongName, env), /account identity does not match configuration/);
 });
 
 test("restricted and standard Stripe keys accept matching modes and reject malformed or mismatched keys", () => {
