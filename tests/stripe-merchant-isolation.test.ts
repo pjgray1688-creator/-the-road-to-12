@@ -129,6 +129,10 @@ test("Stripe test credentials are allowed only on an explicit Vercel Preview and
   assert.deepEqual(appBaseUrlStatus(preview), {
     status: "configured", source: "VERCEL_URL", effectiveUrl: "https://r12-launch-preview.vercel.app",
   });
+  assert.deepEqual(appBaseUrlStatus({ ...preview, R12_APP_BASE_URL: "https://the-road-to-12-git-preview-madhouse-payment-a-54bfe3-peter-gray.vercel.app" }), {
+    status: "configured", source: "R12_APP_BASE_URL", effectiveUrl: "https://the-road-to-12-git-preview-madhouse-payment-a-54bfe3-peter-gray.vercel.app",
+  });
+  assert.equal(appBaseUrlStatus({ ...preview, R12_APP_BASE_URL: "https://evil.example" }).status, "invalid");
   assert.equal(appBaseUrlStatus({ ...preview, VERCEL_URL: "https://evil.example/path" }).status, "invalid");
   const production = { NODE_ENV: "production", VERCEL_ENV: "production", NEXT_PUBLIC_SITE_URL: "https://the-road-to-12.vercel.app" } as NodeJS.ProcessEnv;
   assert.deepEqual(appBaseUrlStatus(production), {

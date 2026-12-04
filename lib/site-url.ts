@@ -4,9 +4,23 @@ const productionFallback = "https://app.r12.live";
 const invalidAppHosts = new Set(["www.r12.live"]);
 
 export function appBaseUrlStatus(env: NodeJS.ProcessEnv = process.env): AppBaseUrlStatus {
-  // Per-deployment Vercel Preview URL is the correct origin for checkout
-  // return links. Never let inherited production site URL settings redirect a
+  // An explicit Preview branch origin (for example, a payment webhook and
+  // Checkout return hostname) is stable across deployments. Otherwise use the
+  // deployment URL. Never let inherited production settings redirect a
   // Preview customer's return to the production application.
+  if (env.VERCEL_ENV === "preview" && env.R12_APP_BASE_URL?.trim()) {
+    try {
+      const url = new URL(env.R12_APP_BASE_URL.trim());
+      if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash
+        || (url.pathname !== "/" && url.pathname !== "") || !url.hostname.endsWith(".vercel.app")
+        || invalidAppHosts.has(url.hostname.toLowerCase())) {
+        return { status: "invalid", source: "R12_APP_BASE_URL", effectiveUrl: "https://invalid.invalid", detail: "Use a stable HTTPS Vercel Preview origin without a path, query or fragment." };
+      }
+      return { status: "configured", source: "R12_APP_BASE_URL", effectiveUrl: url.origin };
+    } catch {
+      return { status: "invalid", source: "R12_APP_BASE_URL", effectiveUrl: "https://invalid.invalid", detail: "The configured stable Preview origin is not a valid HTTPS URL." };
+    }
+  }
   const previewDeployment = env.VERCEL_ENV === "preview" ? env.VERCEL_URL?.trim() : undefined;
   if (previewDeployment) {
     if (!/^[A-Za-z0-9.-]+$/.test(previewDeployment)) {
