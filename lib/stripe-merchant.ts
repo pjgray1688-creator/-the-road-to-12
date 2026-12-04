@@ -314,7 +314,20 @@ export async function verifyStripeMerchantAccount(
     return config;
   }
   const account = await stripeMerchantRequest<{ id?: string; company?: { name?: string | null } }>(entity, "/account", {}, fetcher, env);
-  if (account.id !== config.accountId || canonicalLegalName(account.company?.name) !== canonicalLegalName(config.label)) {
+  const accountIdMatches = account.id === config.accountId;
+  const legalNameMatches = canonicalLegalName(account.company?.name) === canonicalLegalName(config.label);
+  if (!accountIdMatches || !legalNameMatches) {
+    // Account IDs and registered company names are safe diagnostic metadata;
+    // never log the credential or any response headers/body beyond these fields.
+    console.warn("[stripe-merchant] test account identity mismatch", {
+      entity,
+      configuredAccountId: config.accountId,
+      observedAccountId: account.id ?? null,
+      configuredLegalName: config.label,
+      observedLegalName: account.company?.name ?? null,
+      accountIdMatches,
+      legalNameMatches,
+    });
     throw new Error(`${config.label} Stripe account identity does not match configuration`);
   }
   return config;
