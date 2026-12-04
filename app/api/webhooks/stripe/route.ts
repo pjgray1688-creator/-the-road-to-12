@@ -16,11 +16,21 @@ export async function POST(request: NextRequest) {
   let config;
   try { config = readStripeMerchantConfig("madhouse_franchise"); }
   catch { return NextResponse.json({ error: "Madhouse Franchise Stripe webhook is not configured" }, { status: 503 }); }
-  if (!verifyStripeSignature(body, request.headers.get("stripe-signature"), config.webhookSecret)) return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
+  if (!verifyStripeSignature(body, request.headers.get("stripe-signature"), config.webhookSecret)) {
+    console.warn("[stripe-webhook] test delivery signature verification failed", { merchant: config.entity, bodyBytes: Buffer.byteLength(body) });
+    return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
+  }
   let event: StripeEvent;
   try { event = JSON.parse(body) as StripeEvent; } catch { return NextResponse.json({ error: "Invalid payload" }, { status: 400 }); }
-  if (event.livemode !== (config.mode === "live")) return NextResponse.json({ error: "Stripe event mode does not match this deployment" }, { status: 400 });
-  if (event.account && event.account !== config.accountId) return NextResponse.json({ error: "Stripe event is from the wrong merchant account" }, { status: 400 });
+  console.info("[stripe-webhook] signed event received", { merchant: config.entity, eventId: event.id, eventType: event.type, livemode: event.livemode, accountId: event.account ?? config.accountId });
+  if (event.livemode !== (config.mode === "live")) {
+    console.warn("[stripe-webhook] event mode mismatch", { merchant: config.entity, eventId: event.id, livemode: event.livemode, configuredMode: config.mode });
+    return NextResponse.json({ error: "Stripe event mode does not match this deployment" }, { status: 400 });
+  }
+  if (event.account && event.account !== config.accountId) {
+    console.warn("[stripe-webhook] event account mismatch", { merchant: config.entity, eventId: event.id, observedAccountId: event.account, configuredAccountId: config.accountId });
+    return NextResponse.json({ error: "Stripe event is from the wrong merchant account" }, { status: 400 });
+  }
   const controlled = await reconcileControlledStripeLiveTestWebhook(event as unknown as Parameters<typeof reconcileControlledStripeLiveTestWebhook>[0], "madhouse_franchise", config.accountId);
   if (controlled.handled) return new NextResponse(null, { status: controlled.status });
   // Existing-member payment actions are reconciled only from Stripe's signed,
@@ -33,6 +43,7 @@ export async function POST(request: NextRequest) {
       if (error) throw error;
       return new NextResponse(null, { status: 204 });
     } catch {
+      console.error("[stripe-webhook] signed existing-member event could not be recorded", { eventId: event.id, eventType: event.type });
       return NextResponse.json({ error: "Stripe membership payment event could not be recorded" }, { status: 500 });
     }
   }
@@ -68,6 +79,7 @@ export async function POST(request: NextRequest) {
     if (error) throw error;
     return new NextResponse(null, { status: 204 });
   } catch {
+    console.error("[stripe-webhook] signed joining event could not be recorded", { eventId: event.id, eventType: event.type });
     return NextResponse.json({ error: "Stripe event could not be recorded" }, { status: 500 });
   }
 }
