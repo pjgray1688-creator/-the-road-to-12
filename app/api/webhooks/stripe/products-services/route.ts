@@ -3,7 +3,8 @@ import { verifyStripeSignature } from "@/lib/join-provider-crypto";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
 import { retrieveStripeCommerceCharge, retrieveStripeCommercePaymentIntent } from "@/lib/stripe-commerce-provider";
-import { reconcileControlledStripeLiveTestWebhook } from "@/lib/stripe-live-test";
+import { MADHOUSE_ORGANISATION_ID, reconcileControlledStripeLiveTestWebhook } from "@/lib/stripe-live-test";
+import { glowZoneOrganisationId } from "@/lib/glow-zone-customer-context";
 
 export const runtime = "nodejs";
 
@@ -26,6 +27,62 @@ export async function POST(request: NextRequest) {
   const controlled = await reconcileControlledStripeLiveTestWebhook(event, "madhouse_products_services", config.accountId);
   if (controlled.handled) return new NextResponse(null, { status: controlled.status });
   const object = event.data.object;
+  let glowPurchaseId = typeof (object.metadata as Record<string, unknown> | undefined)?.glow_purchase_id === "string"
+    ? String((object.metadata as Record<string, unknown>).glow_purchase_id) : null;
+  if (["charge.refunded", "charge.dispute.created", "charge.dispute.closed"].includes(event.type)) {
+    const chargeId = event.type === "charge.refunded" ? typeof object.id === "string" ? object.id : null : idOf(object.charge);
+    if (chargeId) {
+      try {
+        const charge = await retrieveStripeCommerceCharge(chargeId);
+        const paymentIntentIdForMetadata = idOf(charge.payment_intent);
+        if (paymentIntentIdForMetadata) {
+          const intent = await retrieveStripeCommercePaymentIntent(paymentIntentIdForMetadata);
+          if (typeof intent.metadata?.glow_purchase_id === "string") glowPurchaseId = intent.metadata.glow_purchase_id;
+        }
+      } catch { return NextResponse.json({ error: "Stripe refund could not be reconciled" }, { status: 500 }); }
+    }
+  }
+  if (glowPurchaseId && ["checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed", "checkout.session.expired", "payment_intent.payment_failed", "charge.refunded"].includes(event.type)) {
+    const admin = adminSupabase();
+    const glowOrganisationId = glowZoneOrganisationId();
+    if (!glowOrganisationId) return NextResponse.json({ error: "Glow Zone tenant is not configured" }, { status: 503 });
+    const { data: purchase, error: purchaseError } = await admin.from("club_glow_stripe_purchases")
+      .select("id,organisation_id,amount_minor,currency,stripe_checkout_session_id,stripe_payment_intent_id,stripe_customer_id")
+      .eq("id", glowPurchaseId).eq("organisation_id", glowOrganisationId).maybeSingle();
+    if (purchaseError || !purchase) return NextResponse.json({ error: "Glow Zone payment attempt could not be matched" }, { status: 400 });
+    let glowIntentId = idOf(object.payment_intent);
+    let glowCustomerId = idOf(object.customer);
+    let glowAmount = amount(object.amount_total ?? object.amount);
+    let glowRefunded = amount(object.amount_refunded);
+    let glowCurrency = typeof object.currency === "string" ? object.currency.toUpperCase() : null;
+    let glowStatus = typeof object.payment_status === "string" ? object.payment_status : typeof object.status === "string" ? object.status : null;
+    let glowEventType: string;
+    if (event.type === "charge.refunded") {
+      const charge = await retrieveStripeCommerceCharge(typeof object.id === "string" ? object.id : "");
+      glowIntentId = idOf(charge.payment_intent);
+      glowCustomerId = idOf(charge.customer);
+      glowAmount = amount(charge.amount);
+      glowRefunded = amount(charge.amount_refunded);
+      glowCurrency = typeof charge.currency === "string" ? charge.currency.toUpperCase() : glowCurrency;
+      glowStatus = "refunded";
+      glowEventType = "charge_refunded";
+    } else if (event.type === "checkout.session.expired") glowEventType = "checkout_expired";
+    else if (event.type === "payment_intent.payment_failed") glowEventType = "payment_intent_failed";
+    else if (event.type === "checkout.session.async_payment_failed") glowEventType = "checkout_failed";
+    else glowEventType = "checkout_paid";
+    const { error } = await admin.rpc("club_glow_record_stripe_event", {
+      p_purchase_id: purchase.id, p_event_id: event.id, p_event_type: glowEventType, p_account_id: config.accountId,
+      p_session_id: purchase.stripe_checkout_session_id, p_payment_intent_id: glowIntentId ?? purchase.stripe_payment_intent_id,
+      p_customer_id: glowCustomerId ?? purchase.stripe_customer_id,
+      p_amount_minor: glowAmount, p_refunded_minor: glowRefunded, p_currency: glowCurrency, p_status: glowStatus,
+      p_occurred_at: new Date(event.created * 1000).toISOString(),
+    });
+    if (error) {
+      console.error("Glow Zone Stripe event reconciliation failed", { stripeEventId: event.id, code: error.code ?? "UNKNOWN" });
+      return NextResponse.json({ error: "Glow Zone payment could not be reconciled" }, { status: 500 });
+    }
+    return new NextResponse(null, { status: 204 });
+  }
   let kind: string | undefined;
   let attemptId = typeof (object.metadata as Record<string, unknown> | undefined)?.payment_attempt_id === "string" ? String((object.metadata as Record<string, unknown>).payment_attempt_id) : null;
   let sessionId: string | null = null;
