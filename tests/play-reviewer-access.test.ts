@@ -5,6 +5,9 @@ import { hasCoachReviewerEntitlement, hasPlayReviewerEntitlement } from "../lib/
 
 test("Play reviewer entitlement is restricted to the confirmed, exact authorised account", () => {
   assert.equal(hasPlayReviewerEntitlement({ email: "staff@r12.live", email_confirmed_at: "2026-01-01T00:00:00Z" }), true);
+  assert.equal(hasPlayReviewerEntitlement({ email: "staff@r12.live", email_confirmed_at: "2026-01-01T00:00:00Z" }, "preview"), false);
+  assert.equal(hasPlayReviewerEntitlement({ email: "staff@r12.live", email_confirmed_at: "2026-01-01T00:00:00Z", app_metadata: { r12_play_reviewer_demo: true } }, "preview"), true);
+  assert.equal(hasPlayReviewerEntitlement({ email: "staff@r12.live", email_confirmed_at: "2026-01-01T00:00:00Z" }, "production"), true);
   assert.equal(hasPlayReviewerEntitlement({ email: " STAFF@R12.LIVE ", email_confirmed_at: "2026-01-01T00:00:00Z" }), true);
   assert.equal(hasPlayReviewerEntitlement({ email: "appreview.staff@r12.live", email_confirmed_at: "2026-01-01T00:00:00Z" }), false);
   assert.equal(hasPlayReviewerEntitlement({ email: "staff@r12.live", email_confirmed_at: null }), false);

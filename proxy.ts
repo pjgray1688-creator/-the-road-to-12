@@ -76,7 +76,7 @@ export async function proxy(request: NextRequest) {
     const denied = new NextResponse("Coach changes and API access are disabled for the read-only review account.", { status: 403, headers: { "Cache-Control": "private, no-store" } });
     return finish(denied);
   }
-  const reviewerPolicy = playReviewerClubRequestPolicy(verifiedUser?.email, pathname, request.method);
+  const reviewerPolicy = playReviewerClubRequestPolicy(verifiedUser?.email, pathname, request.method, verifiedUser?.app_metadata);
   if (reviewerPolicy === "deny" && (pathname === "/api/club" || pathname.startsWith("/api/club/"))) {
     const denied = new NextResponse("Club API access is disabled for the read-only review account.", { status: 403, headers: { "Cache-Control": "private, no-store" } });
     return finish(denied);
