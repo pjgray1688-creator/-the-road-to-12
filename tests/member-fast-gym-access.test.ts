@@ -11,7 +11,7 @@ test("dedicated access route authenticates, scopes organisation through the memb
   assert.match(page, /club_list_my_memberships/);
   assert.match(page, /madhouse\.find\(\(row\) => row\.organisation\?\.id === requestedOrg\)/);
   assert.match(page, /club_get_my_access_pass/);
-  assert.match(read("components/member-access-venue-eligibility.tsx"), /club_get_my_access_eligibility/);
+  assert.match(read("components/member-access-venue-eligibility.tsx"), /club_get_my_venue_access_status/);
   assert.match(page, /<Suspense fallback=/);
   assert.match(page, /await supabase\.rpc\("club_get_my_access_pass"/);
   assert.doesNotMatch(page, /clubRepository|listProducts|listOrders|listClassSessions|balance|training/i);
@@ -25,12 +25,14 @@ test("the standard Member Hub no longer waits for pass issuance or unrelated acc
   assert.match(read("lib/home-member-area.ts"), /member-hub\/access\?org=/);
 });
 
-test("credentials are rendered only when the server says access is currently allowed", () => {
+test("QR and PIN availability are validated separately from each other and venue hardware", () => {
   const pass = read("components/member-access-pass.tsx");
-  assert.match(pass, /passReady = pass\.accessAllowed && \/\^\\d\{6\}\$\/.test\(pass\.pin\) && Boolean\(pass\.qrToken\)/);
-  assert.match(pass, /passReady \? accessQrMatrix\(pass\.qrToken\) : \[\]/);
-  assert.match(pass, /passReady \? <><div/);
-  assert.match(pass, /PIN and QR are hidden because access is not currently active/);
+  assert.match(pass, /memberAccessCredentialState\(pass\)/);
+  assert.match(pass, /credentials\.qrAvailable \? accessQrMatrix\(pass\.qrToken\) : \[\]/);
+  assert.match(pass, /credentials\.pinAvailable \? <div/);
+  assert.match(pass, /QR AVAILABLE/);
+  assert.match(pass, /electronic door system is enabled/i);
+  assert.doesNotMatch(pass, /NOT ACTIVE/);
 });
 
 test("access route displays explicit retry and unavailable states instead of stale credentials", () => {
@@ -38,7 +40,7 @@ test("access route displays explicit retry and unavailable states instead of sta
   const loading = read("app/member-hub/access/loading.tsx");
   assert.match(page, /PIN and QR are not shown/);
   assert.match(page, /will not display an old or unverified PIN or QR/);
-  assert.match(read("components/member-access-venue-eligibility.tsx"), /Entry is always checked live at the venue/);
+  assert.match(read("components/member-access-venue-eligibility.tsx"), /entry is checked live at the venue/i);
   assert.match(loading, /aria-busy="true"/);
   assert.doesNotMatch(loading, /qrToken|pin/);
 });
