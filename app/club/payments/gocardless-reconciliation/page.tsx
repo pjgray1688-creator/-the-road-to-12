@@ -14,7 +14,7 @@ export default async function GoCardlessReconciliationPage({ searchParams }: { s
   const { data: { user } } = await client.auth.getUser();
   if (!user) redirect("/account?app=club&mode=signIn");
   const context = await resolveClubOrganisationContext(client, user.id, (await searchParams)?.org ?? MADHOUSE_ORGANISATION_ID);
-  if (!context || context.organisation.id !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) {
+  if (!context || context.organisation.slug !== "madhouse-gym" || !["owner", "gym_admin"].includes(context.role)) {
     return <AppShell className="module-page club-page"><PageHeader title="GoCardless reconciliation"/><EmptyState title="Management access required">This read-only payment reconciliation is restricted to Madhouse owners and authorised managers.</EmptyState><AppNav/></AppShell>;
   }
   return <AppShell className="module-page club-page"><PageHeader eyebrow="R12 CLUB · READ ONLY" title="GoCardless account reconciliation" description="Compare Carlton and Rotherham provider records with existing R12 billing references."/><ClubSectionNav organisation={context.organisation} role={context.role} contexts={context.availableContexts}/><Surface><GoCardlessReconciliationPanel organisationId={context.organisation.id}/></Surface><AppNav/></AppShell>;

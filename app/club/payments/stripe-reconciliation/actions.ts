@@ -3,7 +3,6 @@
 import { adminSupabase } from "@/lib/supabase-admin";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext } from "@/lib/club-server-context";
-import { MADHOUSE_ORGANISATION_ID } from "@/lib/stripe-live-test";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
 import { prepareStripeFinancialImport, retrieveStripeCustomerDirectory, retrieveStripeDisputeFinancialSnapshot, retrieveStripeFinancialSnapshot, retrieveStripeSubscriptionSnapshot, stripeRef, stripeSubscriptionCoveragePeriod, type StripeSubscriptionAccount } from "@/lib/stripe-subscription-reconciliation";
 import { findStripeIdentityCandidates, processStripeApprovalBatch, stripeBulkEligibility, type StripeCustomerEvidence, type StripeLocalCustomerEvidence } from "@/lib/stripe-customer-matching";
@@ -102,7 +101,7 @@ export async function readStripeCustomerMatchingAction(organisationId: string) {
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account." };
   const context = await resolveClubOrganisationContext(client, user.id, organisationId);
-  if (!context || organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) return { ok: false as const, error: "Only Madhouse owners and authorised managers can review Stripe customer matching." };
+  if (!context || context.organisation.slug !== "madhouse-gym" || !["owner", "gym_admin"].includes(context.role)) return { ok: false as const, error: "Only Madhouse owners and authorised managers can review Stripe customer matching." };
   const accounts: StripeSubscriptionAccount[] = ["madhouse_franchise", "madhouse_products_services"];
   const [evidence, providerResults, historyRows] = await Promise.all([
     loadStripeIdentityEvidence(organisationId),
@@ -186,7 +185,7 @@ export async function approveStripeCustomerIdentityAction(input: {
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account." };
   const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
-  if (!context || input.organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) return { ok: false as const, error: "Only Madhouse owners and authorised managers can approve a Stripe customer match." };
+  if (!context || context.organisation.slug !== "madhouse-gym" || !["owner", "gym_admin"].includes(context.role)) return { ok: false as const, error: "Only Madhouse owners and authorised managers can approve a Stripe customer match." };
   if (typeof input.reason !== "string") return { ok: false as const, error: "Enter review evidence and a reason (10–500 characters)." };
   const reason = input.reason.trim();
   if (!/^cus_[A-Za-z0-9]+$/.test(input.providerCustomerReference) || !/^[0-9a-f-]{36}$/i.test(input.customerId)
@@ -229,7 +228,7 @@ export async function approveStripeCustomerIdentityBatchAction(input: {
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account.", results: [] as Array<{ account: StripeSubscriptionAccount; providerCustomerReference: string; ok: boolean; error?: string; code?: string }> };
   const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
-  if (!context || input.organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) {
+  if (!context || context.organisation.slug !== "madhouse-gym" || !["owner", "gym_admin"].includes(context.role)) {
     return { ok: false as const, error: "Only Madhouse owners and authorised managers can approve Stripe customer matches.", results: [] as Array<{ account: StripeSubscriptionAccount; providerCustomerReference: string; ok: boolean; error?: string; code?: string }> };
   }
   if (typeof input.reason !== "string") return { ok: false as const, error: "Enter review evidence and a reason (10–500 characters).", results: [] as Array<{ account: StripeSubscriptionAccount; providerCustomerReference: string; ok: boolean; error?: string; code?: string }> };
@@ -270,7 +269,7 @@ export async function readStripeMembershipReconciliationAction(organisationId: s
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account." };
   const context = await resolveClubOrganisationContext(client, user.id, organisationId);
-  if (!context || organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) {
+  if (!context || context.organisation.slug !== "madhouse-gym" || !["owner", "gym_admin"].includes(context.role)) {
     return { ok: false as const, error: "Only Madhouse owners and authorised managers can view this reconciliation." };
   }
   let snapshot;
@@ -360,7 +359,7 @@ export async function importStripeFinancialHistoryAction(input: { organisationId
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account." };
   const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
-  if (!context || input.organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) {
+  if (!context || context.organisation.slug !== "madhouse-gym" || !["owner", "gym_admin"].includes(context.role)) {
     return { ok: false as const, error: "Only Madhouse owners and authorised managers can import Stripe history." };
   }
   if (typeof input.reason !== "string") return { ok: false as const, error: "Enter the reconciliation evidence and reason (10–500 characters)." };

@@ -9,7 +9,8 @@ const diagnostic = readFileSync("supabase/diagnostics/2026-12-03-stripe-identity
 
 test("Stripe membership read requires authorised Madhouse management and exact provider references", () => {
   assert.match(action, /\["owner", "gym_admin"\]\.includes\(context\.role\)/);
-  assert.match(action, /organisationId !== MADHOUSE_ORGANISATION_ID/);
+  assert.match(action, /context\.organisation\.slug !== "madhouse-gym"/);
+  assert.match(action, /\["owner", "gym_admin"\]\.includes\(context\.role\)/);
   assert.match(action, /provider_subscription_reference === row\.id/);
   assert.match(action, /provider_customer_reference === customerId/);
   assert.match(action, /localMatchState: exact\.length === 1 \? "matched"/);

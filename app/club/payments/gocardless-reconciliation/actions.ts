@@ -3,7 +3,6 @@
 import { adminSupabase } from "@/lib/supabase-admin";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext } from "@/lib/club-server-context";
-import { MADHOUSE_ORGANISATION_ID } from "@/lib/stripe-live-test";
 import { buildGoCardlessMandateOnlyCandidates, classifyGoCardlessMatches, groupGoCardlessProviderRecords, GoCardlessAccountReadError, normalizeGoCardlessImportSourceRow, prepareGoCardlessFinancialImport, readGoCardlessAccountConfig, resolveGoCardlessImportCustomerIdentity, retrieveGoCardlessAccountResources, type GoCardlessAccountKey, type GoCardlessImportSourceRow, type GoCardlessLocalReference } from "@/lib/gocardless-account-reconciliation";
 
 type AccountStatus = { account: GoCardlessAccountKey; configured: boolean; resources?: { customers: number; mandates: number; subscriptions: number; payments: number }; reads?: Awaited<ReturnType<typeof retrieveGoCardlessAccountResources>>["reads"]; error?: string };
@@ -155,7 +154,7 @@ export async function readGoCardlessReconciliationAction(organisationId: string)
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account." };
   const context = await resolveClubOrganisationContext(client, user.id, organisationId);
-  if (!context || organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) {
+  if (!context || context.organisation.slug !== "madhouse-gym" || !["owner", "gym_admin"].includes(context.role)) {
     return { ok: false as const, error: "Only Madhouse owners and authorised managers can view this reconciliation." };
   }
 
@@ -362,7 +361,7 @@ export async function importGoCardlessFinancialTransactions(input: { organisatio
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account." };
   const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
-  if (!context || input.organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) {
+  if (!context || context.organisation.slug !== "madhouse-gym" || !["owner", "gym_admin"].includes(context.role)) {
     return { ok: false as const, error: "Only Madhouse owners and authorised managers can import provider transaction records." };
   }
   const reason = input.reason.trim();
@@ -419,7 +418,7 @@ export async function approveMandateOnlyGoCardlessMappings(input: {
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account." };
   const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
-  if (!context || input.organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) {
+  if (!context || context.organisation.slug !== "madhouse-gym" || !["owner", "gym_admin"].includes(context.role)) {
     return { ok: false as const, error: "Only Madhouse owners and authorised managers can approve these mappings." };
   }
   const reason = input.reason.trim();
@@ -495,7 +494,7 @@ export async function registerExternalGoCardlessArrangement(input: {
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account." };
   const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
-  if (!context || input.organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) return { ok: false as const, error: "Only Madhouse owners and authorised managers can register a verified arrangement." };
+  if (!context || context.organisation.slug !== "madhouse-gym" || !["owner", "gym_admin"].includes(context.role)) return { ok: false as const, error: "Only Madhouse owners and authorised managers can register a verified arrangement." };
   const reason = input.reason.trim();
   if (reason.length < 10 || reason.length > 500) return { ok: false as const, error: "Enter the verification evidence and reason (10–500 characters)." };
   if (!input.providerPlanReference && (!input.importedCustomerId || input.customerId !== input.importedCustomerId)) {
@@ -581,7 +580,7 @@ export async function approveGoCardlessCustomerIdentity(input: {
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account." };
   const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
-  if (!context || input.organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) return { ok: false as const, error: "Only Madhouse owners and authorised managers can approve provider customer links." };
+  if (!context || context.organisation.slug !== "madhouse-gym" || !["owner", "gym_admin"].includes(context.role)) return { ok: false as const, error: "Only Madhouse owners and authorised managers can approve provider customer links." };
   const reason = input.reason.trim();
   if (reason.length < 10 || reason.length > 500) return { ok: false as const, error: "Enter the evidence reviewed and reason (10–500 characters)." };
   const evidence = await readIdentityEvidence(input.organisationId);
@@ -611,7 +610,7 @@ export async function bulkApproveGoCardlessCustomerIdentities(input: {
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account." };
   const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
-  if (!context || input.organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) return { ok: false as const, error: "Only Madhouse owners and authorised managers can approve provider customer links." };
+  if (!context || context.organisation.slug !== "madhouse-gym" || !["owner", "gym_admin"].includes(context.role)) return { ok: false as const, error: "Only Madhouse owners and authorised managers can approve provider customer links." };
   const reason = input.reason.trim();
   if (reason.length < 10 || reason.length > 500 || !input.selections.length || input.selections.length > 500) return { ok: false as const, error: "The reviewed candidate batch or audit reason is invalid." };
   const evidence = await readIdentityEvidence(input.organisationId);
@@ -685,7 +684,7 @@ export async function importVerifiedGoCardlessHistoricalPayment(input: {
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account." };
   const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
-  if (!context || input.organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) return { ok: false as const, error: "Only Madhouse owners and authorised managers can import payment evidence." };
+  if (!context || context.organisation.slug !== "madhouse-gym" || !["owner", "gym_admin"].includes(context.role)) return { ok: false as const, error: "Only Madhouse owners and authorised managers can import payment evidence." };
   const reason = input.reason.trim();
   if (reason.length < 10 || reason.length > 500 || !/^\d{4}-\d{2}-\d{2}$/.test(input.coverageStart) || !/^\d{4}-\d{2}-\d{2}$/.test(input.coverageEnd) || !/^PM[A-Za-z0-9_-]+$/.test(input.paymentReference)) return { ok: false as const, error: "Enter a valid payment, coverage period and evidence reason." };
   try {
@@ -733,7 +732,7 @@ export async function registerPendingGoCardlessPayment(input: {
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account." };
   const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
-  if (!context || input.organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) return { ok: false as const, error: "Only Madhouse owners and authorised managers can register a pending payment." };
+  if (!context || context.organisation.slug !== "madhouse-gym" || !["owner", "gym_admin"].includes(context.role)) return { ok: false as const, error: "Only Madhouse owners and authorised managers can register a pending payment." };
   const reason = input.reason.trim();
   if (reason.length < 10 || reason.length > 500 || !/^PM[A-Za-z0-9_-]+$/.test(input.paymentReference)) return { ok: false as const, error: "Enter provider evidence and a reason (10–500 characters)." };
   try {
@@ -779,7 +778,7 @@ export async function linkVerifiedGoCardlessArrangement(input: {
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in with an authorised Club management account." };
   const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
-  if (!context || input.organisationId !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)) {
+  if (!context || context.organisation.slug !== "madhouse-gym" || !["owner", "gym_admin"].includes(context.role)) {
     return { ok: false as const, error: "Only Madhouse owners and authorised managers can link a verified arrangement." };
   }
   const reason = input.reason.trim();

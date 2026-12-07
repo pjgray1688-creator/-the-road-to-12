@@ -6,6 +6,7 @@ import { adminSupabase } from "@/lib/supabase-admin";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
 import { reconcileControlledStripeLiveTestWebhook } from "@/lib/stripe-live-test";
 import { existingMemberStripeEventPayload } from "@/lib/stripe-existing-member-events";
+import { isExternallyManagedStripePayment } from "@/lib/stripe-external-origin";
 
 export const runtime = "nodejs";
 
@@ -47,6 +48,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Stripe membership payment event could not be recorded" }, { status: 500 });
     }
   }
+  // Club Manager's Connect collections are initiated and owned by that
+  // system. Their signed events must not be matched to an R12 joining request
+  // or change an R12 member's payment, subscription, or access state.
+  if (isExternallyManagedStripePayment(event)) {
+    console.info("[stripe-webhook] externally managed Connect payment acknowledged without R12 mutation", {
+      eventId: event.id,
+      eventType: event.type,
+      applicationId: event.data.object.application,
+      applicationFeeAmount: event.data.object.application_fee_amount,
+    });
+    return new NextResponse(null, { status: 204 });
+  }
   let parsed = stripeMembershipEvent(event as unknown as Parameters<typeof stripeMembershipEvent>[0]);
   if (!parsed) return new NextResponse(null, { status: 204 });
   try {
@@ -77,6 +90,18 @@ export async function POST(request: NextRequest) {
       p_merchant_entity: config.entity, p_account_id: config.accountId,
     });
     if (error) throw error;
+    const admin = adminSupabase();
+    const { error: fulfilmentError } = await admin.rpc("club_activate_verified_stripe_join", {
+      p_request_id: parsed.requestId,
+    });
+    if (fulfilmentError) throw fulfilmentError;
+    const { error: financeError } = await admin.rpc("club_record_stripe_join_financial_event", {
+      p_request_id: parsed.requestId,
+      p_provider_event_key: event.id,
+      p_merchant_entity: config.entity,
+      p_account_id: config.accountId,
+    });
+    if (financeError) throw financeError;
     return new NextResponse(null, { status: 204 });
   } catch {
     console.error("[stripe-webhook] signed joining event could not be recorded", { eventId: event.id, eventType: event.type });
