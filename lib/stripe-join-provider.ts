@@ -37,7 +37,6 @@ export function buildExistingMemberSetupCheckoutBody(input: { setupId: string; m
     "payment_method_types[0]": "card",
     "consent_collection[payment_method_reuse_agreement][position]": "auto",
     "custom_text[submit][message]": consent,
-    "setup_intent_data[usage]": "off_session",
     "setup_intent_data[description]": consent,
     "setup_intent_data[metadata][existing_membership_setup_id]": input.setupId,
     "setup_intent_data[metadata][member_id]": input.memberId,

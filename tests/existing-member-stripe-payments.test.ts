@@ -10,7 +10,7 @@ test("existing-member payment-method setup is a setup-only off-session authoriza
   const setupExpiry = Number(body.get("expires_at")) * 1000;
   assert.ok(setupExpiry > Date.now() + 11 * 60 * 60 * 1000 && setupExpiry <= Date.now() + 12 * 60 * 60 * 1000);
   assert.equal(body.get("customer"), "cus_12345");
-  assert.equal(body.get("setup_intent_data[usage]"), "off_session");
+  assert.equal(body.has("setup_intent_data[usage]"), false);
   assert.equal(body.get("consent_collection[payment_method_reuse_agreement][position]"), "auto");
   assert.match(body.get("custom_text[submit][message]") ?? "", /£32\.50 each month; first collection 20 Dec 2026/);
   assert.equal(body.get("setup_intent_data[metadata][amount_minor]"), "3250");
