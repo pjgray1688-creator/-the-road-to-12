@@ -68,7 +68,7 @@ export async function createExistingMemberCardSetupAction(input: { organisationI
     revalidatePath(`/club/members/${encodeURIComponent(input.customerId)}`);
     return { ok: true, url: session.url, flowId: flow.flow_id, message: "Card setup link created. This authorises a card only; it does not start recurring billing." };
   } catch (error) {
-    const source = error && typeof error === "object" ? error as { name?: unknown; code?: unknown; safe?: { status?: unknown; code?: unknown; type?: unknown; missingPermission?: unknown } } : {};
+    const source = error && typeof error === "object" ? error as { name?: unknown; code?: unknown; safe?: { status?: unknown; code?: unknown; type?: unknown; parameter?: unknown; missingPermission?: unknown } } : {};
     console.error("[club.existing_member_stripe_setup] failed", {
       stage,
       errorName: typeof source.name === "string" ? source.name : "Error",
@@ -76,6 +76,7 @@ export async function createExistingMemberCardSetupAction(input: { organisationI
       stripeStatus: Number.isInteger(source.safe?.status) ? source.safe?.status : undefined,
       stripeCode: typeof source.safe?.code === "string" ? source.safe.code : undefined,
       stripeType: typeof source.safe?.type === "string" ? source.safe.type : undefined,
+      stripeParameter: typeof source.safe?.parameter === "string" ? source.safe.parameter : undefined,
       stripeMissingPermission: typeof source.safe?.missingPermission === "string" ? source.safe.missingPermission : undefined,
     });
     return { ok: false, error: safeError() };

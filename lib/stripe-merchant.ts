@@ -50,6 +50,7 @@ export type StripeSafeApiError = {
   status: number;
   type?: string;
   code?: string;
+  parameter?: string;
   missingPermission?: string;
 };
 
@@ -73,6 +74,11 @@ const STRIPE_REQUEST_TIMEOUT_MS = 12_000;
 
 function safeStripeIdentifier(value: unknown): string | undefined {
   return typeof value === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(value) ? value : undefined;
+}
+
+function safeStripeParameter(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.length > 160) return undefined;
+  return /^[a-z][a-z0-9_]*(?:\[[a-z][a-z0-9_]*\])*$/.test(value) ? value : undefined;
 }
 
 function safeStripePermission(value: unknown): string | undefined {
@@ -288,6 +294,7 @@ export async function stripeMerchantRequest<T>(
       status: response.status,
       type: safeStripeIdentifier(error?.type),
       code: safeStripeIdentifier(error?.code),
+      parameter: safeStripeParameter(error?.param),
       missingPermission: permissionValues.map(safeStripePermission).find(Boolean),
     });
   }
