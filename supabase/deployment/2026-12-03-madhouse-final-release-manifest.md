@@ -28,6 +28,10 @@ The dates are filenames, not a recommendation to replay chronology. Dependency o
 
 The isolated schedule materialization migration SHA-256 is `2b736c498d502efea4d5dc52bb769905169bba5a20d1a70512304576cab5eccc`. This is an acceptance artifact only and is not cleared for Production.
 
+## Required Production application correction: Club Manager Stripe Connect events
+
+The Production application release must include `lib/stripe-external-origin.ts` and its call site in `app/api/webhooks/stripe/route.ts`, with regression coverage from `tests/stripe-external-origin.test.ts`. After valid Franchise webhook signature, configured-mode and merchant-account checks, PaymentIntent success, failure and processing events carrying a valid Stripe Connect `application` reference and positive `application_fee_amount` are acknowledged with HTTP 204 without being parsed as R12 joins or mutating R12 membership, subscription, billing or access state. Ordinary R12 events and other event types continue through their existing handlers. This is an application-code correction; it adds no SQL migration. It is required in the Production code release but this manifest entry does not authorize a Production deployment.
+
 For generic isolated Stripe recovery acceptance, use `supabase/deployment/2027-03-10-stripe-recovery-isolated-migrations.txt` (orders 17–18 only). The ABE correction at order 19 is a Production evidence artifact and must never be applied to generic isolated test data.
 
 ## SQL artifacts

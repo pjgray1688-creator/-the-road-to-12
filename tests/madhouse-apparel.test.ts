@@ -21,7 +21,7 @@ test("import is exact, manual, idempotent and never creates inventory", () => {
   assert.match(migration, /array\['S','M','L','XL','2XL','3XL','4XL','5XL'\]/);
   assert.match(migration, /availability_source":"manual"/);
   assert.match(migration, /stock_tracked[^\n]+false/);
-  assert.match(migration, /on conflict \(organisation_id,supplier_id,supplier_sku\)/);
+  assert.match(migration, /on conflict \(organisation_id,supplier_id,import_identity\) where import_identity is not null/);
   assert.doesNotMatch(migration, /insert into public\.club_inventory|insert into public\.club_stock_movements/);
 });
 
