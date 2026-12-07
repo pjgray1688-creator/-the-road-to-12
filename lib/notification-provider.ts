@@ -8,6 +8,7 @@ export type NotificationEnvelope = {
   id: string;
   recipientEmail: string;
   sender: NotificationSender;
+  senderAddress?: string;
   subject: string;
   text: string;
   html: string;
@@ -69,7 +70,10 @@ export async function deliverNotification(_envelope: NotificationEnvelope): Prom
       return { ok: false, state: "unavailable", code: "smtp_configuration_incomplete", message: "SMTP delivery is not configured completely.", retryable: false };
     }
     try {
-      const result = await sendSmtpMessage(_envelope);
+      const madhouseEnvelope = _envelope.sender === "apparel"
+        ? { ..._envelope, senderName: "Madhouse Gym", senderAddress: "contact@madhousegym.online", replyTo: { name: "Madhouse Gym", address: "contact@madhousegym.online" } }
+        : _envelope;
+      const result = await sendSmtpMessage(madhouseEnvelope);
       return { ok: true, provider: result.provider, reference: result.reference };
     } catch (error) {
       const source = error as { deliveryCode?: unknown; retryable?: unknown };

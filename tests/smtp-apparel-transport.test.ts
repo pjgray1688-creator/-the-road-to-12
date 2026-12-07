@@ -47,7 +47,7 @@ function withSmtpEnvironment(run: () => Promise<void> | void) {
     R12_EMAIL_FROM_MEMBERS: "members@r12.live", R12_EMAIL_FROM_STAFF: "staff@r12.live", R12_EMAIL_FROM_BILLING: "accounts@r12.live",
     MADHOUSE_APPAREL_SMTP_HOST: "mail.spacemail.com", MADHOUSE_APPAREL_SMTP_PORT: "465", MADHOUSE_APPAREL_SMTP_SECURE: "true",
     MADHOUSE_APPAREL_SMTP_USERNAME: "apparel-user", MADHOUSE_APPAREL_SMTP_PASSWORD: "apparel-password",
-    MADHOUSE_APPAREL_EMAIL_FROM: "contact@madhousegym.online", MADHOUSE_APPAREL_EMAIL_FROM_NAME: "Madhouse Apparel",
+    MADHOUSE_APPAREL_EMAIL_FROM: "contact@madhousegym.online", MADHOUSE_APPAREL_EMAIL_FROM_NAME: "Madhouse Gym",
   });
   delete process.env.MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED;
   return Promise.resolve().then(run).finally(() => {
