@@ -20,6 +20,11 @@ export type StripeExistingMemberCheckoutSession = {
   metadata?: Record<string, string>;
 };
 
+export type StripeMemberPaymentMethod = {
+  id: string; type: string; customer: string | null;
+  card?: { brand?: string; last4?: string; exp_month?: number; exp_year?: number } | null;
+};
+
 export function buildExistingMemberSetupCheckoutBody(input: { setupId: string; memberId: string; membershipId: string; stripeCustomerId: string; amountMinor: number; currency: string; frequency: "weekly" | "monthly" | "quarterly" | "annual"; nextDueAt: string; successUrl: string; cancelUrl: string }) {
   if (!/^cus_[A-Za-z0-9]+$/.test(input.stripeCustomerId) || !input.setupId || !input.memberId || !input.membershipId
     || !Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0 || !/^[A-Z]{3}$/.test(input.currency)
@@ -101,6 +106,29 @@ export function createExistingMemberStripeCustomer(input: { customerId: string; 
   return (async () => {
     await verifyStripeMerchantAccount(entity, fetcher);
     return stripeMerchantRequest<{ id: string; email?: string }>(entity, "/customers", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `r12-existing-member-customer-${input.customerId}` }, body }, fetcher);
+  })();
+}
+
+export function retrieveExistingMemberStripePaymentMethod(paymentMethodId: string, fetcher?: typeof fetch) {
+  if (!/^pm_[A-Za-z0-9]+$/.test(paymentMethodId)) throw new Error("A verified member card reference is required");
+  const entity = stripeMerchantForCategory("gym_membership");
+  const config = readStripeMerchantConfig(entity); assertStripeLiveCheckoutEnabled(entity, config.mode);
+  return (async () => {
+    await verifyStripeMerchantAccount(entity, fetcher);
+    return stripeMerchantRequest<StripeMemberPaymentMethod>(entity, `/payment_methods/${encodeURIComponent(paymentMethodId)}`, {}, fetcher);
+  })();
+}
+
+export function replaceExistingMemberStripeSubscriptionPaymentMethod(input: { subscriptionId: string; paymentMethodId: string; flowId: string }, fetcher?: typeof fetch) {
+  if (!/^sub_[A-Za-z0-9]+$/.test(input.subscriptionId) || !/^pm_[A-Za-z0-9]+$/.test(input.paymentMethodId) || !/^[0-9a-f-]{36}$/i.test(input.flowId)) throw new Error("A verified Stripe subscription and card are required");
+  const entity = stripeMerchantForCategory("gym_membership");
+  const config = readStripeMerchantConfig(entity); assertStripeLiveCheckoutEnabled(entity, config.mode);
+  return (async () => {
+    await verifyStripeMerchantAccount(entity, fetcher);
+    const body = new URLSearchParams({ default_payment_method: input.paymentMethodId });
+    return stripeMerchantRequest<{ id: string; customer: string; default_payment_method: string | { id: string } | null; status: string }>(entity, `/subscriptions/${encodeURIComponent(input.subscriptionId)}`, {
+      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `r12-existing-member-card-replacement-${input.flowId}` }, body,
+    }, fetcher);
   })();
 }
 

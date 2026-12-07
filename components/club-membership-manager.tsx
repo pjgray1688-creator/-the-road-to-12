@@ -5,21 +5,21 @@ import { useRouter } from "next/navigation";
 import type { ClubProduct, OrganisationLocation } from "@/lib/club";
 import { recordExistingMembershipCashPaymentAction, updateClubMembershipAction } from "@/app/club/members/actions";
 import { formatClubDate, membershipPaidThroughDateInput } from "@/lib/club-date-display";
-import { ClubExistingMemberStripePayments } from "@/components/club-existing-member-stripe-payments";
+import { ClubExistingMemberStripePayments, type ExistingMemberStripeFlow } from "@/components/club-existing-member-stripe-payments";
 import styles from "./club-member-management.module.css";
 
 type Payment = { id: string; kind: string; method?: string; state?: string; amount_minor: number; currency: string; payment_received_at?: string; external_reference?: string; paid_through_date?: string; evidence_note?: string };
 export type MembershipManagementDetail = {
   id: string; product_id: string; product_name: string; product_kind: string; billing: string; is_lifetime: boolean;
   status: "active" | "paused" | "expired" | "cancelled"; starts_at: string; ends_at?: string | null; source: string;
-  billing_arrangement?: { provider_type?: string; payment_method_family?: string; state?: string; provider_subscription_reference?: string; next_due_at?: string; frequency?: string } | null;
+  billing_arrangement?: { provider_type?: string; payment_method_family?: string; state?: string; provider_subscription_reference?: string | null; provider_payment_method_reference?: string | null; next_due_at?: string; frequency?: string; amount_minor?: number; currency?: string; stripe_merchant_entity?: string | null; stripe_account_id?: string | null; provider_authority_state?: string; collection_status?: string; collection_control?: string } | null;
   payments: Payment[]; shared_contract: boolean; has_billing_obligation: boolean;
 };
 
 const today = () => new Date().toISOString().slice(0, 10);
 const money = (amount: number, currency: string) => new Intl.NumberFormat("en-GB", { style: "currency", currency: currency || "GBP" }).format(amount / 100);
 
-export function ClubMembershipManager({ organisationId, customerId, detail, products, locations, canManage, canRecordCash, obligations, canTakePayment, canManageStripePayments = canManage }: { organisationId: string; customerId: string; detail: MembershipManagementDetail; products: ClubProduct[]; locations: OrganisationLocation[]; canManage: boolean; canRecordCash: boolean; obligations: Array<{ id: string; membership_id?: string; amount_minor: number; currency: string; state: string; next_due_at: string }>; canTakePayment: boolean; canManageStripePayments?: boolean }) {
+export function ClubMembershipManager({ organisationId, customerId, detail, products, locations, canManage, canRecordCash, obligations, canTakePayment, canManageStripePayments = canManage, stripeSetupFlows = [], allowSyntheticHandover = false }: { organisationId: string; customerId: string; detail: MembershipManagementDetail; products: ClubProduct[]; locations: OrganisationLocation[]; canManage: boolean; canRecordCash: boolean; obligations: Array<{ id: string; membership_id?: string; amount_minor: number; currency: string; state: string; next_due_at: string }>; canTakePayment: boolean; canManageStripePayments?: boolean; stripeSetupFlows?: ExistingMemberStripeFlow[]; allowSyntheticHandover?: boolean }) {
   const [editing, setEditing] = useState(false); const [cashOpen, setCashOpen] = useState(false); const [paidThroughPreview, setPaidThroughPreview] = useState("");
   const [pending, startTransition] = useTransition(); const [message, setMessage] = useState(""); const router = useRouter();
   const [paymentKey, setPaymentKey] = useState(() => crypto.randomUUID());
@@ -85,7 +85,7 @@ export function ClubMembershipManager({ organisationId, customerId, detail, prod
       </form>}
     </div> : null}
     {detail.has_billing_obligation ? <p className="muted">This membership has a billing schedule. Record cash against its outstanding obligation so the schedule reconciles correctly.</p> : null}
-    <ClubExistingMemberStripePayments organisationId={organisationId} customerId={customerId} membershipId={detail.id} activeMembership={detail.status === "active"} lifetime={detail.is_lifetime} obligations={obligations} canManage={canManageStripePayments && !detail.shared_contract} canTakePayment={canTakePayment} />
+    <ClubExistingMemberStripePayments organisationId={organisationId} customerId={customerId} membershipId={detail.id} activeMembership={detail.status === "active"} lifetime={detail.is_lifetime} obligations={obligations} canManage={canManageStripePayments && !detail.shared_contract} canTakePayment={canTakePayment} arrangement={detail.billing_arrangement} setupFlows={stripeSetupFlows} allowSyntheticHandover={allowSyntheticHandover} />
     {detail.shared_contract ? <p className="muted">Payments are managed through the verified shared payer agreement.</p> : null}
     {detail.payments.length ? <details className={styles.paymentHistory}><summary>Payment history <span>{detail.payments.length}</span></summary><div>{detail.payments.map(payment => <div className="club-detail-row" key={`${payment.kind}:${payment.id}`}><span>{payment.method ?? payment.kind} · {payment.state ?? "recorded"}<small>{payment.payment_received_at ? new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", dateStyle: "medium", timeStyle: "short" }).format(new Date(payment.payment_received_at)) : "Date not recorded"}{payment.paid_through_date ? ` · Paid through ${formatClubDate(payment.paid_through_date)}` : ""}{payment.external_reference ? ` · Ref ${payment.external_reference}` : ""}{payment.evidence_note ? ` · ${payment.evidence_note}` : ""}</small></span><strong>{money(payment.amount_minor, payment.currency)}</strong></div>)}</div></details> : null}
     {message ? <p role="status" className="muted">{message}</p> : null}

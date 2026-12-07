@@ -5,7 +5,8 @@ import { retrieveStripeCharge, retrieveStripeInvoice } from "@/lib/stripe-join-p
 import { adminSupabase } from "@/lib/supabase-admin";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
 import { reconcileControlledStripeLiveTestWebhook } from "@/lib/stripe-live-test";
-import { existingMemberStripeEventPayload } from "@/lib/stripe-existing-member-events";
+import { existingMemberStripeEventPayload, existingMemberStripeSetupStatusEvent } from "@/lib/stripe-existing-member-events";
+import { retrieveExistingMemberStripePaymentMethod } from "@/lib/stripe-join-provider";
 import { isExternallyManagedStripePayment } from "@/lib/stripe-external-origin";
 
 export const runtime = "nodejs";
@@ -38,8 +39,43 @@ export async function POST(request: NextRequest) {
   // merchant-account-scoped events. Browser return URLs never grant authority.
   const existingMemberEvent = existingMemberStripeEventPayload(event, config.accountId);
   if (existingMemberEvent?.ignore) return new NextResponse(null, { status: 204 });
+  const setupStatusEvent = existingMemberStripeSetupStatusEvent(event, config.accountId);
+  if (setupStatusEvent) {
+    try {
+      const { error } = await adminSupabase().rpc("club_record_existing_member_stripe_setup_expiry", setupStatusEvent);
+      if (error) throw error;
+      return new NextResponse(null, { status: 204 });
+    } catch {
+      console.error("[stripe-webhook] signed existing-member setup status could not be recorded", { eventId: event.id, eventType: event.type });
+      return NextResponse.json({ error: "Stripe card setup status could not be recorded" }, { status: 500 });
+    }
+  }
   if (existingMemberEvent) {
     try {
+      if (event.type === "setup_intent.succeeded") {
+        const paymentMethodId = existingMemberEvent.rpc.p_payment_method_id;
+        const customerId = existingMemberEvent.rpc.p_customer_id;
+        if (!paymentMethodId || !customerId) throw new Error("Signed setup event is missing its member payment method");
+        const paymentMethod = await retrieveExistingMemberStripePaymentMethod(paymentMethodId);
+        if (paymentMethod.type !== "card" || paymentMethod.customer !== customerId || !paymentMethod.card
+          || !paymentMethod.card.brand || !paymentMethod.card.last4 || !paymentMethod.card.exp_month || !paymentMethod.card.exp_year) {
+          throw new Error("Stripe payment method does not match the signed member setup");
+        }
+        const { error: detailError } = await adminSupabase().rpc("club_store_existing_member_stripe_payment_method_details", {
+          p_flow_id: existingMemberEvent.rpc.p_flow_id,
+          p_stripe_event_id: event.id,
+          p_stripe_account_id: config.accountId,
+          p_customer_id: customerId,
+          p_setup_intent_id: existingMemberEvent.rpc.p_setup_intent_id,
+          p_payment_method_id: paymentMethod.id,
+          p_payment_method_type: paymentMethod.type,
+          p_card_brand: paymentMethod.card.brand,
+          p_card_last4: paymentMethod.card.last4,
+          p_card_exp_month: paymentMethod.card.exp_month,
+          p_card_exp_year: paymentMethod.card.exp_year,
+        });
+        if (detailError) throw detailError;
+      }
       const { error } = await adminSupabase().rpc("club_record_existing_member_stripe_event", existingMemberEvent.rpc);
       if (error) throw error;
       return new NextResponse(null, { status: 204 });

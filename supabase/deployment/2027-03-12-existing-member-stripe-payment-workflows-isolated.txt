@@ -3,6 +3,7 @@
 # provider customer identity, and March 11 Madhouse final release migrations.
 supabase/migrations/2027-02-08-club-six-digit-door-access-pins.sql
 supabase/migrations/2027-03-12-existing-member-stripe-payment-workflows.sql
+supabase/migrations/2027-03-18-existing-member-stripe-payment-management.sql
 supabase/migrations/2027-03-20-member-self-service-identity-resolution.sql
 supabase/migrations/2027-03-21-member-identity-authorization-order.sql
 supabase/migrations/2027-03-22-member-venue-access-status.sql

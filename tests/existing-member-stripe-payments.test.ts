@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildExistingMemberSetupCheckoutBody, buildExistingMembershipObligationCheckoutBody, buildExistingMemberSubscriptionBody, createExistingMemberStripeSetupSession } from "../lib/stripe-join-provider";
-import { existingMemberStripeEventPayload } from "../lib/stripe-existing-member-events";
+import { existingMemberStripeEventPayload, existingMemberStripeSetupStatusEvent } from "../lib/stripe-existing-member-events";
 
 test("existing-member payment-method setup is a setup-only off-session authorization with a verified customer", () => {
   const nextDueAt = "2026-12-20T00:00:00.000Z";
@@ -108,4 +108,15 @@ test("setup checkout return is not treated as payment confirmation and one-off w
     assert.equal(paid.rpc.p_currency, "GBP");
     assert.equal(paid.rpc.p_payment_status, "paid");
   }
+});
+
+test("signed setup cancellation and expiry are flow-scoped and permit a fresh retry", () => {
+  const flow = "22222222-2222-4222-8222-222222222222";
+  assert.deepEqual(existingMemberStripeSetupStatusEvent({ id: "evt_128", type: "checkout.session.expired", created: 1_800_000_000, data: { object: { id: "cs_123", mode: "setup", metadata: { existing_membership_setup_id: flow } } } }, "acct_123"), {
+    p_flow_id: flow, p_stripe_event_id: "evt_128", p_event_type: "checkout.session.expired", p_stripe_account_id: "acct_123", p_provider_object_id: "cs_123",
+  });
+  assert.deepEqual(existingMemberStripeSetupStatusEvent({ id: "evt_129", type: "setup_intent.canceled", created: 1_800_000_001, data: { object: { id: "seti_123", metadata: { existing_membership_setup_id: flow } } } }, "acct_123"), {
+    p_flow_id: flow, p_stripe_event_id: "evt_129", p_event_type: "setup_intent.canceled", p_stripe_account_id: "acct_123", p_provider_object_id: "seti_123",
+  });
+  assert.equal(existingMemberStripeSetupStatusEvent({ id: "evt_130", type: "checkout.session.expired", created: 1_800_000_002, data: { object: { id: "cs_124", mode: "payment", metadata: { existing_membership_setup_id: flow } } } }, "acct_123"), null);
 });

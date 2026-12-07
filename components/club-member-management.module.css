@@ -15,6 +15,92 @@
   background: #faf8fc;
 }
 
+.stripePaymentsHeading,
+.stripeCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stripeStatus {
+  color: #5b397a;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.stripeTerms {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #e8e0ee;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.stripeTerms > span,
+.stripeCard > span {
+  display: grid;
+  gap: 3px;
+}
+
+.stripeTerms small,
+.stripeCard small {
+  color: #716778;
+  font-size: 11px;
+}
+
+.stripeTerms strong,
+.stripeCard strong {
+  color: #241d2b;
+  font-size: 13px;
+}
+
+.stripeCard {
+  min-height: 54px;
+  padding: 10px 12px;
+  border: 1px solid #d7c9e1;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.stripeCard > span {
+  color: #241d2b;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.termsConfirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.termsConfirm input {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  margin: 1px 0 0;
+  accent-color: #6f36a5;
+}
+
+.paymentLink,
+.handoverActions {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #e8e0ee;
+}
+
+.flowHistory {
+  margin: 0;
+  color: #716778;
+  font-size: 12px;
+}
+
 .stripeActions {
   display: grid;
   gap: 10px;
@@ -27,6 +113,11 @@
 }
 
 .stripeActions textarea {
+  width: 100%;
+  min-width: 0;
+}
+
+.handoverActions textarea {
   width: 100%;
   min-width: 0;
 }

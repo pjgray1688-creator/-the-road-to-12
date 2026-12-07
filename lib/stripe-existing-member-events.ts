@@ -41,3 +41,22 @@ export function existingMemberStripeEventPayload(event: StripeMemberEvent, strip
     },
   };
 }
+
+export function existingMemberStripeSetupStatusEvent(event: StripeMemberEvent, stripeAccountId: string) {
+  if (event.type !== "checkout.session.expired" && event.type !== "setup_intent.canceled") return null;
+  const object = event.data?.object ?? {};
+  const metadata = object.metadata && typeof object.metadata === "object" ? object.metadata as Record<string, unknown> : {};
+  const flowId = stringValue(metadata.existing_membership_setup_id);
+  const objectId = stringValue(object.id);
+  if (!flowId || !uuid.test(flowId) || !/^evt_[A-Za-z0-9]+$/.test(event.id)
+    || !Number.isSafeInteger(event.created) || !/^acct_[A-Za-z0-9]+$/.test(stripeAccountId)
+    || (event.type === "checkout.session.expired" && (!objectId?.startsWith("cs_") || object.mode !== "setup"))
+    || (event.type === "setup_intent.canceled" && !objectId?.startsWith("seti_"))) return null;
+  return {
+    p_flow_id: flowId,
+    p_stripe_event_id: event.id,
+    p_event_type: event.type,
+    p_stripe_account_id: stripeAccountId,
+    p_provider_object_id: objectId,
+  };
+}

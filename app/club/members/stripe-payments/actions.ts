@@ -6,7 +6,7 @@ import { serverSupabase } from "@/lib/supabase-server";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { notificationConfig } from "@/lib/notification-provider";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
-import { createExistingMemberStripeCustomer, createExistingMemberStripeSetupSession, createExistingMembershipObligationCheckout, createExistingMemberStripeSubscription } from "@/lib/stripe-join-provider";
+import { createExistingMemberStripeCustomer, createExistingMemberStripeSetupSession, createExistingMembershipObligationCheckout, createExistingMemberStripeSubscription, replaceExistingMemberStripeSubscriptionPaymentMethod } from "@/lib/stripe-join-provider";
 
 type Result = { ok: true; url?: string; flowId?: string; message?: string } | { ok: false; error: string };
 const enabled = () => process.env.R12_EXISTING_MEMBER_STRIPE_PAYMENTS_ENABLED === "true";
@@ -38,13 +38,13 @@ async function prepareVerifiedStripeCustomer(auth: NonNullable<Awaited<ReturnTyp
   return stripeCustomer.id;
 }
 
-export async function createExistingMemberCardSetupAction(input: { organisationId: string; membershipId: string; customerId: string; idempotencyKey: string }): Promise<Result> {
+export async function createExistingMemberCardSetupAction(input: { organisationId: string; membershipId: string; customerId: string; idempotencyKey: string; confirmBillingTerms: boolean }): Promise<Result> {
   let stage = "configuration";
   try {
     if (!enabled()) return { ok: false, error: "Existing-member Stripe setup is disabled until its isolated release checks are approved." };
     stage = "staff_authorization";
     const auth = await manager(input); if (!auth) return { ok: false, error: "Authorised Madhouse management access is required." };
-    if (!/^[0-9a-f-]{36}$/i.test(input.membershipId) || !/^[0-9a-f-]{36}$/i.test(input.customerId) || !/^[0-9a-f-]{36}$/i.test(input.idempotencyKey)) return { ok: false, error: "Membership setup details are invalid." };
+    if (!/^[0-9a-f-]{36}$/i.test(input.membershipId) || !/^[0-9a-f-]{36}$/i.test(input.customerId) || !/^[0-9a-f-]{36}$/i.test(input.idempotencyKey) || input.confirmBillingTerms !== true) return { ok: false, error: "Confirm the displayed membership amount, billing frequency and next collection date before creating a link." };
     stage = "setup_flow_rpc";
     const staged = await auth.client.rpc("club_prepare_existing_member_stripe_card_setup", { p_organisation_id: input.organisationId, p_membership_id: input.membershipId, p_customer_id: input.customerId, p_idempotency_key: input.idempotencyKey });
     if (staged.error) return { ok: false, error: "An existing active membership and its current billing arrangement are required." };
@@ -60,6 +60,9 @@ export async function createExistingMemberCardSetupAction(input: { organisationI
     stage = "stripe_setup_checkout";
     const session = await createExistingMemberStripeSetupSession({ setupId: flow.flow_id, memberId: input.customerId, membershipId: input.membershipId, stripeCustomerId: customerId, amountMinor, currency, frequency: frequency as "weekly" | "monthly" | "quarterly" | "annual", nextDueAt, successUrl: `${origin}/club/payment-setup/complete?flow=${encodeURIComponent(flow.flow_id)}`, cancelUrl: `${origin}/club/payment-setup/cancelled?flow=${encodeURIComponent(flow.flow_id)}` });
     if (!session.url) return { ok: false, error: "Stripe did not return a secure card setup link." };
+    let stripeCheckoutOrigin: string;
+    try { stripeCheckoutOrigin = new URL(session.url).origin; } catch { return { ok: false, error: "Stripe returned an invalid card setup link." }; }
+    if (stripeCheckoutOrigin !== "https://checkout.stripe.com") return { ok: false, error: "Stripe returned an untrusted card setup link." };
     const config = readStripeMerchantConfig("madhouse_franchise");
     stage = "stripe_resource_store_rpc";
     const stored = await adminSupabase().rpc("club_store_existing_member_stripe_resource", { p_flow_id: flow.flow_id, p_stripe_account_id: config.accountId, p_checkout_session_id: session.id, p_checkout_url: session.url, p_customer_id: customerId, p_setup_intent_id: session.setup_intent ?? null });
@@ -101,11 +104,17 @@ export async function createExistingMemberObligationPaymentLinkAction(input: { o
   } catch { return { ok: false, error: safeError() }; }
 }
 
-export async function activateExistingMemberStripeRecurringAction(input: { organisationId: string; flowId: string; collectionStopEvidence: string }): Promise<Result> {
+export async function activateExistingMemberStripeRecurringAction(input: { organisationId: string; flowId: string; collectionStopEvidence: string; syntheticTest?: boolean }): Promise<Result> {
   try {
     if (!enabled()) return { ok: false, error: "Existing-member Stripe activation is disabled until isolated release checks are approved." };
     const auth = await manager(input); if (!auth) return { ok: false, error: "Authorised Madhouse management access is required." };
     if (!/^[0-9a-f-]{36}$/i.test(input.flowId) || input.collectionStopEvidence.trim().length < 10) return { ok: false, error: "Record evidence that the prior collection arrangement has stopped and its cutoff is confirmed." };
+    if (input.syntheticTest) {
+      const syntheticEvidence = "SYNTHETIC ACCEPTANCE ONLY — isolated Launch Testing fixture; no external collection exists, no genuine Club Manager evidence is represented, and no payment was submitted.";
+      if (process.env.VERCEL_ENV !== "preview" || input.organisationId !== "59a3cef9-13ce-4ce3-b231-8011d3c678d4" || input.collectionStopEvidence !== syntheticEvidence) return { ok: false, error: "Synthetic handover evidence is restricted to the isolated Launch Testing fixture." };
+      const recorded = await auth.client.rpc("club_record_isolated_synthetic_member_collection_handover", { p_organisation_id: input.organisationId, p_flow_id: input.flowId, p_evidence: syntheticEvidence });
+      if (recorded.error) return { ok: false, error: "The isolated synthetic handover record could not be validated. Recurring activation remains blocked." };
+    }
     const staged = await auth.client.rpc("club_prepare_existing_member_stripe_subscription_activation", { p_organisation_id: input.organisationId, p_flow_id: input.flowId, p_collection_stop_evidence: input.collectionStopEvidence.trim() });
     if (staged.error) return { ok: false, error: "Recurring activation is blocked until the member card and external collection handover are verified." };
     const flow = record(staged.data); if (!flow || typeof flow.flow_id !== "string") return { ok: false, error: safeError() };
@@ -116,6 +125,33 @@ export async function activateExistingMemberStripeRecurringAction(input: { organ
     if (stored.error) return { ok: false, error: "Stripe created a recurring resource, but R12 could not record it. Stop and escalate before retrying." };
     return { ok: true, flowId: flow.flow_id, message: "Recurring billing was requested for the existing agreed terms. Access and membership were not changed; the signed Stripe event must confirm activation." };
   } catch { return { ok: false, error: safeError() }; }
+}
+
+export async function replaceExistingMemberStripePaymentMethodAction(input: { organisationId: string; flowId: string }): Promise<Result> {
+  let stage = "staff_authorization";
+  try {
+    if (!enabled()) return { ok: false, error: "Existing-member Stripe payments are disabled until its isolated release checks are approved." };
+    const auth = await manager(input); if (!auth) return { ok: false, error: "Authorised Madhouse management access is required." };
+    if (!/^[0-9a-f-]{36}$/i.test(input.flowId)) return { ok: false, error: "The saved card authorisation could not be matched." };
+    stage = "replacement_preflight";
+    const prepared = await auth.client.rpc("club_prepare_existing_member_stripe_payment_method_replacement", { p_organisation_id: auth.context.organisation.id, p_flow_id: input.flowId });
+    if (prepared.error) return { ok: false, error: "A card can only replace the payment method on an active R12-managed Stripe subscription." };
+    const context = record(prepared.data);
+    if (!context || typeof context.stripe_subscription_id !== "string" || typeof context.stripe_payment_method_id !== "string") return { ok: false, error: safeError() };
+    stage = "stripe_payment_method_replace";
+    const updated = await replaceExistingMemberStripeSubscriptionPaymentMethod({ subscriptionId: context.stripe_subscription_id, paymentMethodId: context.stripe_payment_method_id, flowId: input.flowId });
+    const observedPaymentMethod = typeof updated.default_payment_method === "string" ? updated.default_payment_method : updated.default_payment_method?.id;
+    if (updated.id !== context.stripe_subscription_id || updated.customer !== context.stripe_customer_id || observedPaymentMethod !== context.stripe_payment_method_id) return { ok: false, error: "Stripe did not confirm the new default card. The current recurring arrangement was left unchanged." };
+    stage = "replacement_record";
+    const saved = await auth.client.rpc("club_confirm_existing_member_stripe_payment_method_replacement", { p_organisation_id: auth.context.organisation.id, p_flow_id: input.flowId, p_stripe_subscription_id: updated.id });
+    if (saved.error) return { ok: false, error: "Stripe confirmed the new card, but R12 could not finish recording the replacement. Retry this same action; no collection was started." };
+    revalidatePath(`/club/members`);
+    return { ok: true, flowId: input.flowId, message: "The saved card now applies to this existing Stripe arrangement. No collection was started." };
+  } catch (error) {
+    const source = error && typeof error === "object" ? error as { name?: unknown; code?: unknown; safe?: { status?: unknown; code?: unknown; type?: unknown; parameter?: unknown } } : {};
+    console.error("[club.existing_member_stripe_card_replacement] failed", { stage, errorName: typeof source.name === "string" ? source.name : "Error", supabaseCode: typeof source.code === "string" && /^[A-Z0-9]{2,8}$/.test(source.code) ? source.code : undefined, stripeStatus: Number.isInteger(source.safe?.status) ? source.safe?.status : undefined, stripeCode: typeof source.safe?.code === "string" ? source.safe.code : undefined, stripeType: typeof source.safe?.type === "string" ? source.safe.type : undefined, stripeParameter: typeof source.safe?.parameter === "string" ? source.safe.parameter : undefined });
+    return { ok: false, error: safeError() };
+  }
 }
 
 export async function emailExistingMemberStripeSetupAction(input: { organisationId: string; flowId: string }): Promise<Result> {
