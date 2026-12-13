@@ -129,7 +129,7 @@ test("management sending requires explicit confirmation and worker configuration
   assert.match(rendered.html, /madhouse-club-wide\.png/);
   assert.doesNotMatch(rendered.html, /brand\/r12-club-emblem\.png|>\s*\+\s*</);
   assert.match(rendered.html, /alt="Madhouse Gym × R12"/);
-  assert.match(rendered.html, /align="center"[^>]*>.*Madhouse joins R12/s);
+  assert.match(rendered.html, /<td align="left" style="padding:26px 20px 23px[^>]*>.*Madhouse joins R12/s);
   assert.match(rendered.html, /Madhouse joins R12/);
   assert.doesNotMatch(rendered.html, /MADHOUSE JOINS R12/);
   assert.match(rendered.html, /Rotherham &amp; Carlton/);

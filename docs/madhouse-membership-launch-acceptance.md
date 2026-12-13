@@ -47,11 +47,10 @@ The blocked invitation preview attempt was caused by `contact@madhousegym.online
 1. For the next authorised application deployment, confirm the deployed app commit, the four agreement variables, SMTP profile, `R12_EMAIL_PROVIDER=smtp`, `R12_APP_BASE_URL`, and allowlist entry above. Current Vercel Production variables have been staged; no Production application redeploy was triggered in this work.
 2. Sign in as an authorised Madhouse staff manager with `staff.permissions_manage`.
 3. Open `https://app.r12.live/club/staff/email-preview?org=fa44592a-1593-4ad3-a621-63a4a4bcbceb`.
-4. The fixed recipient test has already succeeded. Do not select **Send Madhouse Apparel test email** again.
+4. The Madhouse Apparel SMTP sender test already succeeded at 20:43 UTC on 13 December 2026. Do not select **Send Madhouse Apparel test email** again.
 5. The sender verification variable has now been deliberately set to `MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED=true` for the next deployment. This does not change the separate bulk-invitation, member-activation, public-joining, payment-collection, or door-access gates.
-6. If a later provider issue occurs, use the safe diagnostic code and provider dashboard. Never expose SMTP credentials or OTP values in logs.
-
-The screen also has an allowlisted sample-email control. Do not use that general recipient field for this acceptance; use the fixed Madhouse Apparel test control above.
+6. After the next R12 application deployment, send exactly one allowlisted **sample Madhouse member invitation** to the fixed test recipient `contact@madhousegym.online` using the sample invitation control. Confirm arrival, sender name/address, combined left-aligned logo, “Madhouse joins R12” headline, preserved invitation text, app download links, activation instructions and approved door-access wording. This is a test email only; do not select or send a genuine member invitation.
+7. If a later provider issue occurs, use the safe diagnostic code and provider dashboard. Never expose SMTP credentials or OTP values in logs.
 
 ## Acceptance checklist
 
