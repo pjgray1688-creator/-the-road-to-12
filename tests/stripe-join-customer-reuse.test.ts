@@ -21,12 +21,12 @@ test("restarted Checkout reuses its exact Stripe customer and does not ask Strip
     await createStripeCheckoutSession({
       requestId: "join_123", generation: 2, membershipProductId: "prod_r12", email: "verified@example.test",
       productName: "Standard Monthly", checkoutKind: "monthly_recurring", joiningFeeMinor: 2200,
-      recurringAmountMinor: 1499, upfrontAmountMinor: 3699, currency: "GBP", stripeCustomerId: "cus_existing123",
+      recurringAmountMinor: 2700, upfrontAmountMinor: 4900, currency: "GBP", stripeCustomerId: "cus_existing123",
       successUrl: "https://preview.r12.test/join/success", cancelUrl: "https://preview.r12.test/join/cancel",
     }, async (input, init) => {
       const request = new Request(String(input), init); requests.push(request);
       if (request.url.endsWith("/account")) return Response.json({ id: "acct_franchisefixture", company: { name: "Madhouse Franchise Limited" } });
-      return Response.json({ id: "cs_test_r12", url: "https://checkout.stripe.test/session", mode: "subscription", status: "open", payment_status: "unpaid", amount_total: 3699, payment_intent: null, customer: "cus_existing123", subscription: null });
+      return Response.json({ id: "cs_test_r12", url: "https://checkout.stripe.test/session", mode: "subscription", status: "open", payment_status: "unpaid", amount_total: 4900, payment_intent: null, customer: "cus_existing123", subscription: null });
     });
     const body = new URLSearchParams(await requests[1].text());
     assert.equal(body.get("customer"), "cus_existing123");
@@ -58,7 +58,7 @@ test("new customers remain created by the existing Checkout flow and live Franch
     process.env.STRIPE_FRANCHISE_MODE = "live";
     await assert.rejects(() => createStripeCheckoutSession({
       requestId: "join_live", generation: 1, membershipProductId: "prod_r12", email: "verified@example.test", productName: "Standard Monthly",
-      checkoutKind: "monthly_recurring", joiningFeeMinor: 0, recurringAmountMinor: 1499, upfrontAmountMinor: 1499, currency: "GBP",
+      checkoutKind: "monthly_recurring", joiningFeeMinor: 2200, recurringAmountMinor: 2700, upfrontAmountMinor: 4900, currency: "GBP",
       successUrl: "https://app.r12.live/ok", cancelUrl: "https://app.r12.live/no",
     }, fetch), /live Stripe Checkout is not enabled/);
   } finally { restore(original); }

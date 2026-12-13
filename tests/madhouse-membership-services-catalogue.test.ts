@@ -10,6 +10,7 @@ const joinForm = readFileSync("components/club-joining-form.tsx", "utf8");
 const household = readFileSync("components/club-membership-household.tsx", "utf8");
 const eligibility = readFileSync("components/club-membership-eligibility.tsx", "utf8");
 const memberActions = readFileSync("app/club/members/actions.ts", "utf8");
+const joinActions = readFileSync("app/club/join/actions.ts", "utf8");
 
 test("public catalogue includes the approved Off Peak recurring membership", () => {
   const memberships = madhouseCatalogue.filter(product => product.kind === "membership" && product.sellable);
@@ -20,12 +21,21 @@ test("public catalogue includes the approved Off Peak recurring membership", () 
     "Concession Monthly": 2200,
     "Off Peak": 1499,
     "Couples Membership": 4500,
-    "Yearly Membership": 25000,
+    "Yearly Membership": 27500,
   });
   assert.match(joinPage, /membershipRuleSummary/);
   assert.match(joinForm, /selectedProduct\.terms/);
   assert.match(membershipRuleSummary("Off Peak"), /10am–3pm and 10pm–3am the following morning/);
   assert.match(membershipRuleSummary("Off Peak"), /Europe\/London/);
+});
+
+test("Madhouse joining displays and charges server-configured catalogue prices and joining fees", () => {
+  assert.match(joinPage, /club_list_joinable_memberships/);
+  assert.match(joinPage, /priceMinor:\s*Number\(item\.price_minor\),\s*joiningFeeMinor:\s*Number\(item\.joining_fee_minor\s*\?\?\s*0\)/);
+  assert.match(joinActions, /joiningFeeMinor: context\.joining_fee_minor/);
+  assert.match(joinActions, /recurringAmountMinor: context\.first_period_minor/);
+  assert.match(joinActions, /upfrontAmountMinor: context\.upfront_amount_minor/);
+  assert.match(joinActions, /session\.amount_total !== context\.upfront_amount_minor/);
 });
 
 test("membership rules preserve the production catalogue and household limits", () => {
@@ -73,5 +83,5 @@ test("production compatibility binds actual names without renaming or repricing 
   for (const name of ["Gym Day Pass", "Week Pass", "Standard Monthly", "Concession Monthly", "Couples Membership", "Yearly Membership"]) assert.match(compatibilitySql, new RegExp(name));
   assert.doesNotMatch(compatibilitySql, /update public\.club_products|insert into public\.club_products|set name=/i);
   assert.doesNotMatch(compatibilitySql, /Off Peak/);
-  assert.match(compatibilitySql, /Yearly Membership',25000/);
+  assert.match(compatibilitySql, /Yearly Membership',27500/);
 });
