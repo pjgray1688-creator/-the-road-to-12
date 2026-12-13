@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { isExternallyManagedStripePayment } from "../lib/stripe-external-origin";
+import { isStripeCheckoutSessionId } from "../lib/stripe-session-id";
 
 const validExternalEvent = (type: string, object: Record<string, unknown> = {}) => ({
   type,
@@ -18,6 +19,15 @@ test("only signed Connect PaymentIntent states with a valid application fee are 
   assert.equal(isExternallyManagedStripePayment(validExternalEvent("invoice.payment_failed")), false);
 });
 
+test("Stripe Checkout Session validation accepts realistic test and live IDs only", () => {
+  assert.equal(isStripeCheckoutSessionId("cs_test_a1b2C3d4E5f6G7h8I9j0K1l2"), true);
+  assert.equal(isStripeCheckoutSessionId("cs_live_a1b2C3d4E5f6G7h8I9j0K1l2"), true);
+  assert.equal(isStripeCheckoutSessionId("cs_a1b2C3d4E5f6"), false);
+  assert.equal(isStripeCheckoutSessionId("cs_test_"), false);
+  assert.equal(isStripeCheckoutSessionId("pi_test_a1b2C3"), false);
+  assert.equal(isStripeCheckoutSessionId(null), false);
+});
+
 test("all non-mutating webhook acknowledgements require durable event classification", () => {
   const franchise = readFileSync("app/api/webhooks/stripe/route.ts", "utf8");
   const classes = readFileSync("app/api/webhooks/stripe/classes/route.ts", "utf8");
@@ -31,7 +41,13 @@ test("all non-mutating webhook acknowledgements require durable event classifica
   assert.match(classes, /non_class_event/);
   assert.match(commerce, /error\.code === "42501" && kind === "checkout_expired"/);
   assert.match(commerce, /club_record_stripe_webhook_classification/);
-  assert.match(migration, /provider_event_key text not null unique/);
+  assert.match(migration, /provider_event_key text not null check/);
+  assert.match(migration, /unique\(merchant_entity,processing_context,provider_event_key\)/);
+  assert.match(migration, /p_processing_context text/);
+  assert.match(migration, /p_object_id !~ '\^cs_\(test\|live\)_\[A-Za-z0-9\]\+\$'/);
+  assert.match(classes, /p_processing_context: "classes"/);
+  assert.match(commerce, /p_processing_context: "commerce"/);
+  assert.match(franchise, /p_processing_context: "franchise_connect"/);
   assert.match(migration, /auth\.role\(\) is distinct from 'service_role'/);
   assert.match(migration, /revoke all on function public\.club_record_stripe_webhook_classification[\s\S]*from public,anon,authenticated/);
   assert.doesNotMatch(migration, /update public\.(club_payment_attempts|club_memberships|club_orders|club_payments)/i);

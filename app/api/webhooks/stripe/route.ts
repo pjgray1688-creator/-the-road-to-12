@@ -29,8 +29,8 @@ export async function POST(request: NextRequest) {
   if (isExternallyManagedStripePayment(event as unknown as Parameters<typeof isExternallyManagedStripePayment>[0])) {
     const object = event.data.object as Record<string, unknown>;
     const { error } = await adminSupabase().rpc("club_record_stripe_webhook_classification", {
-      p_event_id: event.id, p_merchant_entity: "madhouse_franchise", p_classification: "external_connect_payment",
-      p_account_id: config.accountId, p_event_type: event.type, p_object_id: object.id,
+      p_event_id: event.id, p_merchant_entity: "madhouse_franchise", p_processing_context: "franchise_connect",
+      p_classification: "external_connect_payment", p_account_id: config.accountId, p_event_type: event.type, p_object_id: object.id,
       p_event_time: new Date(event.created * 1000).toISOString(),
       p_connect_application_id: object.application,
       p_application_fee_minor: object.application_fee_amount,

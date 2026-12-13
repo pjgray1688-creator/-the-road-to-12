@@ -16,7 +16,7 @@ select current_database() as database_name,
        to_regprocedure('public.club_record_class_stripe_event(text,text,uuid,uuid,text,text,integer,text,boolean,timestamptz)') as class_reconciler,
        to_regprocedure('public.club_record_stripe_membership_event_for_account(uuid,integer,text,text,timestamptz,text,text,text,text,text,text,integer,text,text,text,timestamptz,timestamptz,text,text)') as franchise_reconciler,
        to_regclass('public.club_stripe_webhook_classifications') as hotfix_classification_ledger,
-       to_regprocedure('public.club_record_stripe_webhook_classification(text,text,text,text,text,text,uuid,timestamptz,text,integer)') as hotfix_classification_rpc;
+       to_regprocedure('public.club_record_stripe_webhook_classification(text,text,text,text,text,text,text,uuid,timestamptz,text,integer)') as hotfix_classification_rpc;
 
 -- 2. Applied migration ledger. Compare each actual checksum with expected_checksum.
 -- Any baseline mismatch or a hotfix row with a different checksum is a stop.
@@ -24,7 +24,7 @@ with expected(migration_name,expected_checksum,purpose) as (values
   ('supabase/migrations/2027-01-12-two-stripe-merchant-isolation.sql','f89a058a73cb627720aca3246bae91c3be8a0e33fa08abc1a369b349fcc37c31','Commerce merchant/account isolation'),
   ('supabase/migrations/2027-01-09-madhouse-class-payments-and-register.sql','55e2fb75ebb130a6da06ba04c9eb07b235dadc114b42fb36627f75750e5a5fba','Classes payment reconciler'),
   ('supabase/migrations/2027-01-11-stripe-membership-subscriptions.sql','e09936d8991e337d65aa1ac4cbbaa56fbe25c088f9d9be0b1b706a8da8602f9e','Franchise membership event ledger'),
-  ('supabase/migrations/2026-12-13-stripe-webhook-classification-ledger.sql','d60e617a1aaa68944333f1d5e98e03585795cc7d36f8594edaf63b2504f1b602','Proposed hotfix migration; expected absent before release')
+  ('supabase/migrations/2026-12-13-stripe-webhook-classification-ledger.sql','dc8c856d2cfb14b486bb5399a42c9cf2ed31d227b95f8d7eb4eda3c7ca1a64de','Proposed hotfix migration; expected absent before release')
 )
 select e.migration_name,e.purpose,e.expected_checksum,l.checksum as installed_checksum,
        l.source,l.applied_at,

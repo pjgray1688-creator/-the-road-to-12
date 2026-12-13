@@ -7,6 +7,7 @@ import type { ClubClassBooking } from "@/lib/club-operations";
 import { createStripeClassCheckoutSession, expireStripeClassCheckoutSession, retrieveStripeClassCheckoutSession } from "@/lib/stripe-join-provider";
 import { StripeMerchantApiError, StripeMerchantNetworkError } from "@/lib/stripe-merchant";
 import { siteUrl } from "@/lib/site-url";
+import { isStripeCheckoutSessionId } from "@/lib/stripe-session-id";
 type Result = { ok: true; booking: ClubClassBooking } | { ok: false; error: string };
 const safeCode = (value: unknown) => typeof value === "string" && /^[0-9A-Z_]{1,64}$/.test(value) ? value : undefined;
 async function context() { const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser(); if (!user) return undefined; const organisation = await resolveClubOrganisationContext(client, user.id); return organisation ? { ...organisation, client, userId: user.id } : undefined; }
@@ -50,7 +51,7 @@ export async function bookMemberClassAction(input: { sessionId: string; funding:
       let unexposedCheckoutSessionId: string | undefined;
       try {
         const session = await createStripeClassCheckoutSession({ bookingId: booking.id, sessionId: booking.sessionId, amountMinor: Number(row.payment_amount_minor), currency: String(row.payment_currency), successUrl: `${siteUrl()}/club/classes?payment=returned`, cancelUrl: `${siteUrl()}/club/classes?payment=cancelled` });
-        if (typeof session.id === "string" && /^cs_(test|live)_[A-Za-z0-9]+$/.test(session.id)) unexposedCheckoutSessionId = session.id;
+        if (isStripeCheckoutSessionId(session.id)) unexposedCheckoutSessionId = session.id;
         checkoutStage = "stripe_session_validate";
         if (!session.id || !session.url || session.amount_total !== 1000 || session.payment_status !== "unpaid") throw new Error("class_session_contract_mismatch");
         checkoutStage = "class_booking_checkout_attach";

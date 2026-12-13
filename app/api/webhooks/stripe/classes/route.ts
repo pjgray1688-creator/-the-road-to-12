@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyStripeSignature } from "@/lib/join-provider-crypto";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
+import { isStripeCheckoutSessionId } from "@/lib/stripe-session-id";
 
 export const runtime = "nodejs";
 type StripeClassObject = {
@@ -30,7 +31,10 @@ export async function POST(request: NextRequest) {
   const session = event.data?.object;
   const bookingId = session?.metadata?.booking_id;
   const sessionId = session?.metadata?.session_id;
-  const checkoutEvent = session?.id?.startsWith("cs_");
+  const checkoutEvent = isStripeCheckoutSessionId(session?.id);
+  if (event.type.startsWith("checkout.session.") && !checkoutEvent) {
+    return NextResponse.json({ error: "Stripe Checkout Session ID is invalid" }, { status: 400 });
+  }
   const intentFailure = event.type === "payment_intent.payment_failed" && session?.id?.startsWith("pi_");
   if (!bookingId || !sessionId || (!checkoutEvent && !intentFailure)) {
     // Products & Services account-level event destinations also receive
@@ -40,7 +44,7 @@ export async function POST(request: NextRequest) {
     const hasPartialClassReference = Boolean(bookingId || sessionId);
     if (hasPartialClassReference) return NextResponse.json({ error: "Class checkout metadata is incomplete" }, { status: 400 });
     const { error } = await adminSupabase().rpc("club_record_stripe_webhook_classification", {
-      p_event_id: event.id, p_merchant_entity: "madhouse_products_services", p_classification: "non_class_event",
+      p_event_id: event.id, p_merchant_entity: "madhouse_products_services", p_processing_context: "classes", p_classification: "non_class_event",
       p_account_id: config.accountId, p_event_type: event.type, p_object_id: session?.id ?? null,
       p_attempt_id: typeof metadata.payment_attempt_id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(metadata.payment_attempt_id)
         ? metadata.payment_attempt_id : null,

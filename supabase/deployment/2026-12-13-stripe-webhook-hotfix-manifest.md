@@ -1,21 +1,22 @@
 # Production Stripe webhook hotfix
 
-Status: **prepared, not approved or deployed**. Candidate base is Production commit `8ead3d29737577b23d1294e172c1ce332edfb55a`, currently deployed as `dpl_AezAMuEK7dethGBANFTiTxxWGvpz` (`READY`, target `production`). This release is independent of the unfinished `launch/madhouse-final` integration release and does not include Preview commit `0fa63f9`.
+Status: **prepared; corrected candidate pending Production database migration and deployment**. Candidate base is Production commit `8ead3d29737577b23d1294e172c1ce332edfb55a`, currently deployed as `dpl_AezAMuEK7dethGBANFTiTxxWGvpz` (`READY`, target `production`). This release is independent of the unfinished `launch/madhouse-final` integration release and does not include Preview commit `0fa63f9`.
 
 ## Scope
 
 - Franchise: classify signed Connect PaymentIntent failure, success, and processing events in a durable provider-event ledger. Do not mutate R12 membership, payment, subscription, collection, or access state; Club Manager retains collection authority.
 - Products & Services Classes: durably classify events without class booking metadata as `non_class_event`; keep incomplete class metadata and failed class RPC processing as retryable errors.
-- Products & Services Commerce: preserve strict merchant/account/session matching. If an expired Checkout belongs to a missing or mismatched legacy attempt, record that classification and leave the order/payment attempt untouched.
+- Products & Services Commerce: preserve strict merchant/account/session matching. If an expired Checkout belongs to a missing or mismatched legacy attempt, record that classification and leave the order/payment attempt untouched. Classification idempotency is scoped by merchant and processing context, so the same provider event can be recorded once for Classes (`non_class_event`) and separately for Commerce (`commerce_attempt_missing` or `commerce_attempt_mismatch`).
+- Accept the actual Stripe Checkout Session formats `cs_test_…` and `cs_live_…` in the hotfix ledger, RPC, and relevant application validation.
 - No payment creation, live collection enablement, endpoint-secret changes, or credentials changes.
 
 ## One required migration
 
 1. Run `supabase/deployment/2026-12-13-stripe-webhook-hotfix-preflight.sql` against Production read-only and inspect the actual `r12_schema_migrations` ledger, the three reported Commerce attempts, and Class RPC state. The current session has no Production Supabase SQL connection, so the installed ledger has **not** been independently verified. Stop if the ledger is absent, either baseline checksum differs, the new migration is present with a different checksum, `club_payment_attempts` is absent, or a required reconciler is missing.
-2. Apply only `supabase/migrations/2026-12-13-stripe-webhook-classification-ledger.sql` after review/approval. SHA-256: `d60e617a1aaa68944333f1d5e98e03585795cc7d36f8594edaf63b2504f1b602`.
+2. Apply the corrected transactional migration and registration SQL supplied for this release. Migration SHA-256: `dc8c856d2cfb14b486bb5399a42c9cf2ed31d227b95f8d7eb4eda3c7ca1a64de`.
 3. Run `supabase/verification/2026-12-13-stripe-webhook-hotfix-postflight.sql`. Register the checksum only after its role/RLS/function checks pass, using `supabase/deployment/2026-12-13-stripe-webhook-classification-ledger-registration.sql`.
 
-The migration creates an append-only event classification ledger with a unique Stripe event key. It is inaccessible to anon, authenticated, and direct service-role table access; the narrowly validated `SECURITY DEFINER` RPC is executable by `service_role` only. It does not update any order, payment, membership, entitlement, or recurring arrangement.
+The migration creates an append-only event classification ledger with a unique key per merchant, processing context, and Stripe event. It is inaccessible to anon, authenticated, and direct service-role table access; the narrowly validated `SECURITY DEFINER` RPC is executable by `service_role` only. It does not update any order, payment, membership, entitlement, or recurring arrangement.
 
 ## Deploy and recovery sequence
 
