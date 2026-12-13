@@ -49,7 +49,7 @@ test("Madhouse paid-join welcome includes payment detail and the complete exact 
 });
 
 test("welcome preview reports missing terms clearly and failsafe validation rejects a changed snapshot", () => {
-  const migration = readFileSync("supabase/migrations/2027-03-24-madhouse-join-agreement-email-snapshots.sql", "utf8");
+  const migration = readFileSync("supabase/migrations/2027-03-27-production-madhouse-join-agreement-email-snapshots.sql", "utf8");
   const worker = readFileSync("app/api/internal/notification-worker/route.ts", "utf8");
   const preview = renderNotification({ templateKey: "madhouse_join_welcome", payload: { name: "Alex", testMode: true } });
   assert.equal(preview.termsValid, false);

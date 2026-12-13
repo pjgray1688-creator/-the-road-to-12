@@ -28,7 +28,7 @@ test("a test agreement is explicit and Preview-only; there is no generated or Pr
 });
 
 test("agreement acceptance is bound to the exact accepted content and queued welcome snapshot is immutable", () => {
-  const migrationPath = "supabase/migrations/2027-03-24-madhouse-join-agreement-email-snapshots.sql";
+  const migrationPath = "supabase/migrations/2027-03-27-production-madhouse-join-agreement-email-snapshots.sql";
   const migration = readFileSync(migrationPath, "utf8");
   const consolidated = readFileSync("supabase/deployment/2026-12-13-consolidated-production-release-manifest.md", "utf8");
   const actions = readFileSync("app/club/join/actions.ts", "utf8");

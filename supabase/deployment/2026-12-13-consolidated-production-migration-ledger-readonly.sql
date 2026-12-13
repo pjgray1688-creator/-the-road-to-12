@@ -77,7 +77,7 @@ with expected(migration_name, expected_checksum, release_role) as (values
   ('supabase/migrations/2027-03-10-commerce-reporting-category-history-and-stripe-recovery.sql','732ececfaa0c5cc8bd7fa61db037095bded2b59f0e157c41b5d3042f3d711bfc','CANDIDATE'),
   ('supabase/migrations/2027-03-03-madhouse-finance-reporting-rpcs.sql','dbfd5fe9103f5acd629379aa3e16fe8b70ad7890b6643bcd027a65e0d140fd23','CANDIDATE'),
   ('supabase/migrations/2027-03-12-existing-member-stripe-payment-workflows.sql','9fec86a8e942094fcb52b78ec02e4808fc5c0348ee16b847741d2500a3c259cc','ROLLOUT'),
-  ('supabase/migrations/2027-03-18-existing-member-stripe-payment-management.sql','315eeca2bf67c3e15af95fc78c7dc7f6ab3ef188f418d7e717ed6f23fa7e5f82','ROLLOUT'),
+  ('supabase/migrations/2027-03-26-production-existing-member-stripe-payment-management.sql','c685e2fe260a0b61192a3944760d233959560cf058747a13a36522dd3679d4fa','ROLLOUT'),
   ('supabase/migrations/2027-03-16-club-memberships-manage-role-capability.sql','203e33efe4881b09e908f54b11a4ebeaf7a9edcb37aad775efa078dc5863342e','ROLLOUT'),
   ('supabase/migrations/2027-03-17-membership-management-detail-installed-schema-compat.sql','0ad7bf4a3fad499367b2980ae4b46c8c9e70b77365ed26959e4bf69591f2b916','ROLLOUT'),
   ('supabase/migrations/2027-03-18-customer-profile-details-installed-schema-compat.sql','dcb9af595be9f2cb1c9e8f189e33a9a31bc3f14abfe68183d78a5a8f74d3efa4','ROLLOUT'),
@@ -86,12 +86,9 @@ with expected(migration_name, expected_checksum, release_role) as (values
   ('supabase/migrations/2027-03-21-member-identity-authorization-order.sql','0082ce4199c2701626a2c53ebf8a3e041e29781f8a403d65ab5ae4ef295c837e','ROLLOUT'),
   ('supabase/migrations/2027-03-22-member-venue-access-status.sql','7012f563a6f1cb00a0636e65f919242eccc579747cba7ce01b8a8702b6132b2a','ROLLOUT'),
   ('supabase/migrations/2027-03-13-glow-zone-stripe-customer-purchases.sql','cf456fa3333cdf6a13b0783bf44130313c854e2566a5eb43f81c4c1bc70fa84c','GATED_JOINING'),
-  ('supabase/migrations/2027-03-14-madhouse-membership-join-rowtype-fix.sql','ee9d11ce1dc1bfabf4fb88f1da499f70400af1417dbc1cd58e23881c09f45e40','GATED_JOINING'),
-  ('supabase/migrations/2027-03-15-madhouse-stripe-acceptance-corrections.sql','616c204ee9a5b00ae32d5ab7a0aeeca009c507f32877ee88f3ed5c77c0264576','GATED_JOINING'),
-  ('supabase/migrations/2027-03-16-stripe-membership-webhook-audit-context.sql','633753eb101dcbb6cedd2c780086f5d36ab12ea9056b796d681e3478a96e6875','GATED_JOINING'),
-  ('supabase/migrations/2027-03-17-stripe-initial-period-boundary-recovery.sql','cf27c8d4c8831d76df94063f7ec29bfb7b3d2df6d9ebb0bcb00377f9eab48057','GATED_JOINING'),
-  ('supabase/migrations/2027-03-18-madhouse-canonical-replay-reconciliation.sql','8a26211303de4d08d782c0462b60367fd2acf98ac1c1764aaac666c5767167ea','GATED_JOINING'),
-  ('supabase/migrations/2027-03-20-madhouse-membership-agreement-acceptance.sql','f642bacdb8ae22ca9367eb8833f5cc796dbdb7b80a74c061fc0ea0fbbd5c1a00','GATED_JOINING')
+  ('supabase/migrations/2027-03-24-production-madhouse-joining-stripe-finance.sql','770e39329cb104493a26de0929e6bc4c044e20dbcbacbf6e16b776e5001639d0','GATED_JOINING'),
+  ('supabase/migrations/2027-03-25-production-madhouse-membership-agreement-acceptance.sql','b19b1cef13f60082799a44e23163f2d52d114e3111a508ac78028cdde711ec6b','GATED_JOINING'),
+  ('supabase/migrations/2027-03-27-production-madhouse-join-agreement-email-snapshots.sql','cdb4eace0f83ae5d57d3c6a3f3e8ea08979b968086563f9357a2b94334d02f71','GATED_JOINING')
 )
 select e.release_role, e.migration_name, e.expected_checksum,
        m.checksum as installed_checksum, m.source, m.applied_at,
