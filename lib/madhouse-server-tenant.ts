@@ -17,7 +17,7 @@ function projectRef(env: InvitationTenantEnvironment): string | null {
 }
 
 /** Resolve the Madhouse tenant exclusively from trusted server deployment configuration. */
-export function madhouseInvitationOrganisationId(env: InvitationTenantEnvironment = process.env as InvitationTenantEnvironment): string | null {
+export function madhouseServerOrganisationId(env: InvitationTenantEnvironment = process.env as InvitationTenantEnvironment): string | null {
   const ref = projectRef(env);
   if (env.VERCEL_ENV === "preview") {
     return ref === MADHOUSE_LAUNCH_TESTING_SUPABASE_PROJECT ? MADHOUSE_LAUNCH_TESTING_ORGANISATION : null;
@@ -28,7 +28,7 @@ export function madhouseInvitationOrganisationId(env: InvitationTenantEnvironmen
   return null;
 }
 
-export function isMadhouseInvitationOrganisationAllowed(requestedOrganisationId: string, env: InvitationTenantEnvironment = process.env as InvitationTenantEnvironment): boolean {
-  const configured = madhouseInvitationOrganisationId(env);
+export function isMadhouseOrganisationAllowed(requestedOrganisationId: string, env: InvitationTenantEnvironment = process.env as InvitationTenantEnvironment): boolean {
+  const configured = madhouseServerOrganisationId(env);
   return configured !== null && requestedOrganisationId === configured;
 }
