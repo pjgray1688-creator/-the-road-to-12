@@ -37,19 +37,19 @@ order by e.migration_name;
 
 -- 3. Existing webhook RPC permissions: only service_role should execute.
 select 'Commerce' as endpoint,
-       has_function_privilege('anon','public.club_record_stripe_commerce_event(text,uuid,text,text,text,timestamptz,text,text,text,integer,integer,text,text)','EXECUTE') as anon_execute,
-       has_function_privilege('authenticated','public.club_record_stripe_commerce_event(text,uuid,text,text,text,timestamptz,text,text,text,integer,integer,text,text)','EXECUTE') as authenticated_execute,
-       has_function_privilege('service_role','public.club_record_stripe_commerce_event(text,uuid,text,text,text,timestamptz,text,text,text,integer,integer,text,text)','EXECUTE') as service_role_execute
+       has_function_privilege('anon',to_regprocedure('public.club_record_stripe_commerce_event(text,uuid,text,text,text,timestamptz,text,text,text,integer,integer,text,text)'),'EXECUTE') as anon_execute,
+       has_function_privilege('authenticated',to_regprocedure('public.club_record_stripe_commerce_event(text,uuid,text,text,text,timestamptz,text,text,text,integer,integer,text,text)'),'EXECUTE') as authenticated_execute,
+       has_function_privilege('service_role',to_regprocedure('public.club_record_stripe_commerce_event(text,uuid,text,text,text,timestamptz,text,text,text,integer,integer,text,text)'),'EXECUTE') as service_role_execute
 union all
 select 'Classes',
-       has_function_privilege('anon','public.club_record_class_stripe_event(text,text,uuid,uuid,text,text,integer,text,boolean,timestamptz)','EXECUTE'),
-       has_function_privilege('authenticated','public.club_record_class_stripe_event(text,text,uuid,uuid,text,text,integer,text,boolean,timestamptz)','EXECUTE'),
-       has_function_privilege('service_role','public.club_record_class_stripe_event(text,text,uuid,uuid,text,text,integer,text,boolean,timestamptz)','EXECUTE')
+       has_function_privilege('anon',to_regprocedure('public.club_record_class_stripe_event(text,text,uuid,uuid,text,text,integer,text,boolean,timestamptz)'),'EXECUTE'),
+       has_function_privilege('authenticated',to_regprocedure('public.club_record_class_stripe_event(text,text,uuid,uuid,text,text,integer,text,boolean,timestamptz)'),'EXECUTE'),
+       has_function_privilege('service_role',to_regprocedure('public.club_record_class_stripe_event(text,text,uuid,uuid,text,text,integer,text,boolean,timestamptz)'),'EXECUTE')
 union all
 select 'Franchise',
-       has_function_privilege('anon','public.club_record_stripe_membership_event_for_account(uuid,integer,text,text,timestamptz,text,text,text,text,text,text,integer,text,text,text,timestamptz,timestamptz,text,text)','EXECUTE'),
-       has_function_privilege('authenticated','public.club_record_stripe_membership_event_for_account(uuid,integer,text,text,timestamptz,text,text,text,text,text,text,integer,text,text,text,timestamptz,timestamptz,text,text)','EXECUTE'),
-       has_function_privilege('service_role','public.club_record_stripe_membership_event_for_account(uuid,integer,text,text,timestamptz,text,text,text,text,text,text,integer,text,text,text,timestamptz,timestamptz,text,text)','EXECUTE');
+       has_function_privilege('anon',to_regprocedure('public.club_record_stripe_membership_event_for_account(uuid,integer,text,text,timestamptz,text,text,text,text,text,text,integer,text,text,text,timestamptz,timestamptz,text,text)'),'EXECUTE'),
+       has_function_privilege('authenticated',to_regprocedure('public.club_record_stripe_membership_event_for_account(uuid,integer,text,text,timestamptz,text,text,text,text,text,text,integer,text,text,text,timestamptz,timestamptz,text,text)'),'EXECUTE'),
+       has_function_privilege('service_role',to_regprocedure('public.club_record_stripe_membership_event_for_account(uuid,integer,text,text,timestamptz,text,text,text,text,text,text,integer,text,text,text,timestamptz,timestamptz,text,text)'),'EXECUTE');
 
 -- 4. The exact three failed Commerce attempts and whether their signed events
 -- were already durably recorded. No customer names, emails, or card data read.
