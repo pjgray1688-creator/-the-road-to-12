@@ -1,0 +1,39 @@
+# Production Stripe webhook hotfix
+
+Status: **prepared, not approved or deployed**. Candidate base is Production commit `8ead3d29737577b23d1294e172c1ce332edfb55a`, currently deployed as `dpl_AezAMuEK7dethGBANFTiTxxWGvpz` (`READY`, target `production`). This release is independent of the unfinished `launch/madhouse-final` integration release and does not include Preview commit `0fa63f9`.
+
+## Scope
+
+- Franchise: classify signed Connect PaymentIntent failure, success, and processing events in a durable provider-event ledger. Do not mutate R12 membership, payment, subscription, collection, or access state; Club Manager retains collection authority.
+- Products & Services Classes: durably classify events without class booking metadata as `non_class_event`; keep incomplete class metadata and failed class RPC processing as retryable errors.
+- Products & Services Commerce: preserve strict merchant/account/session matching. If an expired Checkout belongs to a missing or mismatched legacy attempt, record that classification and leave the order/payment attempt untouched.
+- No payment creation, live collection enablement, endpoint-secret changes, or credentials changes.
+
+## One required migration
+
+1. Inspect the actual Production `r12_schema_migrations` ledger and relevant relation/function state read-only. The current session has no Production Supabase SQL connection, so the installed ledger has **not** been independently verified. Stop if the ledger is absent, the migration already exists with a different checksum, `club_payment_attempts` is absent, or any required object/privilege differs from the read-only postflight.
+2. Apply only `supabase/migrations/2026-12-13-stripe-webhook-classification-ledger.sql` after review/approval. SHA-256: `d60e617a1aaa68944333f1d5e98e03585795cc7d36f8594edaf63b2504f1b602`.
+3. Run `supabase/verification/2026-12-13-stripe-webhook-hotfix-postflight.sql`. Register the checksum only after its role/RLS/function checks pass, using `supabase/deployment/2026-12-13-stripe-webhook-classification-ledger-registration.sql`.
+
+The migration creates an append-only event classification ledger with a unique Stripe event key. It is inaccessible to anon, authenticated, and direct service-role table access; the narrowly validated `SECURITY DEFINER` RPC is executable by `service_role` only. It does not update any order, payment, membership, entitlement, or recurring arrangement.
+
+## Deploy and recovery sequence
+
+1. Confirm the Production deployment still matches the base SHA above, keep Stripe keys, account bindings, webhook secrets, and live collection switches unchanged, and verify the three existing webhook destination URLs remain correct.
+2. Apply and verify the migration as above.
+3. Deploy commit `718ef6ef16c51b9b0651affd395a26bbd1d09862` from branch `hotfix/stripe-webhook-recovery-2026-12-13` to Production only after approval.
+4. Confirm the three URLs return successful signed delivery responses. Re-enable a disabled Stripe endpoint only after it passes a signed recovery delivery. Resend the existing failed event IDs from Stripe; do not create test payments.
+5. Verify Connect classifications in the new ledger; verify Commerce expiry classifications and that no order/payment state changed; verify actual class payment events in `club_class_payment_events` and the resulting booking state. Resends are idempotent by Stripe event ID in both classification and business ledgers.
+6. Keep R12 recurring collection initiation disabled and do not change the Club Manager handover cutoff or ownership.
+
+## Rollback
+
+If webhook processing errors continue, roll Production traffic back to `dpl_AezAMuEK7dethGBANFTiTxxWGvpz`. The migration is additive: leave the classification table and function in place; do not drop event evidence or restore an old database backup as a rollback. Stop resending events until the cause is understood. After a forward correction, replay the same Stripe event IDs; unique event ledgers prevent duplicate classification or fulfilment.
+
+## Validation evidence
+
+- Focused webhook recovery tests: 3 passed.
+- Full suite: 1,909 passed, 19 failed in unrelated existing Club, Glow Zone, GoCardless, Member, Coach, and UI contract tests.
+- `npm run lint`: passed with 3 existing warnings.
+- `npm run build`: passed with Turbopack. The default workspace build required a local dependency copy in the temporary worktree; the code itself compiled and all 157 static pages were generated.
+- `git diff --check`: passed.
