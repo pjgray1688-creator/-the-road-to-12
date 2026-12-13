@@ -67,6 +67,9 @@ export default async function ClubStaffPage({ searchParams }: { searchParams?: P
   const staff = (Array.isArray(staffResult.data) ? staffResult.data : []) as StaffAccountRow[];
   const pendingRows = Array.isArray(pendingResult.data) ? pendingResult.data : [];
   const locationRows = Array.isArray(locationResult.data) ? locationResult.data : [];
+  const staffLoadFailed = Boolean(staffResult.error);
+  const invitationsLoadFailed = Boolean(pendingResult.error);
+  const locationsLoadFailed = Boolean(locationResult.error);
   const overrideRows = Array.isArray(overrideResult.data) ? overrideResult.data : [];
   const coachRows = Array.isArray(coachResult.data) ? coachResult.data : [];
   const invitationRows = Array.isArray(invitationResult.data) ? invitationResult.data : [];
@@ -99,20 +102,23 @@ export default async function ClubStaffPage({ searchParams }: { searchParams?: P
 
     <Surface>
       <div className="staff-section-heading"><div><span className="eyebrow">TEAM</span><h2>Active staff</h2></div><span className="staff-count">{activeStaff.length} active</span></div>
-      {activeStaff.length ? <div className="staff-list">{activeStaff.map(member => {
+      {staffLoadFailed ? <p role="alert" className="muted">Staff accounts could not be loaded. The roster shown here may be incomplete; refresh or ask an Owner to check access.</p> : activeStaff.length ? <div className="staff-list">{activeStaff.map(member => {
         const overrides = staffOverrides.get(member.user_id) ?? [];
         const coachEnabled = coachAccess.get(member.user_id) === true;
         const memberLocations = (staffLocations.get(member.user_id) ?? []).map(id => locationNames.get(id)).filter(Boolean) as string[];
-        const venueSummary = member.role === "owner" ? "Organisation-wide" : memberLocations.join(" + ") || "No venues assigned";
+        const venueSummary = ["owner", "gym_admin"].includes(member.role) ? "Organisation-wide" : locationsLoadFailed ? "Work locations unavailable" : memberLocations.join(" + ") || "No work location assigned";
+        const venueDetail = context.organisation.slug === "madhouse-gym" && member.active
+          ? `Normal work location: ${venueSummary} · Gym entry: Rotherham and Carlton`
+          : venueSummary;
         return <article className="staff-person" key={member.member_id}>
           <div className="staff-person-avatar" aria-hidden="true">{initials(member.display_name)}</div>
           <div className="staff-person-main"><strong>{member.display_name}</strong><span>{member.email ?? "No profile email"}</span></div>
-          <div className="staff-person-access"><strong>{roleLabel(member.role)}</strong>{coachEnabled && member.role !== "trainer" ? <span className="staff-badge">Coach permission active</span> : null}<small>{venueSummary}</small></div>
+          <div className="staff-person-access"><strong>{roleLabel(member.role)}</strong>{coachEnabled && member.role !== "trainer" ? <span className="staff-badge">Coach permission active</span> : null}<small>{venueDetail}</small></div>
           <span className={`staff-status ${member.active ? "is-active" : "is-suspended"}`}>{member.active ? "Active" : "Suspended"}</span>
           {canManagerChangeStaffPassword(user.id, context.role, member.user_id, member.role) ? <ClubStaffPasswordReset organisationId={context.organisation.id} targetUserId={member.user_id} name={member.display_name} /> : null}
           <ClubStaffManageAccess organisationId={context.organisation.id} userId={member.user_id} name={member.display_name} email={member.email} role={member.role} active={member.active} locationIds={staffLocations.get(member.user_id) ?? []} locations={locations} overrides={overrides} coachEnabled={coachEnabled} gymMembership={member.is_gym_member ? member.membership_name ?? "Active" : "None"} />
         </article>;
-      })}</div> : <EmptyState title="No staff accounts yet">Send an invitation to give a team member Club access.</EmptyState>}
+      })}</div> : staffLoadFailed ? null : <EmptyState title="No staff accounts yet">Send an invitation to give a team member Club access.</EmptyState>}
       {suspendedStaff.length ? <details className="staff-suspended-list"><summary>Suspended access <small>{suspendedStaff.length}</small></summary><div className="staff-list">{suspendedStaff.map(member => <article className="staff-person" key={member.member_id}><div className="staff-person-avatar" aria-hidden="true">{initials(member.display_name)}</div><div className="staff-person-main"><strong>{member.display_name}</strong><span>{member.email ?? "No profile email"}</span></div><div className="staff-person-access"><strong>{roleLabel(member.role)}</strong><small>{(staffLocations.get(member.user_id) ?? []).map(id => locationNames.get(id)).filter(Boolean).join(" + ") || "No venues assigned"}</small></div><span className="staff-status is-suspended">Suspended</span>{canManagerChangeStaffPassword(user.id, context.role, member.user_id, member.role) ? <ClubStaffPasswordReset organisationId={context.organisation.id} targetUserId={member.user_id} name={member.display_name} /> : null}<ClubStaffManageAccess organisationId={context.organisation.id} userId={member.user_id} name={member.display_name} email={member.email} role={member.role} active={member.active} locationIds={staffLocations.get(member.user_id) ?? []} locations={locations} overrides={staffOverrides.get(member.user_id) ?? []} coachEnabled={coachAccess.get(member.user_id) === true} gymMembership={member.is_gym_member ? member.membership_name ?? "Active" : "None"} /></article>)}</div></details> : null}
     </Surface>
 
@@ -147,12 +153,12 @@ export default async function ClubStaffPage({ searchParams }: { searchParams?: P
 
     <Surface>
       <div className="staff-section-heading"><div><span className="eyebrow">INVITATIONS</span><h2>Pending invitations</h2><p className="muted">Invites are separate from active staff access.</p></div><span className="staff-count">{pendingRows.length} waiting</span></div>
-      {pendingRows.length ? <div className="staff-list staff-pending-list">{pendingRows.map(row => {
+      {invitationsLoadFailed ? <p role="alert" className="muted">Invitation status could not be loaded. Do not assume there are no pending staff invitations; refresh or ask an Owner to check access.</p> : pendingRows.length ? <div className="staff-list staff-pending-list">{pendingRows.map(row => {
         const venueList = Array.isArray(row.location_ids) ? row.location_ids.map((id: unknown) => locationNames.get(String(id)) ?? "Unknown venue").join(" + ") || "All venues" : "Venues not set";
         const notification = invitationStatus.get(String(row.id));
         const state = invitationLabel(String(notification?.state ?? "pending"), notification?.failure_code, String(row.expires_at));
         return <article className="staff-invite" key={String(row.id)}><div className="staff-invite-avatar" aria-hidden="true">{initials(String(row.display_name ?? "Staff member"))}</div><div className="staff-invite-main"><strong>{String(row.display_name ?? "Staff member")}</strong><span>{String(row.email_normalized)}</span><small>{roleLabel(String(row.intended_role))}{row.coach_requested ? " · Coach/PT" : ""} · {venueList}</small></div><div className="staff-invite-meta"><span className={`staff-invite-state ${state.startsWith("Delivery failed") || state === "Expired" ? "needs-attention" : ""}`}>{state}</span><small>Expires {new Date(String(row.expires_at)).toLocaleDateString("en-GB")}</small>{row.existing_account_verified ? <><small>Verified R12 account found</small><div className={staffStyles.activationControl}><ClubStaffInviteActivation organisationId={context.organisation.id} grantId={String(row.id)} /></div></> : null}</div><div className="staff-invite-actions"><form action={async () => { "use server"; await resendStaffInvitation(context.organisation.id, String(row.id)); }}><button className="secondary" type="submit">Resend invitation</button></form><form action={async () => { "use server"; await revokeStaffAccessGrant(context.organisation.id, String(row.id)); }}><button className="secondary" type="submit">Cancel invitation</button></form></div></article>;
-      })}</div> : <p className="staff-empty-note">No invitations are waiting for acceptance.</p>}
+      })}</div> : invitationsLoadFailed ? null : <p className="staff-empty-note">No invitations are waiting for acceptance.</p>}
       <p className="staff-footnote">Invitees use their own R12 account and the invited email address. Gym membership is handled separately.</p>
     </Surface>
 

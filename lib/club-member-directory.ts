@@ -31,22 +31,33 @@ export function clubMembershipStatusMatches(status: string | undefined, filter: 
   if (filter === "all") return true;
   if (filter === "arrears") return Boolean(userId && arrearsUserIds.has(userId));
   const value = (status ?? "").toLowerCase();
-  if (filter === "lapsed") return ["expired", "lapsed"].includes(value);
-  if (filter === "former") return ["cancelled", "ended", "former", "inactive"].includes(value);
+  if (filter === "active") return ["active", "lifetime"].includes(value);
+  if (filter === "lapsed" || filter === "expired") return ["expired", "lapsed"].includes(value);
+  if (filter === "former") return ["ended", "former", "inactive"].includes(value);
+  if (filter === "cancelled") return value === "cancelled";
+  if (filter === "lifetime") return value === "lifetime";
   if (filter === "pending_review") return ["", "pending", "pending_review", "needs_review", "unmapped"].includes(value);
   if (filter === "inactive") return ["paused", "suspended", "inactive"].includes(value);
   return value === filter;
 }
 
 /** Expired source records become Former only after the agreed two-month window. */
-export function clubDirectoryMembershipStatus(status: string | undefined, endsAt?: string, now = new Date()): string {
+export function clubDirectoryMembershipStatus(status: string | undefined, endsAt?: string, now = new Date(), isLifetime = false): string {
   const value = (status ?? "").toLowerCase();
-  if (["cancelled", "ended", "former"].includes(value)) return "former";
+  if (value === "cancelled") return "cancelled";
+  if (["ended", "former"].includes(value)) return "former";
+  if (value === "active" && isLifetime) return "lifetime";
+  if (value === "active" && endsAt && Date.parse(endsAt) <= now.getTime()) return "expired";
   if (!["expired", "lapsed"].includes(value) || !endsAt) return value;
   const expiry = new Date(`${endsAt.slice(0, 10)}T00:00:00.000Z`);
   if (!Number.isFinite(expiry.getTime())) return "lapsed";
   const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, now.getUTCDate()));
   return expiry < cutoff ? "former" : "lapsed";
+}
+
+export function clubMembershipIsCurrent(status: string | undefined, startsAt: string, endsAt?: string, now = new Date()) {
+  return status === "active" && Date.parse(startsAt) <= now.getTime()
+    && (!endsAt || Date.parse(endsAt) > now.getTime());
 }
 
 export function formatClubMemberDisplayName(value?: string) {

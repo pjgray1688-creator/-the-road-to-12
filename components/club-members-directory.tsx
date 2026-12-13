@@ -6,8 +6,8 @@ import type { ClubMemberSummaryRead } from "@/lib/club-operational";
 import { clubDirectoryMembershipStatus, clubDirectoryPageCount, compareClubMemberDirectoryRows, formatClubMemberDisplayName, matchesClubMemberDirectoryFilters, type ClubDirectoryRow, type ClubDirectorySortField } from "@/lib/club-member-directory";
 import styles from "./club-members-directory.module.css";
 
-type DirectoryMember = ClubMemberSummaryRead & { phone?: string; membershipActive?: boolean; r12Linked?: boolean; accountVerified?: boolean; credentialIssued?: boolean; accessEligible?: boolean };
-type ImportedMember = { id: string; userId?: string; displayName: string; email?: string; phone?: string; membershipName?: string; membershipStatus?: string; directoryStatus?: string; membershipEndsAt?: string; membershipActive?: boolean; r12Linked?: boolean; accountVerified?: boolean; credentialIssued?: boolean; accessEligible?: boolean; homeLocation?: { id: string; name: string } };
+type DirectoryMember = ClubMemberSummaryRead & { phone?: string; membershipLifetime?: boolean; membershipActive?: boolean; r12Linked?: boolean; accountVerified?: boolean; credentialIssued?: boolean; accessEligible?: boolean };
+type ImportedMember = { id: string; userId?: string; displayName: string; email?: string; phone?: string; membershipName?: string; membershipStatus?: string; directoryStatus?: string; membershipEndsAt?: string; membershipLifetime?: boolean; membershipActive?: boolean; r12Linked?: boolean; accountVerified?: boolean; credentialIssued?: boolean; accessEligible?: boolean; homeLocation?: { id: string; name: string } };
 type SortField = ClubDirectorySortField;
 type Props = {
   members: DirectoryMember[];
@@ -26,8 +26,8 @@ type Props = {
 };
 
 const pageSize = 25;
-const statusOptions = [["all", "All Members"], ["active", "Active"], ["lapsed", "Lapsed"], ["former", "Former"], ["pending_review", "Pending Review"], ["arrears", "Arrears"]] as const;
-const labelStatus = (value?: string) => value ? ({ expired: "Lapsed", lapsed: "Lapsed", cancelled: "Former", ended: "Former", former: "Former", pending_review: "Pending Review" } as Record<string, string>)[value.toLowerCase()] ?? value.replace(/_/g, " ").replace(/\b\w/g, letter => letter.toUpperCase()) : "Pending Review";
+const statusOptions = [["all", "All Members"], ["active", "Current"], ["expired", "Expired"], ["cancelled", "Cancelled"], ["lifetime", "Lifetime"], ["pending_review", "Pending Review"], ["arrears", "Arrears"]] as const;
+const labelStatus = (value?: string) => value ? ({ expired: "Expired", lapsed: "Expired", cancelled: "Cancelled", ended: "Former", former: "Former", lifetime: "Lifetime", pending_review: "Pending Review" } as Record<string, string>)[value.toLowerCase()] ?? value.replace(/_/g, " ").replace(/\b\w/g, letter => letter.toUpperCase()) : "Pending Review";
 const formatDate = (value?: string) => value ? new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—";
 const normaliseStatus = (value?: string) => (value ?? "").toLowerCase();
 const factLabel = (value: boolean | undefined, yes: string, no: string) => value === undefined ? "Not checked" : value ? yes : no;
@@ -53,7 +53,7 @@ export function ClubMembersDirectory({ members, organisationId, customers = [], 
     ...members.map(member => ({
       key: `member:${member.id}`, id: member.customerId ?? member.id, userId: member.userId,
       displayName: formatClubMemberDisplayName(member.displayName), email: member.email, phone: member.phone,
-      plan: member.membershipName, status: clubDirectoryMembershipStatus(member.membershipStatus, member.membershipEndsAt), endsAt: member.membershipEndsAt,
+      plan: member.membershipName, status: clubDirectoryMembershipStatus(member.membershipStatus, member.membershipEndsAt, new Date(), member.membershipLifetime), endsAt: member.membershipEndsAt,
       homeId: member.homeLocation?.id, homeName: member.homeLocation?.name,
       ref: (member.customerId ?? member.id).slice(0, 8).toUpperCase(), accessState: member.accessState,
       membershipActive: member.membershipActive, r12Linked: member.r12Linked ?? Boolean(member.userId), accountVerified: member.accountVerified,
@@ -63,7 +63,7 @@ export function ClubMembersDirectory({ members, organisationId, customers = [], 
       key: `customer:${customer.id}`, id: customer.id, userId: customer.userId, displayName: formatClubMemberDisplayName(customer.displayName),
       email: customer.email, phone: customer.phone, plan: customer.membershipName,
       status: customer.membershipName
-        ? clubDirectoryMembershipStatus(customer.membershipStatus ?? customer.directoryStatus, customer.membershipEndsAt)
+        ? clubDirectoryMembershipStatus(customer.membershipStatus ?? customer.directoryStatus, customer.membershipEndsAt, new Date(), customer.membershipLifetime)
         : customer.directoryStatus ?? customer.membershipStatus ?? "pending_review",
       endsAt: customer.membershipEndsAt, homeId: customer.homeLocation?.id, homeName: customer.homeLocation?.name,
       ref: customer.id.slice(0, 8).toUpperCase(), membershipActive: customer.membershipActive,

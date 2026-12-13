@@ -31,6 +31,7 @@ export default async function ClubMembersPage({ searchParams }: { searchParams?:
   ]);
   const { data: unlinkedMembershipData, error: unlinkedMembershipError } = unlinkedMembershipResult;
   const accessFactRows = !directoryAccessResult.error && Array.isArray(directoryAccessResult.data) ? directoryAccessResult.data as Array<Record<string, unknown>> : [];
+  const lifetimeProductNames = new Set(products.filter(product => product.isLifetime).map(product => product.name));
   const accessFactsByCustomer = new Map(accessFactRows.flatMap(row => typeof row.customer_id === "string" ? [[row.customer_id, {
     membershipActive: typeof row.membership_active === "boolean" ? row.membership_active : undefined,
     r12Linked: typeof row.r12_linked === "boolean" ? row.r12_linked : undefined,
@@ -56,6 +57,7 @@ export default async function ClubMembersPage({ searchParams }: { searchParams?:
         ...(typeof row.membership_status === "string" ? { membershipStatus: row.membership_status } : {}),
         ...(typeof row.directory_status === "string" ? { directoryStatus: row.directory_status } : {}),
         ...(typeof row.membership_ends_at === "string" ? { membershipEndsAt: row.membership_ends_at } : {}),
+        membershipLifetime: Boolean(typeof row.membership_name === "string" && lifetimeProductNames.has(row.membership_name)),
         ...(facts ? { membershipActive: facts.membershipActive, r12Linked: facts.r12Linked, accountVerified: facts.accountVerified, credentialIssued: facts.credentialIssued, accessEligible: facts.accessEligible } : {}),
         ...(typeof row.phone === "string" && row.phone.trim() ? { phone: row.phone } : customer?.phone ? { phone: customer.phone } : {}),
         ...(savedHome ? { homeLocation: { id: savedHome.id, name: savedHome.name } } : {}),
@@ -69,6 +71,7 @@ export default async function ClubMembersPage({ searchParams }: { searchParams?:
   const directoryMembers = members.map(member => {
     const facts = member.customerId ? accessFactsByCustomer.get(member.customerId) : undefined;
     return { ...member, phone: member.customerId ? customerById.get(member.customerId)?.phone : undefined,
+      membershipLifetime: Boolean(member.membershipName && lifetimeProductNames.has(member.membershipName)),
       ...(facts ? { membershipActive: facts.membershipActive, r12Linked: facts.r12Linked, accountVerified: facts.accountVerified, credentialIssued: facts.credentialIssued, accessEligible: facts.accessEligible } : {}) };
   });
   const onboardingCustomers = [...new Map([
