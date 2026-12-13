@@ -76,6 +76,16 @@ left join public.club_orders o on o.id=a.order_id and o.organisation_id=a.organi
 left join public.club_stripe_commerce_events ce on ce.provider_event_key=i.event_id
 order by i.event_id;
 
+-- Products & Services account IDs recorded by prior signed Commerce events;
+-- compare with the account bound to each failed attempt above.
+select stripe_account_id,count(*) as recorded_events,
+       min(provider_occurred_at) as first_event_at,max(provider_occurred_at) as latest_event_at
+from public.club_stripe_commerce_events
+where merchant_entity='madhouse_products_services'
+  and provider_occurred_at>=now()-interval '90 days'
+group by stripe_account_id
+order by latest_event_at desc;
+
 -- 5. Recent durable webhook-processing state (counts only, no member data).
 select 'Franchise' as endpoint,event_type,count(*) as recorded_events,
        min(provider_occurred_at) as earliest_event,max(provider_occurred_at) as latest_event
