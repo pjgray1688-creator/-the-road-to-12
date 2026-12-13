@@ -39,7 +39,9 @@ test("Glow Zone uses the retained verification record and never bypasses missing
   const ui = read("components/club-sunbed-operations.tsx");
   assert.match(actions, /club_glow_age_status/);
   assert.match(read("supabase/migrations/2026-09-17-glow-age-status-read.sql"), /club_glow_age_verifications/);
-  assert.match(ui, /AGE STATUS UNAVAILABLE/);
+  assert.match(ui, /age === "error" \? "Status unavailable"/);
+  assert.match(ui, /else setAge\("error"\)/);
+  assert.match(ui, /age === "required" && canVerifyAge/);
   assert.match(ui, /age === "verified"/);
   assert.match(ui, /verifyGlowAgeAction/);
 });
