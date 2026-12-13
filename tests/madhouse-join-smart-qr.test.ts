@@ -38,6 +38,32 @@ test("the same stable join path points to Madhouse joining only in an opted-in P
   }
 });
 
+test("Production join destination is available only when the environment and explicit feature gate are valid", () => {
+  const env = process.env as Record<string, string | undefined>;
+  const keys = ["NODE_ENV", "VERCEL_ENV", "MADHOUSE_PUBLIC_JOINING_ENABLED", "NEXT_PUBLIC_SUPABASE_URL"];
+  const previous = Object.fromEntries(keys.map(key => [key, env[key]]));
+  env.NODE_ENV = "production";
+  env.VERCEL_ENV = "production";
+  env.MADHOUSE_PUBLIC_JOINING_ENABLED = "true";
+  env.NEXT_PUBLIC_SUPABASE_URL = "https://r12-production.supabase.co";
+  try {
+    const response = GET(new Request("https://app.r12.live/go/join"));
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("location"), "https://app.r12.live/join/madhouse-gym");
+    env.MADHOUSE_PUBLIC_JOINING_ENABLED = "false";
+    const gated = GET(new Request("https://app.r12.live/go/join"));
+    assert.equal(gated.headers.get("location"), MADHOUSE_JOINING_DESTINATION);
+    env.MADHOUSE_PUBLIC_JOINING_ENABLED = "true";
+    env.NEXT_PUBLIC_SUPABASE_URL = "https://cpfmddinellyohjcyefu.supabase.co";
+    assert.equal(GET(new Request("https://app.r12.live/go/join")).status, 503);
+  } finally {
+    for (const key of keys) {
+      if (previous[key] === undefined) delete env[key];
+      else env[key] = previous[key] as string;
+    }
+  }
+});
+
 test("join QR SVG and PNG encode only the permanent R12 join URL", () => {
   assert.equal(accessQrMatrix(JOIN_SMART_QR_URL).length, 33);
   assert.deepEqual(accessQrMatrix(JOIN_SMART_QR_URL), accessQrMatrix("https://app.r12.live/go/join"));

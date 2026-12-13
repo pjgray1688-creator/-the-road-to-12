@@ -7,11 +7,13 @@ import { deliverNotification } from "@/lib/notification-provider";
 import { renderNotification, type NotificationTemplateKey } from "@/lib/notification-templates";
 import { sendMadhouseApparelVerificationEmail } from "@/lib/smtp-transport";
 import { MADHOUSE_ORGANISATION_ID } from "@/lib/madhouse-website-shop-mappings";
+import { siteUrl } from "@/lib/site-url";
 
-const samples: Record<"staff_owner" | "staff_coach" | "member_activation", { templateKey: NotificationTemplateKey; payload: Record<string, unknown> }> = {
+const samples: Record<"staff_owner" | "staff_coach" | "member_activation" | "madhouse_member_invitation", { templateKey: NotificationTemplateKey; payload: Record<string, unknown> }> = {
   staff_owner: { templateKey: "staff_invitation", payload: { name: "Keenan", email: "keenan@example.test", role: "owner", coachEnabled: true, organisationName: "Madhouse", venueNames: ["Rotherham", "Carlton"], expiresAt: "2026-11-14T12:00:00Z", grantId: "example-only" } },
   staff_coach: { templateKey: "staff_invitation", payload: { name: "Luke", email: "luke@example.test", role: "trainer", coachEnabled: true, organisationName: "Madhouse", venueNames: ["Rotherham", "Carlton"], expiresAt: "2026-11-14T12:00:00Z", grantId: "example-only" } },
   member_activation: { templateKey: "member_activation", payload: { name: "Alex", organisationName: "Madhouse", testMode: true } },
+  madhouse_member_invitation: { templateKey: "madhouse_member_invitation", payload: { name: "Alex Member", maskedEmail: "a••••@example.test", activationUrl: `${siteUrl()}/member-hub/activate?invitation=preview-only#token=preview-only`, testMode: true } },
 };
 
 export async function sendStaffEmailPreviewTest(input: { organisationId: string; sample: keyof typeof samples; recipient: string }) {

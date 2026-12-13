@@ -16,7 +16,8 @@ export function readMadhouseMembershipAgreement(env: AgreementEnvironment = proc
   if (version && version.length <= 100 && rawUrl) {
     try {
       const url = new URL(rawUrl);
-      if (url.protocol === "https:" && url.hostname && !url.username && !url.password) return { version, url: url.toString(), testOnly: false, privacyNoticeUrl: readMadhousePrivacyNoticeUrl(env) };
+      const isTestAgreement = version === "TEST-ONLY-1" || url.pathname === "/join/madhouse-test-agreement";
+      if (url.protocol === "https:" && url.hostname && !url.username && !url.password && !(isTestAgreement && env.VERCEL_ENV !== "preview")) return { version, url: url.toString(), testOnly: isTestAgreement, privacyNoticeUrl: readMadhousePrivacyNoticeUrl(env) };
     } catch { /* Fall through to the isolated test-only agreement. */ }
   }
   if (env.MADHOUSE_PUBLIC_JOINING_ENABLED !== "true" || env.VERCEL_ENV !== "preview") return null;

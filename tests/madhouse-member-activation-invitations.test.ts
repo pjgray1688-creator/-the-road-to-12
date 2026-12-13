@@ -98,8 +98,17 @@ test("management sending requires explicit confirmation and worker configuration
   assert.match(actions, /R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED/);
   assert.match(actions, /notificationTransportAvailable\(\)/);
   assert.match(actions, /nudgeNotificationWorker\(\)/);
-  const previousFrom = process.env.MADHOUSE_APPAREL_EMAIL_FROM;
-  process.env.MADHOUSE_APPAREL_EMAIL_FROM = "contact@madhousegym.online";
+  assert.match(readFileSync("app/club/staff/email-preview/page.tsx", "utf8"), /madhouse_member_invitation/);
+  assert.match(readFileSync("components/club-email-preview.tsx", "utf8"), /Madhouse — existing member invitation/);
+  assert.match(readFileSync("app/club/staff/email-actions.ts", "utf8"), /madhouse_member_invitation/);
+  const env = process.env as Record<string, string | undefined>;
+  const previousFrom = env.MADHOUSE_APPAREL_EMAIL_FROM;
+  const environmentKeys = ["NODE_ENV", "VERCEL_ENV", "R12_APP_BASE_URL"] as const;
+  const previousEnvironment = Object.fromEntries(environmentKeys.map(key => [key, env[key]]));
+  env.NODE_ENV = "production";
+  env.VERCEL_ENV = "production";
+  env.R12_APP_BASE_URL = "https://app.r12.live";
+  env.MADHOUSE_APPAREL_EMAIL_FROM = "contact@madhousegym.online";
   const rendered = renderNotification({ templateKey: "madhouse_member_invitation", payload: {
     name: "Alex Member", maskedEmail: "p••••@gmail.com", activationUrl: `https://app.r12.live/member-hub/activate?invitation=${invitationId}#token=${deriveMemberInvitationToken(invitationId, secret)}`,
   } });
@@ -117,7 +126,18 @@ test("management sending requires explicit confirmation and worker configuration
   assert.match(rendered.text, /existing membership will be retained/);
   assert.match(rendered.text, /There is no payment/);
   assert.match(rendered.text, /p••••@gmail\.com/);
+  assert.match(rendered.text, /https:\/\/app\.r12\.live\/member-hub\/activate\?invitation=/);
+  assert.match(rendered.html, /href="https:\/\/app\.r12\.live\/member-hub\/activate\?invitation=/);
+  assert.match(rendered.text, /https:\/\/apps\.apple\.com\/us\/app\/r12\/id6826376621/);
+  assert.match(rendered.text, /https:\/\/play\.google\.com\/store\/apps\/details\?id=live\.r12\.training/);
+  assert.match(rendered.html, /href="https:\/\/apps\.apple\.com\/us\/app\/r12\/id6826376621"/);
+  assert.match(rendered.html, /href="https:\/\/play\.google\.com\/store\/apps\/details\?id=live\.r12\.training"/);
   assert.doesNotMatch(rendered.text, /Glow Zone identity verification/);
-  if (previousFrom === undefined) delete process.env.MADHOUSE_APPAREL_EMAIL_FROM;
-  else process.env.MADHOUSE_APPAREL_EMAIL_FROM = previousFrom;
+  if (previousFrom === undefined) delete env.MADHOUSE_APPAREL_EMAIL_FROM;
+  else env.MADHOUSE_APPAREL_EMAIL_FROM = previousFrom;
+  for (const key of environmentKeys) {
+    const value = previousEnvironment[key];
+    if (value === undefined) delete env[key];
+    else env[key] = value;
+  }
 });

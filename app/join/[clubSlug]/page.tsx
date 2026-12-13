@@ -9,7 +9,7 @@ import styles from "./join.module.css";
 import { membershipRuleSummary } from "@/lib/madhouse-catalogue";
 import { autoLinkVerifiedMadhouseMember } from "@/lib/madhouse-auto-link";
 import { MadhousePublicJoin } from "@/components/madhouse-public-join";
-import { MADHOUSE_PUBLIC_JOINING_TEST_ORGANISATION_ID, madhousePublicJoiningEnabled, madhousePublicJoiningRequested } from "@/lib/madhouse-public-joining";
+import { madhousePublicJoiningEnabled, madhousePublicJoiningMode, madhousePublicJoiningOrganisationId, madhousePublicJoiningRequested } from "@/lib/madhouse-public-joining";
 import { readMadhouseMembershipAgreement } from "@/lib/madhouse-membership-agreement";
 
 export default async function GymJoinPage({ params, searchParams }: { params: Promise<{ clubSlug: string }>; searchParams?: Promise<{ billing?: string; request_id?: string }> }) {
@@ -18,7 +18,8 @@ export default async function GymJoinPage({ params, searchParams }: { params: Pr
   const [{ data: orgs }, { data: { user } }] = await Promise.all([supabase.rpc("club_list_joinable_organisations"), supabase.auth.getUser()]);
   const org = (Array.isArray(orgs) ? orgs as Array<{ id: string; name: string; slug: string }> : []).find(item => item.slug === slug);
   if (!org) notFound();
-  if (org.slug === "madhouse-gym" && madhousePublicJoiningEnabled() && org.id !== MADHOUSE_PUBLIC_JOINING_TEST_ORGANISATION_ID) notFound();
+  if (org.slug === "madhouse-gym" && madhousePublicJoiningMode() === "production" && !madhousePublicJoiningEnabled()) notFound();
+  if (org.slug === "madhouse-gym" && madhousePublicJoiningEnabled() && org.id !== madhousePublicJoiningOrganisationId()) notFound();
   const [{ data: productData }, { data: locationData }, stateResult, healthResult] = await Promise.all([
     supabase.rpc("club_list_joinable_memberships", { p_organisation_id: org.id }),
     supabase.rpc("club_list_join_locations", { p_organisation_id: org.id }),

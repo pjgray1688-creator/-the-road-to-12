@@ -9,7 +9,7 @@ import { createStripeCheckoutSession, retrieveStripeCheckoutSession } from "@/li
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { serverSupabase } from "@/lib/supabase-server";
-import { MADHOUSE_PUBLIC_JOINING_TEST_ORGANISATION_ID, isMadhousePublicJoiningTestRecipient, madhousePublicJoiningEnabled, madhousePublicJoiningRequested } from "@/lib/madhouse-public-joining";
+import { MADHOUSE_PRODUCTION_ORGANISATION_ID, MADHOUSE_PUBLIC_JOINING_TEST_ORGANISATION_ID, isMadhousePublicJoiningTestRecipient, madhousePublicJoiningEnabled, madhousePublicJoiningMode, madhousePublicJoiningOrganisationId, madhousePublicJoiningRequested } from "@/lib/madhouse-public-joining";
 import { readMadhouseMembershipAgreement, readMadhousePrivacyNoticeUrl } from "@/lib/madhouse-membership-agreement";
 
 export type JoiningActionResult = { ok: true; requestId: string; status: string; paymentState: string; productName: string; amountMinor: number; upfrontAmountMinor: number; checkoutKind: string; billing: string; durationDays?: number } | { ok: false; error: string; existingMember?: boolean };
@@ -43,14 +43,20 @@ export async function startClubJoiningAction(input: JoinDetails): Promise<Joinin
     if (!user) return { ok: false, error: "Create or sign into your personal R12 account to continue." };
     if (!user.email_confirmed_at) return { ok: false, error: "Confirm your email before continuing." };
     if (!user.email || input.email.trim().toLowerCase() !== user.email.trim().toLowerCase()) return { ok: false, error: "Use the verified email address on your account for this membership." };
-    if (madhousePublicJoiningEnabled() && !isMadhousePublicJoiningTestRecipient(user.email)) return { ok: false, error: "This isolated joining flow accepts authorised test recipients only." };
     let publicMadhouseAgreement: ReturnType<typeof readMadhouseMembershipAgreement> = null;
-    if (madhousePublicJoiningEnabled()) {
-      const organisations = await supabase.rpc("club_list_joinable_organisations");
-      if (organisations.error || !Array.isArray(organisations.data)) return { ok: false, error: "Your organisation could not be verified. Please retry." };
-      const organisation = (organisations.data as Array<Record<string, unknown>>).find(item => item.id === input.organisationId);
-      if (organisation?.slug !== "madhouse-gym" || organisation.id !== MADHOUSE_PUBLIC_JOINING_TEST_ORGANISATION_ID) {
-        return { ok: false, error: "This Preview accepts Madhouse joining only for the isolated acceptance organisation." };
+    const knownMadhouseId = input.organisationId === MADHOUSE_PUBLIC_JOINING_TEST_ORGANISATION_ID || input.organisationId === MADHOUSE_PRODUCTION_ORGANISATION_ID;
+    const inspectOrganisation = knownMadhouseId || madhousePublicJoiningEnabled();
+    const organisations = inspectOrganisation
+      ? await supabase.rpc("club_list_joinable_organisations")
+      : { data: null, error: null };
+    const organisation = !organisations.error && Array.isArray(organisations.data)
+      ? (organisations.data as Array<Record<string, unknown>>).find(item => item.id === input.organisationId)
+      : null;
+    if (organisation?.slug === "madhouse-gym" || knownMadhouseId) {
+      if (!madhousePublicJoiningEnabled()) return { ok: false, error: "Madhouse online joining is not open yet." };
+      if (organisations.error || organisation?.slug !== "madhouse-gym" || organisation.id !== madhousePublicJoiningOrganisationId()) return { ok: false, error: "This Madhouse joining environment is not configured for this organisation." };
+      if (madhousePublicJoiningMode() === "preview" && !isMadhousePublicJoiningTestRecipient(user.email)) {
+        return { ok: false, error: "This isolated joining flow accepts authorised test recipients only." };
       }
       publicMadhouseAgreement = readMadhouseMembershipAgreement();
       const privacyNoticeUrl = readMadhousePrivacyNoticeUrl();
@@ -166,11 +172,11 @@ async function storeProviderResource(input: { requestId: string; provider: "stri
 
 export async function startJoinCardCheckoutAction(requestId: string): Promise<ProviderActionResult> {
   try {
-    if (madhousePublicJoiningRequested() && !madhousePublicJoiningEnabled()) throw new Error("Madhouse Preview joining is unavailable until the isolated test environment is configured.");
+    if (madhousePublicJoiningRequested() && !madhousePublicJoiningEnabled()) throw new Error("Madhouse joining is unavailable until this environment is configured.");
     if (!process.env.STRIPE_FRANCHISE_SECRET_KEY) throw new Error("Madhouse Franchise Stripe checkout is not configured");
     let context = await prepareProvider(requestId, "stripe");
     let stripeConfig = readStripeMerchantConfig("madhouse_franchise");
-    if (madhousePublicJoiningEnabled() && stripeConfig.mode !== "test") throw new Error("Madhouse Preview joining requires Stripe test credentials.");
+    assertMadhouseStripeMode(context.organisation_slug, stripeConfig.mode);
     if (context.stripe_account_id && context.stripe_account_id !== stripeConfig.accountId) {
       throw new Error("This joining attempt is bound to a different Stripe account. Contact Madhouse before continuing.");
     }
@@ -182,7 +188,7 @@ export async function startJoinCardCheckoutAction(requestId: string): Promise<Pr
       if (existing.status === "complete" && ![context.upfront_payment_state, context.recurring_authority_state].includes("failed")) return { ok: true, pending: true, message: "Stripe is confirming your payment and subscription. This page will update after the signed webhook arrives." };
       context = await prepareProvider(requestId, "stripe", context.stripe_checkout_session_id);
       stripeConfig = readStripeMerchantConfig("madhouse_franchise");
-      if (madhousePublicJoiningEnabled() && stripeConfig.mode !== "test") throw new Error("Madhouse Preview joining requires Stripe test credentials.");
+      assertMadhouseStripeMode(context.organisation_slug, stripeConfig.mode);
       if (context.stripe_account_id && context.stripe_account_id !== stripeConfig.accountId) {
         throw new Error("This joining attempt is bound to a different Stripe account. Contact Madhouse before continuing.");
       }
@@ -205,6 +211,13 @@ export async function startJoinCardCheckoutAction(requestId: string): Promise<Pr
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "Card checkout could not be started." };
   }
+}
+
+function assertMadhouseStripeMode(organisationSlug: string, configuredMode: string) {
+  if (organisationSlug !== "madhouse-gym") return;
+  if (!madhousePublicJoiningEnabled()) throw new Error("Madhouse online joining is not open yet.");
+  if (madhousePublicJoiningMode() === "preview" && configuredMode !== "test") throw new Error("Madhouse Preview joining requires Stripe test credentials.");
+  if (madhousePublicJoiningMode() === "production" && configuredMode !== "live") throw new Error("Madhouse Production joining requires the live Franchise Stripe account.");
 }
 
 export async function startJoinDirectDebitAction(requestId: string): Promise<ProviderActionResult> {

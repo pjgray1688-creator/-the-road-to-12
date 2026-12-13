@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { deliverNotification } from "@/lib/notification-provider";
-import { isMadhousePublicJoiningTestRecipient, madhousePublicJoiningEnabled } from "@/lib/madhouse-public-joining";
+import { isMadhousePublicJoiningTestRecipient, madhousePublicJoiningEnabled, madhousePublicJoiningMode } from "@/lib/madhouse-public-joining";
 
 const json = (body: object, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 const validEmail = (value: string) => value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   if (!validEmail(email) || (!resend && (!firstName || firstName.length > 80 || !lastName || lastName.length > 80 || password.length < 10 || password.length > 128))) {
     return json({ error: "Check your name, email and password. Use at least 10 characters for your password." }, 400);
   }
-  if (!isMadhousePublicJoiningTestRecipient(email)) return json({ error: "This isolated joining flow accepts authorised test recipients only." }, 403);
+  if (madhousePublicJoiningMode() === "preview" && !isMadhousePublicJoiningTestRecipient(email)) return json({ error: "This isolated joining flow accepts authorised test recipients only." }, 403);
   if (process.env.R12_EMAIL_PROVIDER !== "smtp") return json({ error: "Madhouse email verification is unavailable until the approved email sender is configured." }, 503);
   try {
     const admin = adminSupabase();
