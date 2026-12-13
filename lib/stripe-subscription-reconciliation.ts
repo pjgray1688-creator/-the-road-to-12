@@ -302,7 +302,7 @@ export async function retrieveStripeFinancialSnapshot(
 export async function retrieveStripeDisputeFinancialSnapshot(
   account: StripeMerchantEntity, disputeId: string, fetcher: typeof fetch = fetch,
 ): Promise<StripeFinancialSnapshot> {
-  if (!/^du_[A-Za-z0-9]+$/.test(disputeId)) throw new Error("stripe_dispute_reference_invalid");
+  if (!/^d[pu]_[A-Za-z0-9]+$/.test(disputeId)) throw new Error("stripe_dispute_reference_invalid");
   readStripeMerchantConfig(account);
   await verifyStripeMerchantAccount(account, fetcher);
   const dispute = await stripeMerchantRequest<StripeDisputeRow>(account, `/disputes/${encodeURIComponent(disputeId)}`, {}, fetcher);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { prepareStripeFinancialImport, retrieveStripeCustomerDirectory, retrieveStripeFinancialSnapshot, retrieveStripeSubscriptionSnapshot, stripeSubscriptionCoveragePeriod, type StripeFinancialSnapshot } from "../lib/stripe-subscription-reconciliation";
+import { prepareStripeFinancialImport, retrieveStripeCustomerDirectory, retrieveStripeDisputeFinancialSnapshot, retrieveStripeFinancialSnapshot, retrieveStripeSubscriptionSnapshot, stripeSubscriptionCoveragePeriod, type StripeFinancialSnapshot } from "../lib/stripe-subscription-reconciliation";
 
 const variableNames = [
   "STRIPE_FRANCHISE_SECRET_KEY", "STRIPE_FRANCHISE_WEBHOOK_SECRET",
@@ -81,6 +81,33 @@ test("coverage dates use provider subscription periods in UTC", () => {
   const period = stripeSubscriptionCoveragePeriod({ id: "sub_1", customer: "cus_1", status: "active", current_period_start: 1_764_000_000, current_period_end: 1_766_678_400 });
   assert.equal(period.start, new Date(1_764_000_000 * 1000).toISOString());
   assert.equal(period.end, new Date(1_766_678_400 * 1000).toISOString());
+});
+
+test("targeted dispute recovery retrieves both dp_ and du_ Stripe dispute IDs without a full history scan", async () => {
+  const saved = saveEnvironment();
+  configureTestFranchise();
+  const requests: string[] = [];
+  const fetcher: typeof fetch = async input => {
+    const url = new URL(String(input));
+    requests.push(url.pathname);
+    if (url.pathname === "/v1/account") return Response.json({ id: "acct_franchise", company: { name: "Madhouse Franchise Limited" } });
+    if (url.pathname.startsWith("/v1/disputes/")) return Response.json({ id: url.pathname.split("/").at(-1), charge: "ch_1", amount: 2500, currency: "gbp", status: "lost" });
+    if (url.pathname === "/v1/charges/ch_1") return Response.json({ id: "ch_1", customer: "cus_1", payment_intent: "pi_1", amount: 2500, currency: "gbp", paid: true, captured: true });
+    throw new Error(`Unexpected full-history request: ${url.pathname}`);
+  };
+  try {
+    for (const disputeId of ["dp_1", "du_1"]) {
+      const snapshot = await retrieveStripeDisputeFinancialSnapshot("madhouse_franchise", disputeId, fetcher);
+      const row = prepareStripeFinancialImport(snapshot).find(event => event.event_kind === "dispute");
+      assert.ok(row);
+      assert.equal(row.provider_transaction_reference, disputeId);
+      assert.equal(row.provider_customer_reference, "cus_1");
+      assert.equal(row.event_kind, "dispute");
+    }
+    assert.equal(requests.filter(path => path.startsWith("/v1/disputes/")).length, 2);
+    assert.equal(requests.filter(path => path === "/v1/charges/ch_1").length, 2);
+    assert.ok(!requests.some(path => path === "/v1/charges" || path === "/v1/payment_intents" || path === "/v1/disputes"));
+  } finally { restoreEnvironment(saved); }
 });
 
 test("financial history retrieval paginates every required Stripe resource without requesting write methods", async () => {

@@ -37,20 +37,28 @@ test("Stripe identity approval returns safe database diagnostic codes and preser
   assert.doesNotMatch(action, /error: error\.message/);
 });
 
-test("Stripe bulk approval is bounded, revalidates identity evidence, and stays release-gated", () => {
-  assert.match(action, /const STRIPE_BULK_APPROVAL_ENABLED = false/);
+test("Stripe bulk approval is enabled, authorised, account-scoped and rechecks evidence once per bounded batch", () => {
   assert.match(action, /STRIPE_BULK_APPROVAL_LIMIT = 25/);
   assert.match(action, /stripeBulkEligibility\(candidates\)/);
-  assert.match(action, /retrieveStripeCustomerDirectory\(approval\.account\)/);
+  assert.match(action, /retrieveStripeCustomerDirectory\(account\)/);
+  assert.match(action, /const evidence = await loadStripeIdentityEvidence\(input\.organisationId\)/);
+  assert.match(action, /\^cus_\[A-Za-z0-9\]\+\$/);
+  assert.match(action, /\["madhouse_franchise", "madhouse_products_services"\]/);
   assert.match(action, /saveStripeCustomerIdentityLink\(user\.id, \{/);
   assert.match(action, /new Set\(batch\.map/);
+  assert.match(action, /context\.organisation\.slug !== "madhouse-gym"/);
+  assert.match(action, /\["owner", "gym_admin"\]\.includes\(context\.role\)/);
   assert.match(panel, /Select all eligible/);
   assert.match(panel, /Clear selection/);
   assert.match(panel, /Retry failed records/);
-  assert.match(action, /Bulk approval is locked pending isolated workflow validation/);
-  assert.match(action, /conflictingAllocation/);
-  assert.match(action, /selected\.customerId !== approval\.customerId/);
-  assert.match(panel, /Bulk approval locked pending isolated workflow validation/);
+  assert.match(panel, /stripeApprovalBatches\(approvals\)/);
+  assert.match(panel, /Approve all selected/);
+  assert.match(panel, /progress\.completed/);
+  assert.doesNotMatch(action, /STRIPE_BULK_APPROVAL_ENABLED\s*=\s*false/);
+  assert.doesNotMatch(panel, /Bulk approval locked pending isolated workflow validation/);
+  const matching = readFileSync("lib/stripe-customer-matching.ts", "utf8");
+  assert.match(matching, /conflictingAllocation/);
+  assert.match(matching, /selected\.customerId !== approval\.customerId/);
 });
 
 test("Stripe history imports isolate failed rows and retry only selected account references idempotently", () => {
@@ -60,6 +68,8 @@ test("Stripe history imports isolate failed rows and retry only selected account
   assert.match(action, /input\.retryReferences\.length > 1000/);
   assert.match(action, /du\)\_\[A-Za-z0-9\]/);
   assert.match(action, /retrieveStripeDisputeFinancialSnapshot/);
+  assert.match(action, /\^d\[pu\]_\/\.test\(row\.reference\)/);
+  assert.match(readFileSync("lib/stripe-subscription-reconciliation.ts", "utf8"), /\^d\[pu\]_\[A-Za-z0-9\]\+\$/);
   assert.match(panel, /Retry failed events/);
   assert.match(panel, /Failures \(/);
   assert.match(panel, /\{row\.message\} <code>\{row\.code\}<\/code>/);

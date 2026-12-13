@@ -5,7 +5,7 @@ import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext } from "@/lib/club-server-context";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
 import { prepareStripeFinancialImport, retrieveStripeCustomerDirectory, retrieveStripeDisputeFinancialSnapshot, retrieveStripeFinancialSnapshot, retrieveStripeSubscriptionSnapshot, stripeRef, stripeSubscriptionCoveragePeriod, type StripeSubscriptionAccount } from "@/lib/stripe-subscription-reconciliation";
-import { findStripeIdentityCandidates, processStripeApprovalBatch, stripeBulkEligibility, type StripeCustomerEvidence, type StripeLocalCustomerEvidence } from "@/lib/stripe-customer-matching";
+import { findStripeIdentityCandidates, stripeBulkEligibility, verifyAndSaveStripeApprovalBatch, type StripeCustomerEvidence, type StripeLocalCustomerEvidence } from "@/lib/stripe-customer-matching";
 
 const PAGE_SIZE = 1000;
 const maskIdentityEmail = (value: string | null) => {
@@ -209,18 +209,17 @@ export async function approveStripeCustomerIdentityAction(input: {
   return saveStripeCustomerIdentityLink(user.id, { ...input, reason });
 }
 
-// Release gate: keep disabled until the isolated batch workflow has passed
-// validation after the individual production approval prerequisite.
-const STRIPE_BULK_APPROVAL_ENABLED = false;
 const STRIPE_BULK_APPROVAL_LIMIT = 25;
 export async function approveStripeCustomerIdentityBatchAction(input: {
   organisationId: string;
   approvals: Array<{ account: StripeSubscriptionAccount; providerCustomerReference: string; customerId: string }>;
   reason: string;
 }) {
-  if (!STRIPE_BULK_APPROVAL_ENABLED) return { ok: false as const, error: "Bulk approval is locked pending isolated workflow validation.", results: [] as Array<{ account: StripeSubscriptionAccount; providerCustomerReference: string; ok: boolean; error?: string; code?: string }> };
   const batch = input.approvals;
   if (!Array.isArray(batch) || batch.length < 1 || batch.length > STRIPE_BULK_APPROVAL_LIMIT
+    || batch.some(row => !row || !["madhouse_franchise", "madhouse_products_services"].includes(row.account)
+      || typeof row.providerCustomerReference !== "string" || !/^cus_[A-Za-z0-9]+$/.test(row.providerCustomerReference)
+      || typeof row.customerId !== "string" || !/^[0-9a-f-]{36}$/i.test(row.customerId))
     || new Set(batch.map(row => `${row.account}:${row.providerCustomerReference}`)).size !== batch.length) {
     return { ok: false as const, error: `Choose between 1 and ${STRIPE_BULK_APPROVAL_LIMIT} unique Stripe customers per batch.`, results: [] as Array<{ account: StripeSubscriptionAccount; providerCustomerReference: string; ok: boolean; error?: string; code?: string }> };
   }
@@ -236,31 +235,30 @@ export async function approveStripeCustomerIdentityBatchAction(input: {
   if (reason.length < 10 || reason.length > 500) return { ok: false as const, error: "Enter review evidence and a reason (10–500 characters).", results: [] as Array<{ account: StripeSubscriptionAccount; providerCustomerReference: string; ok: boolean; error?: string; code?: string }> };
   const evidence = await loadStripeIdentityEvidence(input.organisationId);
   if (!evidence.ok) return { ok: false as const, error: evidence.error, results: [] as Array<{ account: StripeSubscriptionAccount; providerCustomerReference: string; ok: boolean; error?: string; code?: string }> };
-  const results = await processStripeApprovalBatch(batch, async approval => {
+  const accounts = [...new Set(batch.map(row => row.account))];
+  const directories = new Map<StripeSubscriptionAccount, Awaited<ReturnType<typeof retrieveStripeCustomerDirectory>>>();
+  for (const account of accounts) {
     try {
-      const directory = await retrieveStripeCustomerDirectory(approval.account);
-      const providerMatches = directory.customers.data.filter(row => row.id === approval.providerCustomerReference);
-      const provider = providerMatches[0];
-      if (directory.error || !directory.customers.complete || providerMatches.length !== 1 || !provider) {
-        return { ok: false, error: "Stripe identity could not be reverified; no link was saved." };
-      }
-      const candidates = findStripeIdentityCandidates({ account: approval.account, providerCustomerReference: provider.id,
-        name: provider.name ?? null, email: provider.email ?? null, phone: provider.phone ?? null, metadata: provider.metadata ?? {} }, evidence.localCustomers);
-      const eligibility = stripeBulkEligibility(candidates);
-      const selected = candidates[0];
-      const allocatedCustomers = evidence.transactionCustomers.get(`${approval.account}:${approval.providerCustomerReference}`) ?? new Set<string>();
-      const conflictingAllocation = allocatedCustomers.size > 1 || (allocatedCustomers.size === 1 && !allocatedCustomers.has(approval.customerId));
-      if (!eligibility.eligible || conflictingAllocation || !selected || selected.customerId !== approval.customerId) {
-        return { ok: false, error: conflictingAllocation ? "Existing transaction allocation conflicts with this customer" : eligibility.reason };
-      }
-      const saved = await saveStripeCustomerIdentityLink(user.id, { organisationId: input.organisationId, account: approval.account,
-        providerCustomerReference: approval.providerCustomerReference, customerId: approval.customerId,
-        matchBasis: selected.matchBasis, reason });
-      return { ok: saved.ok, ...(!saved.ok ? { error: saved.error, code: "code" in saved ? saved.code : undefined } : {}) };
+      directories.set(account, await retrieveStripeCustomerDirectory(account));
     } catch {
-      return { ok: false, error: "Identity revalidation failed; no link was saved." };
+      directories.set(account, { account, customers: { data: [], pages: 0, complete: false }, error: { resource: "customers", reason: "network" } });
     }
-  }, STRIPE_BULK_APPROVAL_LIMIT);
+  }
+  const providerCustomers = new Map<StripeSubscriptionAccount, StripeCustomerEvidence[]>();
+  for (const account of accounts) {
+    const directory = directories.get(account);
+    providerCustomers.set(account, !directory || directory.error || !directory.customers.complete ? []
+      : directory.customers.data.map(row => ({ account, providerCustomerReference: row.id, name: row.name ?? null,
+        email: row.email ?? null, phone: row.phone ?? null, metadata: row.metadata ?? {} })));
+  }
+  const results = await verifyAndSaveStripeApprovalBatch(batch, providerCustomers, evidence.localCustomers, evidence.transactionCustomers,
+    async (approval, matchBasis) => {
+      try {
+        const saved = await saveStripeCustomerIdentityLink(user.id, { organisationId: input.organisationId, account: approval.account,
+          providerCustomerReference: approval.providerCustomerReference, customerId: approval.customerId, matchBasis, reason });
+        return { ok: saved.ok, ...(!saved.ok ? { error: saved.error, code: "code" in saved ? saved.code : undefined } : {}) };
+      } catch { return { ok: false, error: "Identity link could not be saved; retry after checking the diagnostic code with support." }; }
+    });
   return { ok: true as const, results };
 }
 
@@ -369,7 +367,7 @@ export async function importStripeFinancialHistoryAction(input: { organisationId
   const targeted = input.retryReferences !== undefined;
   const retryByAccount = new Map(accounts.map(account => [account, input.retryReferences?.filter(row => row.account === account) ?? []]));
   const disputeOnlyRetry = targeted && input.retryReferences!.length > 0
-    && input.retryReferences!.every(row => row.reference.startsWith("du_"));
+    && input.retryReferences!.every(row => /^d[pu]_/.test(row.reference));
   const snapshots = await Promise.allSettled(accounts.map(async account => {
     const refs = retryByAccount.get(account) ?? [];
     if (disputeOnlyRetry) {
