@@ -28,10 +28,9 @@ const invitationLabel = (state: string, failure: unknown, expiresAt: string) => 
   return "Waiting to send";
 };
 const normalizedStaffName = (value: string) => {
-  const normalized = value.trim().split(/\s+/)[0]?.toLowerCase().replace(/[^a-z]/g, "") ?? "";
-  return normalized === "amie" ? "aimee" : normalized;
+  return value.trim().split(/\s+/)[0]?.toLowerCase().replace(/[^a-z]/g, "") ?? "";
 };
-const normalizedFullStaffName = (value: string) => value.trim().toLowerCase().replace(/[^a-z]/g, "").replace(/^amie/, "aimee");
+const normalizedFullStaffName = (value: string) => value.trim().toLowerCase().replace(/[^a-z]/g, "");
 const matchesPreparedIdentity = (canonicalName: string, candidateName: string) => canonicalName.trim().split(/\s+/).length > 1
   ? normalizedFullStaffName(canonicalName) === normalizedFullStaffName(candidateName)
   : normalizedStaffName(canonicalName) === normalizedStaffName(candidateName);
@@ -90,7 +89,7 @@ export default async function ClubStaffPage({ searchParams }: { searchParams?: P
   const suspendedStaff = staff.filter(person => !person.active);
   const preparedAssignments = operationalAssignments.filter(row => {
     const preparedName = String(row.canonical_name ?? "");
-    return normalizedStaffName(preparedName) !== "shannon" && !activeStaff.some(person => matchesPreparedIdentity(preparedName, person.display_name));
+    return !activeStaff.some(person => matchesPreparedIdentity(preparedName, person.display_name));
   });
 
   return <AppShell className={`module-page club-page staff-management-page ${staffStyles.page}`}>

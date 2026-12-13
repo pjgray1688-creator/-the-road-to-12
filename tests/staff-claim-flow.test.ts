@@ -43,8 +43,8 @@ test("sign-in returns to its requested destination without forcing optional prog
 
 test("staff claim shows verified-email activation and a role-aware success state without member onboarding", () => {
   assert.match(claim, /club_get_my_staff_claim_context/);
-  assert.match(claim, /Accept staff access/);
-  assert.match(claim, /user\.email_confirmed_at \? <form/);
+  assert.match(claim, /ClubStaffGrantAutoClaim grantId=\{grantId\}/);
+  assert.match(claim, /Verify this email address before activating staff access/);
   assert.match(claim, /Staff access active/);
   assert.match(claim, /Open Club/);
   assert.match(claim, /context\.coach_requested \? <Link className="secondary" href="\/coach">Open Coach/);

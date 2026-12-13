@@ -17,12 +17,10 @@ test("launch role presets support Keenan Manager+Coach and hybrid PT operational
   assert.equal(hasClubCapability("owner", "finance.manage"), true);
 });
 
-test("import queues activation only after the real execute RPC and leaves queue failure non-fatal", () => {
+test("member import executes through the database without auto-queueing account emails", () => {
   const execute = importer.indexOf('rpc("club_execute_member_import_batch"');
-  const activation = importer.indexOf('rpc("club_queue_member_import_activations"');
-  assert.ok(execute >= 0 && activation > execute);
-  assert.match(importer.slice(activation), /catch \{ \/\* Import completion is authoritative/);
-  assert.doesNotMatch(importer.slice(0, execute), /club_queue_member_import_activations/);
+  assert.ok(execute >= 0);
+  assert.doesNotMatch(importer, /club_queue_member_import_activations|nudgeNotificationWorker/);
   assert.match(migration, /b\.status<>'completed'/);
   assert.match(migration, /c\.user_id is not null/);
   assert.match(migration, /member-activation:'\|\|r\.customer_id/);
@@ -72,7 +70,6 @@ test("notification cron is daily and both internal worker schedules use the exis
 test("important queued mail schedules a post-response worker nudge through the protected outbox route", () => {
   const staffActions = readFileSync("app/club/staff/actions.ts", "utf8");
   const memberActions = readFileSync("app/club/members/actions.ts", "utf8");
-  const importActions = readFileSync("app/club/members/import/actions.ts", "utf8");
   const nudge = readFileSync("lib/notification-nudge.ts", "utf8");
   const createInvite = staffActions.indexOf('rpc("club_create_staff_access_grant"');
   const resendStaffInvite = staffActions.indexOf('rpc("club_resend_staff_invitation"');
@@ -80,7 +77,7 @@ test("important queued mail schedules a post-response worker nudge through the p
   assert.ok(createInvite >= 0 && staffActions.indexOf("nudgeNotificationWorker()", createInvite) > createInvite);
   assert.ok(resendStaffInvite >= 0 && staffActions.indexOf("nudgeNotificationWorker()", resendStaffInvite) > resendStaffInvite);
   assert.ok(resendMemberInvite >= 0 && memberActions.indexOf("nudgeNotificationWorker()", resendMemberInvite) > resendMemberInvite);
-  assert.match(importActions, /activationNotifications\.queued \?\? 0\) > 0\) nudgeNotificationWorker\(\)/);
+  assert.doesNotMatch(readFileSync("app/club/members/import/actions.ts", "utf8"), /club_queue_member_import_activations|nudgeNotificationWorker/);
   assert.match(nudge, /after\(async \(\) =>/);
   assert.match(nudge, /\/api\/internal\/notification-worker/);
   assert.match(nudge, /Bearer \$\{secret\}/);

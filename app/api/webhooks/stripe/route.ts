@@ -86,15 +86,20 @@ export async function POST(request: NextRequest) {
     }
   }
   // Club Manager's Connect collections are initiated and owned by that
-  // system. Their signed events must not be matched to an R12 joining request
-  // or change an R12 member's payment, subscription, or access state.
+  // system. Classify signed events durably without changing R12 state.
   if (isExternallyManagedStripePayment(event)) {
-    console.info("[stripe-webhook] externally managed Connect payment acknowledged without R12 mutation", {
-      eventId: event.id,
-      eventType: event.type,
-      applicationId: event.data.object.application,
-      applicationFeeAmount: event.data.object.application_fee_amount,
+    const object = event.data.object as Record<string, unknown>;
+    const { error } = await adminSupabase().rpc("club_record_stripe_webhook_classification", {
+      p_event_id: event.id, p_merchant_entity: "madhouse_franchise", p_processing_context: "franchise_connect",
+      p_classification: "external_connect_payment", p_account_id: config.accountId, p_event_type: event.type, p_object_id: object.id,
+      p_event_time: new Date(event.created * 1000).toISOString(),
+      p_connect_application_id: object.application,
+      p_application_fee_minor: object.application_fee_amount,
     });
+    if (error) {
+      console.error("Externally managed Stripe payment classification failed", { eventId: event.id, eventType: event.type, code: error.code ?? "UNKNOWN" });
+      return NextResponse.json({ error: "Externally managed Stripe payment could not be classified" }, { status: 500 });
+    }
     return new NextResponse(null, { status: 204 });
   }
   let parsed = stripeMembershipEvent(event as unknown as Parameters<typeof stripeMembershipEvent>[0]);

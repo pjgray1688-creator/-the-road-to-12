@@ -5,6 +5,7 @@ import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
 import { retrieveStripeCommerceCharge, retrieveStripeCommercePaymentIntent } from "@/lib/stripe-commerce-provider";
 import { MADHOUSE_ORGANISATION_ID, reconcileControlledStripeLiveTestWebhook } from "@/lib/stripe-live-test";
 import { glowZoneOrganisationId } from "@/lib/glow-zone-customer-context";
+import { isStripeCheckoutSessionId } from "@/lib/stripe-session-id";
 
 export const runtime = "nodejs";
 
@@ -123,6 +124,9 @@ export async function POST(request: NextRequest) {
     } catch { return NextResponse.json({ error: "Stripe payment could not be reconciled" }, { status: 500 }); }
   }
   if (!kind) return new NextResponse(null, { status: 204 });
+  if (event.type.startsWith("checkout.session.") && !isStripeCheckoutSessionId(sessionId)) {
+    return NextResponse.json({ error: "Stripe Checkout Session ID is invalid" }, { status: 400 });
+  }
   if (!attemptId) return NextResponse.json({ error: "Stripe event is missing its payment-attempt reference" }, { status: 400 });
   const { error } = await adminSupabase().rpc("club_record_stripe_commerce_event", {
     p_event_id: event.id, p_attempt_id: attemptId, p_merchant_entity: "madhouse_products_services", p_account_id: config.accountId,
@@ -131,6 +135,19 @@ export async function POST(request: NextRequest) {
     p_refunded_minor: refundedMinor, p_currency: currency, p_status: status,
   });
   if (error) {
+    if (error.code === "42501" && kind === "checkout_expired" && sessionId) {
+      const { error: classificationError } = await adminSupabase().rpc("club_record_stripe_webhook_classification", {
+        p_event_id: event.id, p_merchant_entity: "madhouse_products_services", p_processing_context: "commerce", p_classification: "commerce_attempt_mismatch",
+        p_account_id: config.accountId, p_event_type: event.type, p_object_id: sessionId,
+        p_attempt_id: attemptId, p_event_time: new Date(event.created * 1000).toISOString(),
+      });
+      if (!classificationError) return new NextResponse(null, { status: 204 });
+      console.error("Products and Services Stripe mismatch classification failed", {
+        stripeEventId: event.id, stripeEventType: event.type, paymentAttemptId: attemptId,
+        code: classificationError.code ?? "UNKNOWN",
+      });
+      return NextResponse.json({ error: "Stripe event mismatch could not be durably recorded" }, { status: 500 });
+    }
     console.error("Products and Services Stripe event reconciliation failed", {
       stripeEventId: event.id,
       stripeEventType: event.type,

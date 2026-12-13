@@ -138,7 +138,10 @@ function ClubShopBase({ organisationId, userId, products, families = [], locatio
       <section aria-label="Find products" className={styles.discovery}>
         <div className={styles.searchWithScan}><input aria-label="Search products" placeholder="Search products" value={query} onChange={event => setQuery(event.target.value)} /><button type="button" className={styles.scanButton} aria-label="Product barcode" onClick={() => void startCameraScan()} disabled={scanning}>{scanning ? "…" : <BarcodeScanIcon />}</button></div>
         <label className={styles.memberBrandSelect}>Brand<select aria-label="Filter products by brand" value={brand} onChange={event => setBrand(event.target.value)}><option value="">All brands</option>{selectableBrandOptions.map(option => <option value={option} key={option}>{option}</option>)}</select></label>
-        <label className={styles.categorySelect}>Category<select aria-label="Filter products by category" value={category} onChange={event => setCategory(event.target.value)}><option value="All">All categories</option>{MEMBER_SHOP_CATEGORIES.map(item => <option value={item} key={item}>{item}</option>)}</select></label>
+        <div className={styles.categoryRail} role="group" aria-label="Filter products by category">
+          <button type="button" className={`${styles.filterChip}${category === "All" ? ` ${styles.filterChipSelected}` : ""}`} aria-pressed={category === "All"} onClick={() => setCategory("All")}>All</button>
+          {MEMBER_SHOP_CATEGORIES.map(item => <button type="button" key={item} className={`${styles.filterChip}${category === item ? ` ${styles.filterChipSelected}` : ""}`} aria-pressed={category === item} onClick={() => setCategory(category === item ? "All" : item)}>{item}</button>)}
+        </div>
         {category !== "All" || brand || query ? <div className={styles.activeFilters}><span>{[category !== "All" ? category : "", selectedBrand, query ? `“${query.trim()}”` : ""].filter(Boolean).join(" · ")}</span><button type="button" className={styles.clearFilter} onClick={() => { setCategory("All"); setBrand(""); setQuery(""); }}>Clear filters</button></div> : null}
       </section>
       <section aria-label="Scan a product" className={styles.scannerInline}>

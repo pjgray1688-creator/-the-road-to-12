@@ -15,7 +15,7 @@ test("member Today and Coach return navigation lead to the R12 member app, not C
   assert.match(nav, /if \(pathname\.startsWith\("\/club"\)\) return null/);
   assert.doesNotMatch(nav, /href: "\/", label: "Today"/);
   assert.match(fs.readFileSync("components/coach-product-shell.tsx", "utf8"), /href="\/" className=\{styles\.switcher\}/);
-  assert.match(fs.readFileSync("app/coach/page.tsx", "utf8"), /href="\/">Open R12/);
+  assert.match(fs.readFileSync("app/coach/page.tsx", "utf8"), /href="\/" data-r12-coach-open-r12>Open R12/);
 });
 
 test("public root remains the existing marketing/authenticated home route", () => {

@@ -39,7 +39,7 @@ test("Classes, Schedule and Finance use light Club-scoped surfaces", () => {
   assert.match(schedule, /\.coachMode\{background:linear-gradient\(155deg,#142019,#101512/);
   assert.match(scheduleExtra, /Shared staff schedule/);
   assert.match(globals, /\.club-page:not\(\.glow-zone-page\) \.club-shop-tabs[^}]*background:#fff/);
-  assert.match(classesPage, /module-page club-page club-classes-page/);
+  assert.match(classesPage, /module-page club-page \$\{styles\.pageRoot\} club-classes-page/);
   assert.match(schedulePage, /module-page club-page/);
   assert.match(paymentsPage, /module-page club-page/);
 });

@@ -53,7 +53,7 @@ test("Club operations use the approved proportional Madhouse banner and light na
   assert.match(dashboard, /src="\/club-branding\/madhouse-club-wide\.png"/);
   assert.match(bannerStyles, /aspect-ratio:1717\/916/);
   assert.match(bannerStyles, /object-position:center/);
-  assert.match(navStyles, /Final light Club operations treatment/);
+  assert.match(navStyles, /\.nav\{[^}]*border:1px solid #e3dfe9/);
   assert.match(navStyles, /background:linear-gradient\(135deg,#fff/);
   assert.match(nav, /Choose organisation/);
   assert.match(nav, /Choose operational venue/);

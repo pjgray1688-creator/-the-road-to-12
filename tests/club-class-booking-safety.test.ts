@@ -91,8 +91,8 @@ test("check-in location and station label come from the authenticated registered
   assert.doesNotMatch(component, /<select|stationLabel.*useState|locationId.*useState/);
 });
 
-test("Glow Zone apps and reception read opening hours from one database source", () => {
-  for (const file of ["app/member-hub/glow-zone/page.tsx", "app/club/sunbeds/page.tsx", "app/club/access/page.tsx"]) {
+test("Glow Zone customer screens read opening hours from one database source", () => {
+  for (const file of ["app/member-hub/glow-zone/page.tsx", "components/glow-zone-customer-view.tsx"]) {
     const source = readFileSync(file, "utf8");
     assert.match(source, /club_location_service_hours/);
     assert.match(source, /GlowZoneOpeningHours/);

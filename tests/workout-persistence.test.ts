@@ -62,7 +62,7 @@ test("Home hydrates server workout state before rendering workout controls", () 
   const shell = fs.readFileSync("components/home-shell.tsx", "utf8");
   assert.match(shell, /fetchServerWorkouts/);
   assert.match(shell, /importLocalWorkouts/);
-  assert.match(shell, /!resolved \|\| !serverResolved/);
+  assert.match(shell, /hasProgramme && !serverResolved\) return <MemberStartupShell/);
   assert.match(shell, /workoutHistory=\{serverWorkouts\}/);
 });
 

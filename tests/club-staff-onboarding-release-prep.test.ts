@@ -8,12 +8,12 @@ const styles = readFileSync("components/club-staff-management.module.css", "utf8
 const migrationPath = "supabase/migrations/2026-11-07-staff-invitation-onboarding-and-gym-access.sql";
 const migration = readFileSync(migrationPath, "utf8");
 
-test("Staff page removes the eyebrow and hides active prepared identities and Shannon", () => {
+test("Staff page preserves prepared identities without hardcoded name aliases or exclusions", () => {
   assert.match(page, /<PageHeader title="Staff"/);
   assert.doesNotMatch(page, /eyebrow="R12 CLUB · PEOPLE"/);
-  assert.match(page, /normalizedStaffName\(person\.display_name\) === preparedName/);
-  assert.match(page, /preparedName !== "shannon"/);
-  assert.match(page, /normalized === "amie" \? "aimee"/);
+  assert.match(page, /const normalizedStaffName = \(value: string\) => \{\s*return value\.trim\(\)\.split/);
+  assert.doesNotMatch(page, /preparedName.*(?:shannon|amie|aimee)/i);
+  assert.doesNotMatch(page, /replace\(\/\^amie/);
 });
 
 test("Add staff action is always visible, purple and keyboard focusable", () => {
