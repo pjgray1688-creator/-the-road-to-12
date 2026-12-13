@@ -9,14 +9,14 @@ import { deliverNotification, madhouseCustomerEmailAvailable } from "@/lib/notif
 import { nudgeNotificationWorker } from "@/lib/notification-nudge";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { serverSupabase } from "@/lib/supabase-server";
-import { madhouseInvitationOrganisationId } from "@/lib/madhouse-invitation-tenant";
+import { madhouseServerOrganisationId } from "@/lib/madhouse-server-tenant";
 
 const INVITATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const OTP = /^\d{6}$/;
 
 async function currentInvitation(invitationId: string, token: string) {
   const secret = process.env.R12_MADHOUSE_MEMBER_INVITATION_TOKEN_SECRET;
-  const tenantOrganisationId = madhouseInvitationOrganisationId();
+  const tenantOrganisationId = madhouseServerOrganisationId();
   if (!tenantOrganisationId || !INVITATION_ID.test(invitationId) || !/^[a-f0-9]{64}$/i.test(token) || !validInvitationSecret(secret)) return null;
   const admin = adminSupabase();
   const { data, error } = await admin.from("club_madhouse_member_activation_invitations")
@@ -90,7 +90,7 @@ export async function verifyMadhouseMemberActivationOtpAction(input: { invitatio
   } catch { return { ok: false as const, state: "not_accepted" as const }; }
 }
 async function authorised(organisationId: string) {
-  const tenantOrganisationId = madhouseInvitationOrganisationId();
+  const tenantOrganisationId = madhouseServerOrganisationId();
   if (!tenantOrganisationId || organisationId !== tenantOrganisationId) return { error: "The Madhouse organisation is not available in this environment." } as const;
   const client = await serverSupabase();
   const { data: { user } } = await client.auth.getUser();

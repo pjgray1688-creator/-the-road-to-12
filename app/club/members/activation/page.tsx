@@ -7,11 +7,11 @@ import { resolveClubOperationalContext } from "@/lib/club-server-context";
 import { validInvitationSecret } from "@/lib/madhouse-member-invitation-token";
 import { madhouseCustomerEmailAvailable } from "@/lib/notification-provider";
 import { serverSupabase } from "@/lib/supabase-server";
-import { madhouseInvitationOrganisationId } from "@/lib/madhouse-invitation-tenant";
+import { madhouseServerOrganisationId } from "@/lib/madhouse-server-tenant";
 
 export default async function MadhouseMemberActivationPage({ searchParams }: { searchParams?: Promise<{ org?: string }> }) {
   const params = await searchParams;
-  const tenantOrganisationId = madhouseInvitationOrganisationId();
+  const tenantOrganisationId = madhouseServerOrganisationId();
   if (!tenantOrganisationId || (params?.org && params.org !== tenantOrganisationId)) {
     return <AppShell className="module-page club-page"><PageHeader eyebrow="R12 CLUB · MEMBERS" title="Member activation" /><Surface><EmptyState title="Management access required">Member activation is unavailable for this organisation in the current environment.</EmptyState><AppNav /></Surface></AppShell>;
   }
