@@ -12,11 +12,14 @@ const transaction = readFileSync(transactionPath, "utf8");
 const manifest = readFileSync(manifestPath, "utf8");
 const ledger = readFileSync(ledgerPath, "utf8");
 const checksum = createHash("sha256").update(migration).digest("hex");
+const productionPaymentMethod = "v_method:=casewhenv_checkout=''free''then''none''whenv_slug=''madhouse-gym''then''card''whenv_checkout=''monthly_recurring''then''card_and_direct_debit''elsecoalesce(nullif(p_payment_method,''''),''card'')end";
 
 test("March 28 forward migration is a guarded no-op for already-correct Production functions", () => {
   assert.match(migration, /terms_accepted_at,checkout_kind,joining_fee_minor/);
   assert.match(migration, /now\(\),v_checkout,v_joining_fee/);
   assert.match(migration, /terms_accepted_at=coalesce\(terms_accepted_at,now\(\)\)/);
+  assert.ok(migration.includes(productionPaymentMethod));
+  assert.doesNotMatch(migration, /monthly_recurring''andv_slug=''madhouse-gym''then''card/);
   assert.match(migration, /monthly_recurring.*madhouse-gym.*stripe.*monthly_recurring.*gocardless/);
   assert.match(migration, /Yearly Madhouse checkout must not include a joining fee/i);
   assert.match(migration, /Existing yearly joining attempt requires review of its saved fee before checkout/i);

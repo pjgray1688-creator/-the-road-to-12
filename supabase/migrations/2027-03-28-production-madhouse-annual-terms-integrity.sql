@@ -52,7 +52,7 @@ begin
   );
   compact:=regexp_replace(lower(definition),'[[:space:]]+','','g');
 
-  if position('v_method:=casewhenv_checkout=''free''then''none''whenv_checkout=''monthly_recurring''andv_slug=''madhouse-gym''then''card''whenv_checkout=''monthly_recurring''then''card_and_direct_debit''' in compact)=0 then
+  if position('v_method:=casewhenv_checkout=''free''then''none''whenv_slug=''madhouse-gym''then''card''whenv_checkout=''monthly_recurring''then''card_and_direct_debit''elsecoalesce(nullif(p_payment_method,''''),''card'')end' in compact)=0 then
     raise exception 'Madhouse Stripe and other-tenant monthly payment-method routing is not installed';
   end if;
   route_count:=(length(compact)-length(replace(compact,route_expression,'')))/length(route_expression);

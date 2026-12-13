@@ -52,7 +52,7 @@ begin
   );
   compact:=regexp_replace(lower(definition),'[[:space:]]+','','g');
 
-  if position('v_method:=casewhenv_checkout=''free''then''none''whenv_checkout=''monthly_recurring''andv_slug=''madhouse-gym''then''card''whenv_checkout=''monthly_recurring''then''card_and_direct_debit''' in compact)=0 then
+  if position('v_method:=casewhenv_checkout=''free''then''none''whenv_slug=''madhouse-gym''then''card''whenv_checkout=''monthly_recurring''then''card_and_direct_debit''elsecoalesce(nullif(p_payment_method,''''),''card'')end' in compact)=0 then
     raise exception 'Madhouse Stripe and other-tenant monthly payment-method routing is not installed';
   end if;
   route_count:=(length(compact)-length(replace(compact,route_expression,'')))/length(route_expression);
@@ -130,13 +130,13 @@ begin
   end if;
   select checksum into prior from public.r12_schema_migrations
    where migration_name='supabase/migrations/2027-03-28-production-madhouse-annual-terms-integrity.sql';
-  if prior is not null and prior is distinct from '2f00496e0435781b08b5a4038c0c602b5ecde6ca1cb484cc52d17233e1802dae' then
+  if prior is not null and prior is distinct from 'ef71f28a7e5770e18affd9f8013629e4c82574df480bc202e56d7e32650ef686' then
     raise exception 'March 28 migration name is already registered with a different checksum';
   end if;
   insert into public.r12_schema_migrations(migration_name,checksum,source,note)
   values(
     'supabase/migrations/2027-03-28-production-madhouse-annual-terms-integrity.sql',
-    '2f00496e0435781b08b5a4038c0c602b5ecde6ca1cb484cc52d17233e1802dae',
+    'ef71f28a7e5770e18affd9f8013629e4c82574df480bc202e56d7e32650ef686',
     'manual-forward-release',
     'Verified already-applied Madhouse terms timestamp, tenant payment routing, annual fee guard and Stripe audit corrections; no function definitions changed'
   )
@@ -149,7 +149,7 @@ begin
   if not exists (
     select 1 from public.r12_schema_migrations
     where migration_name='supabase/migrations/2027-03-28-production-madhouse-annual-terms-integrity.sql'
-      and checksum='2f00496e0435781b08b5a4038c0c602b5ecde6ca1cb484cc52d17233e1802dae'
+      and checksum='ef71f28a7e5770e18affd9f8013629e4c82574df480bc202e56d7e32650ef686'
   ) then
     raise exception 'March 28 forward verification migration registration failed';
   end if;
