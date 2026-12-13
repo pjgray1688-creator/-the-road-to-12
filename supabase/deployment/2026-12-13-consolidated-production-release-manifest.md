@@ -106,7 +106,8 @@ with expected(migration_name, expected_checksum, release_role) as (values
   ('supabase/migrations/2027-03-13-glow-zone-stripe-customer-purchases.sql','cf456fa3333cdf6a13b0783bf44130313c854e2566a5eb43f81c4c1bc70fa84c','GATED_JOINING'),
   ('supabase/migrations/2027-03-24-production-madhouse-joining-stripe-finance.sql','770e39329cb104493a26de0929e6bc4c044e20dbcbacbf6e16b776e5001639d0','GATED_JOINING'),
   ('supabase/migrations/2027-03-25-production-madhouse-membership-agreement-acceptance.sql','b19b1cef13f60082799a44e23163f2d52d114e3111a508ac78028cdde711ec6b','GATED_JOINING'),
-  ('supabase/migrations/2027-03-27-production-madhouse-join-agreement-email-snapshots.sql','cdb4eace0f83ae5d57d3c6a3f3e8ea08979b968086563f9357a2b94334d02f71','GATED_JOINING')
+  ('supabase/migrations/2027-03-27-production-madhouse-join-agreement-email-snapshots.sql','cdb4eace0f83ae5d57d3c6a3f3e8ea08979b968086563f9357a2b94334d02f71','GATED_JOINING'),
+  ('supabase/migrations/2027-03-28-production-madhouse-annual-terms-integrity.sql','2f00496e0435781b08b5a4038c0c602b5ecde6ca1cb484cc52d17233e1802dae','GATED_JOINING')
 )
 select e.release_role, e.migration_name, e.expected_checksum,
        m.checksum as installed_checksum, m.source, m.applied_at,
@@ -133,7 +134,7 @@ rollback;
 ## Current integration and post-deployment checks
 
 - The consolidated candidate must include the invitation copy correction `c638dd1e1351791ff9c2e99c96aef4b4c6fa5c02` and the Stripe identity bulk workflow `d9daa60f04cbd510692136df69ff65363078fdd4` (or their descendants). Do not integrate `bc4ea1458914046d6efdb85d3857bb2980d130d1`; its replacement is pending.
-- The independent `r12-payment-acceptance` forward migration and ledger-registration correction is pending integration. Do not invent its filename/checksum, replay registered migrations, or deploy the final candidate until its reviewed replacement is supplied and merged. The bulk approval code and invitation correction can be reviewed independently of that migration.
+- The March 28 payment correction is represented by the independent `2027-03-28-production-madhouse-annual-terms-integrity.sql` migration with checksum `2f00496e0435781b08b5a4038c0c602b5ecde6ca1cb484cc52d17233e1802dae`. It verifies the already-installed Production function definitions and makes no function or trigger changes; the companion transaction registers it only after the March 24/26 checksums and all corrected definitions pass. The published payment commit `ccf435ebaaaae80afeca260f8c1e6a6c06b193c9` is not merged verbatim because its INSERT-position and annual-message checks are incompatible with the corrected Production definitions.
 - Before first Production use of bulk approval, run `supabase/diagnostics/2026-12-13-stripe-bulk-approval-prerequisites-readonly.sql`. The exact `club_link_verified_stripe_customer(uuid,uuid,text,text,uuid,text,text)` RPC and `club_provider_customer_identity_links` table are runtime prerequisites. If they are absent or the function/grants differ, stop; do not infer installation from the release manifest. No additional SQL is needed if this read-only check confirms them.
 - Bulk customer identity reconciliation is independent of `MADHOUSE_PUBLIC_JOINING_ENABLED`, `R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED`, `R12_MEMBER_ACTIVATION_EMAILS_ENABLED`, `R12_GOCARDLESS_COLLECTIONS_ENABLED`, and the existing-member collection handover. Keep each at its current disabled/unset state. It requires manager authorization, current GET-only reads from both configured Stripe merchant accounts, and the existing audited service-role RPC.
 
