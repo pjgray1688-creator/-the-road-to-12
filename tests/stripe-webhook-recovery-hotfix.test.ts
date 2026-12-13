@@ -33,6 +33,7 @@ test("all non-mutating webhook acknowledgements require durable event classifica
   const classes = readFileSync("app/api/webhooks/stripe/classes/route.ts", "utf8");
   const commerce = readFileSync("app/api/webhooks/stripe/products-services/route.ts", "utf8");
   const migration = readFileSync("supabase/migrations/2026-12-13-stripe-webhook-classification-ledger.sql", "utf8");
+  const connectMigration = readFileSync("supabase/migrations/2026-12-13-stripe-webhook-connect-event-context.sql", "utf8");
 
   assert.match(franchise, /isExternallyManagedStripePayment/);
   assert.match(franchise, /club_record_stripe_webhook_classification/);
@@ -48,6 +49,11 @@ test("all non-mutating webhook acknowledgements require durable event classifica
   assert.match(classes, /p_processing_context: "classes"/);
   assert.match(commerce, /p_processing_context: "commerce"/);
   assert.match(franchise, /p_processing_context: "franchise_connect"/);
+  assert.match(commerce, /isExternallyManagedStripePayment\(event\)/);
+  assert.match(commerce, /p_processing_context: "commerce"[\s\S]*p_classification: "external_connect_payment"/);
+  assert.match(connectMigration, /merchant_entity='madhouse_products_services' and processing_context='commerce'/);
+  assert.match(connectMigration, /p_application_fee_minor is null or p_application_fee_minor<=0/);
+  assert.doesNotMatch(connectMigration, /update public\.(club_payment_attempts|club_memberships|club_orders|club_payments)/i);
   assert.match(migration, /auth\.role\(\) is distinct from 'service_role'/);
   assert.match(migration, /revoke all on function public\.club_record_stripe_webhook_classification[\s\S]*from public,anon,authenticated/);
   assert.doesNotMatch(migration, /update public\.(club_payment_attempts|club_memberships|club_orders|club_payments)/i);

@@ -1,6 +1,6 @@
 # Production Stripe webhook hotfix
 
-Status: **prepared; corrected candidate pending Production database migration and deployment**. Candidate base is Production commit `8ead3d29737577b23d1294e172c1ce332edfb55a`, currently deployed as `dpl_AezAMuEK7dethGBANFTiTxxWGvpz` (`READY`, target `production`). This release is independent of the unfinished `launch/madhouse-final` integration release and does not include Preview commit `0fa63f9`.
+Status: **first hotfix deployed; supplemental Commerce Connect classification is being prepared after the 10:14 UTC replay rejection**. Production base before the first hotfix was commit `8ead3d29737577b23d1294e172c1ce332edfb55a`. The release remains independent of the unfinished `launch/madhouse-final` integration release and does not include Preview commit `0fa63f9`.
 
 ## Scope
 
@@ -8,13 +8,14 @@ Status: **prepared; corrected candidate pending Production database migration an
 - Products & Services Classes: durably classify events without class booking metadata as `non_class_event`; keep incomplete class metadata and failed class RPC processing as retryable errors.
 - Products & Services Commerce: preserve strict merchant/account/session matching. If an expired Checkout belongs to a missing or mismatched legacy attempt, record that classification and leave the order/payment attempt untouched. Classification idempotency is scoped by merchant and processing context, so the same provider event can be recorded once for Classes (`non_class_event`) and separately for Commerce (`commerce_attempt_missing` or `commerce_attempt_mismatch`).
 - Accept the actual Stripe Checkout Session formats `cs_test_…` and `cs_live_…` in the hotfix ledger, RPC, and relevant application validation.
+- Products & Services Commerce: signed `payment_intent.payment_failed|succeeded|processing` events with a valid Stripe Connect application ID and positive application fee are durably classified as externally managed; they never enter R12 attempt reconciliation or change collection state. The Classes and Commerce classifications use separate processing contexts.
 - No payment creation, live collection enablement, endpoint-secret changes, or credentials changes.
 
-## One required migration
+## Required migrations
 
 1. Run `supabase/deployment/2026-12-13-stripe-webhook-hotfix-preflight.sql` against Production read-only and inspect the actual `r12_schema_migrations` ledger, the three reported Commerce attempts, and Class RPC state. The current session has no Production Supabase SQL connection, so the installed ledger has **not** been independently verified. Stop if the ledger is absent, either baseline checksum differs, the new migration is present with a different checksum, `club_payment_attempts` is absent, or a required reconciler is missing.
-2. Apply the corrected transactional migration and registration SQL supplied for this release. Migration SHA-256: `dc8c856d2cfb14b486bb5399a42c9cf2ed31d227b95f8d7eb4eda3c7ca1a64de`.
-3. Run `supabase/verification/2026-12-13-stripe-webhook-hotfix-postflight.sql`. Register the checksum only after its role/RLS/function checks pass, using `supabase/deployment/2026-12-13-stripe-webhook-classification-ledger-registration.sql`.
+2. The context-scoped classification ledger is installed and registered at SHA-256 `dc8c856d2cfb14b486bb5399a42c9cf2ed31d227b95f8d7eb4eda3c7ca1a64de`.
+3. Apply the supplemental `2026-12-13-stripe-webhook-connect-event-context.sql` migration. Its SHA-256 is `06c877068d4cebabe3dcd14b41dcc75c104b7042124dd9d5d3d6de9ddeaf7f1d`. This migration only widens the classification validation for verified Connect-origin events at the Products & Services Commerce endpoint; it does not alter collection or fulfilment state.
 
 The migration creates an append-only event classification ledger with a unique key per merchant, processing context, and Stripe event. It is inaccessible to anon, authenticated, and direct service-role table access; the narrowly validated `SECURITY DEFINER` RPC is executable by `service_role` only. It does not update any order, payment, membership, entitlement, or recurring arrangement.
 
@@ -22,7 +23,7 @@ The migration creates an append-only event classification ledger with a unique k
 
 1. Confirm the Production deployment still matches the base SHA above, keep Stripe keys, account bindings, webhook secrets, and live collection switches unchanged, and verify the three existing webhook destination URLs remain correct.
 2. Apply and verify the migration as above.
-3. After the corrected migration and ledger row are verified, deploy the reviewed head of `hotfix/stripe-webhook-recovery-2026-12-13` to Production. The latest reviewed candidate must first appear as a `READY` Preview with `target: null`; deploy that exact SHA only.
+3. After the supplemental migration and ledger row are verified, deploy the reviewed head of `hotfix/stripe-webhook-recovery-2026-12-13` to Production. The latest reviewed candidate must first appear as a `READY` Preview with `target: null`; deploy that exact SHA only.
 4. Confirm the three URLs return successful signed delivery responses. Re-enable a disabled Stripe endpoint only after it passes a signed recovery delivery. Resend the existing failed event IDs from Stripe; do not create test payments.
 5. Verify Connect classifications in the new ledger; verify Commerce expiry classifications and that no order/payment state changed; verify actual class payment events in `club_class_payment_events` and the resulting booking state. Resends are idempotent by Stripe event ID in both classification and business ledgers.
 6. Keep R12 recurring collection initiation disabled and do not change the Club Manager handover cutoff or ownership.

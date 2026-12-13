@@ -5,6 +5,7 @@ import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
 import { retrieveStripeCommerceCharge, retrieveStripeCommercePaymentIntent } from "@/lib/stripe-commerce-provider";
 import { reconcileControlledStripeLiveTestWebhook } from "@/lib/stripe-live-test";
 import { isStripeCheckoutSessionId } from "@/lib/stripe-session-id";
+import { isExternallyManagedStripePayment } from "@/lib/stripe-external-origin";
 
 export const runtime = "nodejs";
 
@@ -27,6 +28,21 @@ export async function POST(request: NextRequest) {
   const controlled = await reconcileControlledStripeLiveTestWebhook(event, "madhouse_products_services", config.accountId);
   if (controlled.handled) return new NextResponse(null, { status: controlled.status });
   const object = event.data.object;
+  if (isExternallyManagedStripePayment(event)) {
+    const { error } = await adminSupabase().rpc("club_record_stripe_webhook_classification", {
+      p_event_id: event.id, p_merchant_entity: "madhouse_products_services", p_processing_context: "commerce",
+      p_classification: "external_connect_payment", p_account_id: config.accountId, p_event_type: event.type,
+      p_object_id: object.id, p_event_time: new Date(event.created * 1000).toISOString(),
+      p_connect_application_id: object.application, p_application_fee_minor: object.application_fee_amount,
+    });
+    if (error) {
+      console.error("Products and Services external Connect payment classification failed", {
+        stripeEventId: event.id, stripeEventType: event.type, code: error.code ?? "UNKNOWN",
+      });
+      return NextResponse.json({ error: "External Stripe payment origin could not be durably recorded" }, { status: 500 });
+    }
+    return new NextResponse(null, { status: 204 });
+  }
   let kind: string | undefined;
   let attemptId = typeof (object.metadata as Record<string, unknown> | undefined)?.payment_attempt_id === "string" ? String((object.metadata as Record<string, unknown>).payment_attempt_id) : null;
   let sessionId: string | null = null;
