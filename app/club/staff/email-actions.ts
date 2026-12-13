@@ -6,7 +6,7 @@ import { resolveClubOperationalContext } from "@/lib/club-server-context";
 import { deliverNotification } from "@/lib/notification-provider";
 import { renderClubStaffEmailPreview, type ClubStaffEmailPreviewKey } from "@/lib/club-staff-email-preview";
 import { sendMadhouseApparelVerificationEmail } from "@/lib/smtp-transport";
-import { MADHOUSE_ORGANISATION_ID } from "@/lib/madhouse-website-shop-mappings";
+import { madhouseServerOrganisationId } from "@/lib/madhouse-server-tenant";
 
 export async function sendStaffEmailPreviewTest(input: { organisationId: string; sample: ClubStaffEmailPreviewKey; recipient: string }) {
   try {
@@ -28,11 +28,12 @@ export async function sendStaffEmailPreviewTest(input: { organisationId: string;
 /** Sends only a fixed-recipient SMTP verification message; it creates no order or outbox record. */
 export async function sendMadhouseApparelEmailVerificationTest(input: { organisationId: string }) {
   try {
-    if (input.organisationId !== MADHOUSE_ORGANISATION_ID) return { ok: false as const, error: "Choose the Madhouse organisation to test Apparel email." };
+    const tenantOrganisationId = madhouseServerOrganisationId();
+    if (!tenantOrganisationId || input.organisationId !== tenantOrganisationId) return { ok: false as const, error: "Choose the Madhouse organisation configured for this environment to test Apparel email." };
     const client = await serverSupabase();
     const { data: { user } } = await client.auth.getUser();
     if (!user) return { ok: false as const, error: "Sign in with authorised staff access." };
-    const context = await resolveClubOperationalContext(client, user.id, input.organisationId);
+    const context = await resolveClubOperationalContext(client, user.id, tenantOrganisationId);
     if (!context || !(await context.repository.hasCapability(context.organisation.id, user.id, "staff.permissions_manage"))) {
       return { ok: false as const, error: "Madhouse Apparel email verification is restricted to authorised staff managers." };
     }
