@@ -32,7 +32,26 @@ export async function POST(request: NextRequest) {
   const sessionId = session?.metadata?.session_id;
   const checkoutEvent = session?.id?.startsWith("cs_");
   const intentFailure = event.type === "payment_intent.payment_failed" && session?.id?.startsWith("pi_");
-  if (!bookingId || !sessionId || (!checkoutEvent && !intentFailure)) return NextResponse.json({ error: "Class checkout metadata is missing" }, { status: 400 });
+  if (!bookingId || !sessionId || (!checkoutEvent && !intentFailure)) {
+    // Products & Services account-level event destinations also receive
+    // unrelated product/order events. Persist their routing classification so
+    // Stripe can stop retrying without ever attaching them to a class booking.
+    const metadata = session?.metadata ?? {};
+    const hasPartialClassReference = Boolean(bookingId || sessionId);
+    if (hasPartialClassReference) return NextResponse.json({ error: "Class checkout metadata is incomplete" }, { status: 400 });
+    const { error } = await adminSupabase().rpc("club_record_stripe_webhook_classification", {
+      p_event_id: event.id, p_merchant_entity: "madhouse_products_services", p_classification: "non_class_event",
+      p_account_id: config.accountId, p_event_type: event.type, p_object_id: session?.id ?? null,
+      p_attempt_id: typeof metadata.payment_attempt_id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(metadata.payment_attempt_id)
+        ? metadata.payment_attempt_id : null,
+      p_event_time: new Date(event.created * 1000).toISOString(),
+    });
+    if (error) {
+      console.error("Class webhook non-class event classification failed", { eventId: event.id, eventType: event.type, code: error.code ?? "UNKNOWN" });
+      return NextResponse.json({ error: "Stripe event classification could not be recorded" }, { status: 500 });
+    }
+    return new NextResponse(null, { status: 204 });
+  }
   const amount = session.amount_total ?? session.amount;
   const currency = session.currency?.toUpperCase();
   if (amount !== 1000 || currency !== "GBP") return NextResponse.json({ error: "Class checkout amount mismatch" }, { status: 400 });
@@ -47,7 +66,12 @@ export async function POST(request: NextRequest) {
     });
     if (error) throw error;
     return new NextResponse(null, { status: 204 });
-  } catch {
+  } catch (error) {
+    const databaseError = error as { code?: unknown };
+    console.error("Class payment event could not be recorded", {
+      eventId: event.id, eventType: event.type,
+      code: typeof databaseError?.code === "string" ? databaseError.code : "UNKNOWN",
+    });
     return NextResponse.json({ error: "Class payment event could not be recorded" }, { status: 500 });
   }
 }

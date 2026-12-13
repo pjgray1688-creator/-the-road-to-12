@@ -5,6 +5,7 @@ import { retrieveStripeCharge, retrieveStripeInvoice } from "@/lib/stripe-join-p
 import { adminSupabase } from "@/lib/supabase-admin";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
 import { reconcileControlledStripeLiveTestWebhook } from "@/lib/stripe-live-test";
+import { isExternallyManagedStripePayment } from "@/lib/stripe-external-origin";
 
 export const runtime = "nodejs";
 
@@ -22,6 +23,24 @@ export async function POST(request: NextRequest) {
   if (event.account && event.account !== config.accountId) return NextResponse.json({ error: "Stripe event is from the wrong merchant account" }, { status: 400 });
   const controlled = await reconcileControlledStripeLiveTestWebhook(event as unknown as Parameters<typeof reconcileControlledStripeLiveTestWebhook>[0], "madhouse_franchise", config.accountId);
   if (controlled.handled) return new NextResponse(null, { status: controlled.status });
+  // Club Manager collections are signed by the Franchise endpoint but owned
+  // and retried by Club Manager. Record their origin durably without changing
+  // R12 membership, payments, subscriptions, or access state.
+  if (isExternallyManagedStripePayment(event as unknown as Parameters<typeof isExternallyManagedStripePayment>[0])) {
+    const object = event.data.object as Record<string, unknown>;
+    const { error } = await adminSupabase().rpc("club_record_stripe_webhook_classification", {
+      p_event_id: event.id, p_merchant_entity: "madhouse_franchise", p_classification: "external_connect_payment",
+      p_account_id: config.accountId, p_event_type: event.type, p_object_id: object.id,
+      p_event_time: new Date(event.created * 1000).toISOString(),
+      p_connect_application_id: object.application,
+      p_application_fee_minor: object.application_fee_amount,
+    });
+    if (error) {
+      console.error("Externally managed Stripe payment classification failed", { eventId: event.id, eventType: event.type, code: error.code ?? "UNKNOWN" });
+      return NextResponse.json({ error: "Externally managed Stripe payment could not be classified" }, { status: 500 });
+    }
+    return new NextResponse(null, { status: 204 });
+  }
   let parsed = stripeMembershipEvent(event);
   if (!parsed) return new NextResponse(null, { status: 204 });
   try {
