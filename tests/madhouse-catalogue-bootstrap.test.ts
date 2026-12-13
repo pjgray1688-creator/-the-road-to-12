@@ -13,7 +13,7 @@ test("Madhouse catalogue includes the staff-only Family contract product", () =>
   assert.equal(madhouseCatalogue.length, 14);
   assert.deepEqual(Object.fromEntries(madhouseCatalogue.map(product => [product.name, product.priceMinor])), {
     "Gym Day Pass": 500, "Week Pass": 1200, "Standard Monthly": 2700,
-    "Concession Monthly": 2200, "Off Peak": 1499, "Couples Membership": 4500, "Family Membership": 0, "Yearly Membership": 25000, "Transformation Bronze": 25000,
+    "Concession Monthly": 2200, "Off Peak": 1499, "Couples Membership": 4500, "Family Membership": 0, "Yearly Membership": 27500, "Transformation Bronze": 25000,
     "Transformation Silver": 40000, "Transformation Gold": 52500, "Single PT Session": 3000,
     "10 PT Session Block": 20000, "Golden Ticket Founding Membership": 50000,
   });

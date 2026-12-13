@@ -20,7 +20,7 @@ test("public catalogue includes the approved Off Peak recurring membership", () 
     "Concession Monthly": 2200,
     "Off Peak": 1499,
     "Couples Membership": 4500,
-    "Yearly Membership": 25000,
+    "Yearly Membership": 27500,
   });
   assert.match(joinPage, /membershipRuleSummary/);
   assert.match(joinForm, /selectedProduct\.terms/);
