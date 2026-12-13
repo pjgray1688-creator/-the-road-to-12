@@ -27,3 +27,16 @@ export function isExternallyManagedStripePayment(event: StripeOriginEvent): bool
     && Number.isSafeInteger(object.application_fee_amount)
     && object.application_fee_amount > 0;
 }
+
+/**
+ * Classify signed Connect PaymentIntents as externally managed only when they
+ * contain no R12 Commerce attempt reference. Present malformed references
+ * must reach ordinary Commerce validation and remain fail-closed.
+ */
+export function shouldClassifyExternalCommercePayment(event: StripeOriginEvent): boolean {
+  if (!isExternallyManagedStripePayment(event)) return false;
+  const metadata = event.data?.object?.metadata;
+  if (metadata === undefined || metadata === null) return true;
+  if (typeof metadata !== "object" || Array.isArray(metadata)) return false;
+  return !Object.prototype.hasOwnProperty.call(metadata, "payment_attempt_id");
+}

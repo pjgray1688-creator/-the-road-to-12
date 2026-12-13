@@ -25,27 +25,47 @@ No database connection or migration was run while preparing this manifest.
 | 10 | `supabase/migrations/2027-03-20-member-self-service-identity-resolution.sql` | `11a399bbcff01c2597a0e7cdf63922cac250cd24f3d75e258f3071b850d5e593` |
 | 11 | `supabase/migrations/2027-03-21-member-identity-authorization-order.sql` | `0082ce4199c2701626a2c53ebf8a3e041e29781f8a403d65ab5ae4ef295c837e` |
 | 12 | `supabase/migrations/2027-03-22-member-venue-access-status.sql` | `7012f563a6f1cb00a0636e65f919242eccc579747cba7ce01b8a8702b6132b2a` |
+| 13 | `supabase/migrations/2026-12-13-stripe-webhook-classification-ledger.sql` | `dc8c856d2cfb14b486bb5399a42c9cf2ed31d227b95f8d7eb4eda3c7ca1a64de` |
+| 14 | `supabase/migrations/2026-12-13-stripe-webhook-connect-event-context.sql` | `178b7f0e458560dcef606747a758a6dc63fa5c22b5fc78acc276e71af87998e7` |
+| 15 | `supabase/migrations/2027-03-18-existing-member-stripe-payment-management.sql` | `315eeca2bf67c3e15af95fc78c7dc7f6ab3ef188f418d7e717ed6f23fa7e5f82` |
 
 The six-digit PIN migration `supabase/migrations/2027-02-08-club-six-digit-door-access-pins.sql`
-is a prerequisite already tracked by the existing payment acceptance manifest,
-not an instruction to reapply it. Earlier membership, notification, commerce,
-and merchant-routing migrations remain prerequisites from the isolated schema
-baseline. Confirm their ledger entries before considering any candidate.
+and isolated schedule materialization migration
+`supabase/migrations/2027-03-06-membership-schedule-materialization.sql` are
+acceptance prerequisites, not instructions to reapply them. Existing member
+import, notification, commerce, and merchant-routing migrations remain
+prerequisites from the isolated schema baseline. Confirm their ledger entries
+before considering any candidate.
+Apply rows 13–14 only when absent from the Launch Testing migration ledger and
+only in this order: classification ledger, then Connect event-context
+correction. Stop on checksum mismatch, including any supplemental migration row
+whose checksum is not
+`178b7f0e458560dcef606747a758a6dc63fa5c22b5fc78acc276e71af87998e7`.
+The complete read-only comparison for this release, Preview candidates and
+explicit prerequisites is
+`supabase/deployment/2027-03-launch-testing-migration-ledger-readonly.sql`.
+Generate an apply script only after reviewing its returned ABSENT rows and
+confirming their dependencies; do not apply migrations from the manifest alone.
 
 ## Preview-only configuration keys
 
 - Existing isolated database and test Franchise account settings remain
   unchanged. Verify `NEXT_PUBLIC_SUPABASE_URL` identifies only the project
   above, `STRIPE_FRANCHISE_MODE=test`, and the Franchise live gate is false.
-- Public joining uses `MADHOUSE_PUBLIC_JOINING_ENABLED=true` only after the
-  test sender delivery is confirmed,
-  `MADHOUSE_PUBLIC_JOINING_TEST_RECIPIENTS`,
-  `MADHOUSE_PRIVACY_NOTICE_URL=https://madhousegym.online/privacy`, and the
-  stable Preview `R12_APP_BASE_URL`. Do not configure the joining gate or
-  recipient allowlist for Production. The existing protected
-  `R12_EMAIL_TEST_RECIPIENTS` setting contains one authorised operator test
-  inbox; copy that address into the Preview allowlist in Vercel, never into
-  source control or chat.
+- Public joining is enabled in this isolated Preview for controlled acceptance
+  only while `MADHOUSE_PUBLIC_JOINING_TEST_RECIPIENTS` contains the existing
+  authorised test recipient(s). The OTP endpoint and server action reject all
+  other emails; Production joining remains off. Keep
+  `MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED=false` until actual sender delivery
+  is confirmed. Verify it first with the fixed-recipient staff email test,
+  which sends only to `contact@madhousegym.online` and does not require enabling
+  OTP delivery. Then enable the sender gate in Preview to test OTP and welcome
+  delivery to the allowlist. Also configure
+  `MADHOUSE_PRIVACY_NOTICE_URL=https://madhousegym.online/privacy` and stable
+  Preview `R12_APP_BASE_URL`. The allowlist was copied from the existing
+  protected `R12_EMAIL_TEST_RECIPIENTS` setting into this Preview branch only;
+  never put recipient addresses in source control or chat. Do not configure
+  this allowlist or the joining gate for Production.
 - Public joining OTP, existing-member invitation, and paid welcome messages use
   the already verified Madhouse SMTP profile rather than changing R12-wide
   sender defaults. Required Preview keys are
@@ -55,14 +75,24 @@ baseline. Confirm their ledger entries before considering any candidate.
   `MADHOUSE_APPAREL_EMAIL_FROM=contact@madhousegym.online` and
   `MADHOUSE_APPAREL_EMAIL_FROM_NAME=Madhouse Gym`. The
   `MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED` gate must remain unset or `false`
-  until an authorised test recipient confirms actual email delivery; set it to
-  `true` only after that verification. The username/password must
+  until the fixed-recipient test email has been received and confirmed; set it
+  to `true` only after that verification. The username/password must
   come from the existing verified Madhouse profile through Vercel secret
   management; never copy them into chat or source control. The protected
   notification worker also requires the existing R12 SMTP transport keys
   `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USERNAME`, and
-  `SMTP_PASSWORD`; reuse the existing R12 SpaceMail profile. These are not
-  present on the isolated payment Preview branch yet.
+  `SMTP_PASSWORD`; reuse the existing R12 SpaceMail profile where worker
+  delivery uses it. Verify every required Preview credential is present
+  without copying secrets into source control or chat.
+- Current controlled-acceptance Preview state: the join feature flag is on for
+  `preview/madhouse-payment-acceptance`, and its recipient allowlist is copied
+  from the existing authorised R12 list. The sender-verification gate remains
+  false. The Vercel Preview branch is missing
+  `MADHOUSE_APPAREL_SMTP_PASSWORD`, `SMTP_USERNAME`, and `SMTP_PASSWORD`; set
+  these from the existing SpaceMail profile using Vercel secret management.
+  Run the fixed-recipient sender test, confirm delivery, and only then set the
+  sender-verification gate true. Do not enable invitations or Production
+  joining as part of this procedure.
 - The published Madhouse privacy notice at
   `https://madhousegym.online/privacy`. The notice is Madhouse-specific but its
   published source confirms the legal operators and shared privacy contact but
