@@ -1,5 +1,7 @@
 # Madhouse final release manifest
 
+> Historical/superseded Production list. The single current authority for the consolidated candidate is [2026-12-13-consolidated-production-release-manifest.md](2026-12-13-consolidated-production-release-manifest.md) with its read-only comparison query. Do not run this overlapping list.
+
 The candidate set below consolidates the four reviewed integration migrations and the Finance prerequisites named in the release request. The production preflight is authoritative for what is already installed. Compare ledger checksums, apply only missing files, and register only after that file has actually been applied and its postflight has passed. Never replay the historical launch list as a bundle.
 
 | Order | Exact migration filename | SHA-256 | Dependency and purpose |
@@ -28,7 +30,7 @@ The dates are filenames, not a recommendation to replay chronology. Dependency o
 
 The Production Stripe webhook classification ledger migration `supabase/migrations/2026-12-13-stripe-webhook-classification-ledger.sql` (SHA-256 `dc8c856d2cfb14b486bb5399a42c9cf2ed31d227b95f8d7eb4eda3c7ca1a64de`) was applied and deployed separately with commit `ed2fe35464120a998ab091b37fa704e766793e01`, deployment `dpl_6c4Axr8sWEov3pWWQZBVSdVA69qj`. It is intentionally not a pending migration in this candidate list. The consolidated application must retain its webhook event-classification calls, but release preflight must verify the already-installed ledger checksum rather than reapply or re-register it.
 
-The supplemental Commerce Connect event-context migration `supabase/migrations/2026-12-13-stripe-webhook-connect-event-context.sql` has corrected SHA-256 `178b7f0e458560dcef606747a758a6dc63fa5c22b5fc78acc276e71af87998e7`. It is not part of the already-deployed Production hotfix and is not authorized for Production application by this candidate. It follows the classification-ledger migration and must be checksum-checked before any separately approved application. It widens only the classification validation for verified Connect-origin Products & Services Commerce events; it does not mutate Commerce, membership, fulfilment, or collection state.
+The supplemental Commerce Connect event-context migration `supabase/migrations/2026-12-13-stripe-webhook-connect-event-context.sql` has corrected SHA-256 `178b7f0e458560dcef606747a758a6dc63fa5c22b5fc78acc276e71af87998e7`. Peter has confirmed both classification migrations were applied and verified with the final Commerce hotfix at Production commit `ba9fc260`. They are not pending migrations; verify both exact ledger checksums in the consolidated read-only Production comparison. The supplemental correction widens only classification validation for verified Connect-origin Products & Services Commerce events; it does not mutate Commerce, membership, fulfilment, or collection state.
 
 The isolated schedule materialization migration SHA-256 is `2b736c498d502efea4d5dc52bb769905169bba5a20d1a70512304576cab5eccc`. This is an acceptance artifact only and is not cleared for Production.
 

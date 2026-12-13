@@ -1,5 +1,7 @@
 # Madhouse integrated release manifest
 
+> Historical/superseded Production list. The single current authority for the consolidated candidate is [2026-12-13-consolidated-production-release-manifest.md](2026-12-13-consolidated-production-release-manifest.md) with its read-only comparison query. Do not run this overlapping list.
+
 Only the following four SQL migrations are new for this release. Apply them in this order after verifying the pre-existing dependencies below. Do not replay the historical baseline list in `2026-11-22-madhouse-launch-migrations.txt`.
 
 | Order | New migration | SHA-256 | Dependency / purpose |
