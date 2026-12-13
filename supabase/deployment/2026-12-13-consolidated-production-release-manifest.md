@@ -110,7 +110,7 @@ with expected(migration_name, expected_checksum, release_role) as (values
   ('supabase/migrations/2027-03-17-stripe-initial-period-boundary-recovery.sql','cf27c8d4c8831d76df94063f7ec29bfb7b3d2df6d9ebb0bcb00377f9eab48057','GATED_JOINING'),
   ('supabase/migrations/2027-03-23-production-safe-madhouse-canonical-replay-reconciliation.sql','6476758627576333e12374aefb63d31f72906fdbf4acdc3b4ca0dde98be75435','GATED_JOINING'),
   ('supabase/migrations/2027-03-20-madhouse-membership-agreement-acceptance.sql','f642bacdb8ae22ca9367eb8833f5cc796dbdb7b80a74c061fc0ea0fbbd5c1a00','GATED_JOINING'),
-  ('supabase/migrations/2027-03-24-madhouse-join-agreement-email-snapshots.sql','cdb4eace0f83ae5d57d3c6a3f3e8ea08979b968086563f9357a2b94334d02f71','GATED_JOINING')
+  ('supabase/migrations/2027-03-27-production-madhouse-join-agreement-email-snapshots.sql','cdb4eace0f83ae5d57d3c6a3f3e8ea08979b968086563f9357a2b94334d02f71','GATED_JOINING')
 )
 select e.release_role, e.migration_name, e.expected_checksum,
        m.checksum as installed_checksum, m.source, m.applied_at,
