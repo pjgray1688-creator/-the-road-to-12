@@ -11,22 +11,25 @@ const household = readFileSync("components/club-membership-household.tsx", "utf8
 const eligibility = readFileSync("components/club-membership-eligibility.tsx", "utf8");
 const memberActions = readFileSync("app/club/members/actions.ts", "utf8");
 
-test("public catalogue mirrors the six confirmed production memberships", () => {
+test("public catalogue includes the approved Off Peak recurring membership", () => {
   const memberships = madhouseCatalogue.filter(product => product.kind === "membership" && product.sellable);
   assert.deepEqual(Object.fromEntries(memberships.map(product => [product.name, product.priceMinor])), {
     "Gym Day Pass": 500,
     "Week Pass": 1200,
     "Standard Monthly": 2700,
     "Concession Monthly": 2200,
+    "Off Peak": 1499,
     "Couples Membership": 4500,
     "Yearly Membership": 25000,
   });
   assert.match(joinPage, /membershipRuleSummary/);
   assert.match(joinForm, /selectedProduct\.terms/);
+  assert.match(membershipRuleSummary("Off Peak"), /10am–3pm and 10pm–3am the following morning/);
+  assert.match(membershipRuleSummary("Off Peak"), /Europe\/London/);
 });
 
 test("membership rules preserve the production catalogue and household limits", () => {
-  assert.equal(madhouseMembershipRules["Off Peak"], undefined);
+  assert.deepEqual(madhouseMembershipRules["Off Peak"].accessWindows?.map(window => [window.opensAt, window.closesAt]), [["10:00", "15:00"], ["22:00", "03:00"]]);
   assert.match(membershipRuleSummary("Standard Monthly"), /both Madhouse gyms/i);
   assert.equal(membershipSupportsAdditionalPerson("Couples Membership"), true);
   assert.equal(membershipSupportsAdditionalPerson("Family Membership"), true);

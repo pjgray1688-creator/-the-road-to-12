@@ -16,6 +16,10 @@ test("Madhouse paid-join email includes verified product, renewal and accepted a
   assert.match(message.text, /TEST-ONLY-1/);
   assert.match(message.text, /https:\/\/preview\.example\/join\/madhouse-test-agreement/);
   assert.match(message.text, /already linked to your account/);
+  assert.match(message.text, /https:\/\/apps\.apple\.com\/us\/app\/r12\/id6826376621/);
+  assert.match(message.text, /https:\/\/play\.google\.com\/store\/apps\/details\?id=live\.r12\.training/);
+  assert.match(message.html, /href="https:\/\/apps\.apple\.com\/us\/app\/r12\/id6826376621"/);
+  assert.match(message.html, /href="https:\/\/play\.google\.com\/store\/apps\/details\?id=live\.r12\.training"/);
   assert.equal(message.sender, "apparel");
   assert.equal(message.senderAddress, "contact@madhousegym.online");
   assert.equal(message.senderName, "Madhouse Gym");

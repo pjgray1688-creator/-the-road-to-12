@@ -158,7 +158,7 @@ export function renderNotification(input: NotificationTemplateInput) {
     try { const candidate = new URL(text(p.checkoutUrl)); if (candidate.protocol === "https:" && candidate.hostname === "checkout.stripe.com") url = candidate.toString(); } catch { /* Keep the safe account fallback when a link is untrusted. */ }
   }
   const testPrefix = testMode ? "[TEST] " : "";
-  const hasMemberAppLinks = input.templateKey === "madhouse_member_invitation";
+  const hasMemberAppLinks = input.templateKey === "madhouse_member_invitation" || input.templateKey === "madhouse_join_welcome";
   const appLinksText = hasMemberAppLinks ? `\n\nDownload R12 Member:\nApp Store: ${APP_DOWNLOAD_LINKS.training.apple}\nGoogle Play: ${APP_DOWNLOAD_LINKS.training.googlePlay}` : "";
   const appLinksHtml = hasMemberAppLinks ? `<div style="margin:20px 0 0;padding:16px;border:1px solid #e9e2f1;border-radius:10px;background:#faf9fc"><strong style="display:block;margin-bottom:8px;color:#211a2b">Get R12 Member</strong><a href="${html(APP_DOWNLOAD_LINKS.training.apple)}" style="color:#5c2bbd">Download on the App Store</a><br><a href="${html(APP_DOWNLOAD_LINKS.training.googlePlay)}" style="color:#5c2bbd">Get it on Google Play</a></div>` : "";
   const textContent = `${testMode ? "TEST EMAIL — nothing will be changed.\n\n" : ""}${heading ? `${personalityLine}\n\n${heading}\n\n` : `${greeting}\n\n`}${accessSummary.length ? `YOUR ACCESS\n${accessSummary.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\n` : ""}${body}\n\n${cta}: ${url}${appLinksText}\n\n${footerPersonality ? `${footerPersonality}\n\n` : ""}R12 × MADHOUSE\nYour club. Your progress.`;
