@@ -97,11 +97,11 @@ test("Management orders are discoverable in Shop Administration and not duplicat
 
 test("Management action rows are distinct keyboard-accessible targets at every viewport",()=>{
   const more=readFileSync("app/club/more/page.tsx","utf8");
-  const css=readFileSync("components/club-desktop-shell.module.css","utf8");
+  const css=readFileSync("components/club-desktop-shell.module.css","utf8")+readFileSync("components/club-desktop-shell.global.css","utf8");
   assert.match(more,/className="club-management-links"[\s\S]*<Link[\s\S]*aria-label=\{item\.label\}/);
   assert.doesNotMatch(more,/aria-hidden="true">›/);
-  assert.match(css,/:global\(\.club-page \.club-management-links a\)[^{]*\{[^}]*min-height:48px/);
-  assert.match(css,/:global\(\.club-page \.club-management-links a:focus-visible\)/);
+  assert.match(css,/\.club-page \.club-management-links a[^{]*\{[^}]*min-height:48px/);
+  assert.match(css,/\.club-page \.club-management-links a:focus-visible/);
 });
 
 test("daily equipment configuration stays manager-gated and uses the chosen venue-scoped asset RPC",()=>{

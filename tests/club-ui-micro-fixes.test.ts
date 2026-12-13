@@ -4,7 +4,7 @@ import test from "node:test";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const shell = read("../components/club-desktop-shell.tsx");
-const shellCss = read("../components/club-desktop-shell.module.css");
+const shellCss = read("../components/club-desktop-shell.module.css") + read("../components/club-desktop-shell.global.css");
 const globalCss = read("../app/globals.css");
 const classes = read("../components/club-classes.tsx");
 const classesPage = read("../app/club/classes/page.tsx");
@@ -47,8 +47,8 @@ test("reception checkout CTA has explicit purple, disabled, focus, hover and loa
 
 test("desktop Classes header, tools and timetable are grouped with reduced vertical spacing", () => {
   assert.match(shellCss, /\.content :global\(\.club-page\.club-main-timetable > \.page-header\) \{ min-height: 0; margin-bottom: 3px; \}/);
-  assert.match(shellCss, /:global\(\.club-class-tools\) \{ display:flex; flex-wrap:wrap; gap:8px; margin-top:2px; \}/);
-  assert.match(shellCss, /:global\(\.club-page\.club-main-timetable \.workspace\) \{ gap:10px; \}/);
+  assert.match(shellCss, /\.club-class-tools \{ display:flex; flex-wrap:wrap; gap:8px; margin-top:2px; \}/);
+  assert.match(shellCss, /\.club-page\.club-main-timetable \.workspace \{ gap:10px; \}/);
 });
 
 test("classes timetable has a single Timetable heading without legacy copy or historical-count filler", () => {

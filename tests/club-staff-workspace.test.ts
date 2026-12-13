@@ -105,12 +105,12 @@ test("member assignment form has an explicit open action and Till log has no cur
   const tabs = read("components/club-shop-tabs.tsx");
   assert.match(tabs, />Shop</);
   const stock = read("components/club-stock-panel.tsx");
-  const shellCss = read("components/club-desktop-shell.module.css");
+  const shellCss = read("components/club-desktop-shell.module.css") + read("components/club-desktop-shell.global.css");
   assert.match(stock, /aria-label="Stock view"/);
   assert.match(stock, />Local stock</);
   assert.match(stock, />Full catalogue</);
-  assert.match(shellCss, /stock-view-toggle button\.active\) \{ border-color:#633582; background:#75429b; color:#fff; \}/);
-  assert.match(shellCss, /stock-view-toggle button\) \{ flex:1; min-height:38px/);
+  assert.match(shellCss, /stock-view-toggle button\.active \{ border-color:#633582; background:#75429b; color:#fff; \}/);
+  assert.match(shellCss, /stock-view-toggle button \{ flex:1; min-height:38px/);
 });
 
 test("staff Offers view shows both existing offer sources while management editing stays capability-gated", () => {

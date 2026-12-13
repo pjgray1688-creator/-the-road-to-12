@@ -47,11 +47,11 @@ test("contact editing action has readable purple button states", () => {
 
 test("Refunds keeps a normal finance KPI grid cell and Export CSV is styled as a compact action", () => {
   const globalCss = read("app/globals.css");
-  const shellCss = read("components/club-desktop-shell.module.css");
+  const shellCss = read("components/club-desktop-shell.module.css") + read("components/club-desktop-shell.global.css");
   const page = read("app/club/payments/page.tsx");
   assert.match(globalCss, /\.club-profile-grid\.club-finance-kpis>section:last-child\{grid-column:auto\}/);
   assert.doesNotMatch(globalCss, /\.club-profile-grid\.club-finance-kpis>section:last-child\{grid-column:1\/\-1\}/);
   assert.match(page, /club-finance-export/);
-  assert.match(shellCss, /:global\(\.club-finance-export\)[^{]*\{[^}]*text-decoration:none/);
-  assert.match(shellCss, /:global\(\.club-finance-export:focus-visible\)/);
+  assert.match(shellCss, /\.club-finance-export[^{]*\{[^}]*text-decoration:none/);
+  assert.match(shellCss, /\.club-finance-export:focus-visible/);
 });

@@ -4,7 +4,7 @@ import test from "node:test";
 import { resolveClubCapabilities } from "../lib/club-capabilities";
 
 const shell = readFileSync("components/club-desktop-shell.tsx", "utf8");
-const styles = readFileSync("components/club-desktop-shell.module.css", "utf8");
+const styles = readFileSync("components/club-desktop-shell.module.css", "utf8") + readFileSync("components/club-desktop-shell.global.css", "utf8");
 
 test("desktop shell is capability-driven and does not expand role permissions", () => {
   for (const capability of ["finance", "memberships", "promotions", "suppliers", "staff", "venues", "reports", "services", "workReview"]) assert.match(shell, new RegExp(`access\\.${capability}`));

@@ -1,0 +1,198 @@
+
+.club-desktop-mobile-identity { display: contents; }
+.club-finance-desktop-only { display:none; }
+.club-page .club-management-groups { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); align-items:stretch; gap:12px; min-width:0; }
+.club-management-groups > section { min-width:0; padding:16px!important; }
+.club-management-groups h2 { margin:0 0 10px; color:#33283c; font-size:14px; }
+.club-page .club-management-links { display:grid; gap:0; min-width:0; border:1px solid #e9e3ed; border-radius:9px; background:#fff; overflow:hidden; }
+.club-page .club-management-links a { display:flex; align-items:center; justify-content:space-between; gap:12px; min-width:0; min-height:48px; padding:9px 12px; border:0; border-bottom:1px solid #eee9f1; border-radius:0; background:#fff; color:#3d3047; font-size:13px; font-weight:700; line-height:1.35; text-decoration:none; }
+.club-page .club-management-links a:last-child { border-bottom:0; }
+.club-page .club-management-links a:hover { background:#faf7fc; color:#43265a; }
+.club-page .club-management-links a:focus-visible { position:relative; z-index:1; outline:3px solid #b68bd0; outline-offset:-3px; }
+.club-page .club-management-links a svg { flex:0 0 16px; width:16px; height:16px; fill:none; stroke:#795a8d; stroke-width:1.8; }
+.club-page .club-management-card-staff,.club-page .club-management-card-membership,.club-page .club-management-card-shop,.club-page .club-management-card-venues { display:grid; align-content:start; gap:10px; padding:18px!important; border-color:#e5deeb; background:linear-gradient(155deg,#fff,#fbf9fd); box-shadow:0 5px 18px rgb(39 25 53 / 5%); }
+.club-page .club-management-description { margin:-5px 0 2px; color:#746a7d; font-size:12px; line-height:1.45; }
+.club-page .club-management-card-staff h2,.club-page .club-management-card-membership h2,.club-page .club-management-card-shop h2,.club-page .club-management-card-venues h2 { margin:0; color:#34283d; font-size:15px; letter-spacing:-.01em; }
+.club-page .club-management-card-staff .club-management-links,.club-page .club-management-card-membership .club-management-links,.club-page .club-management-card-shop .club-management-links,.club-page .club-management-card-venues .club-management-links { border-color:#e6dfeb; box-shadow:0 1px 2px rgb(37 25 47 / 3%); }
+
+@media (min-width: 1100px) {
+  .club-camera-scan { display:none!important; }
+  .club-checklist-submit { min-height:42px; padding:0 14px; border:1px solid #633582; border-radius:8px; background:#75429b!important; color:#fff!important; font-weight:750; }
+  .club-checklist-submit:hover { background:#633582!important; }
+  .club-checklist-submit:focus-visible { outline:3px solid rgb(117 66 155 / 28%); outline-offset:2px; }
+  .club-management-groups > section { height:100%; }
+  .club-members-toolbar { display:flex; justify-content:flex-end; margin-bottom:8px; }
+  .club-member-import { display:none!important; }
+  .club-class-tools { display:flex; flex-wrap:wrap; gap:8px; margin-top:2px; }
+  .club-class-tools a { display:inline-flex; align-items:center; min-height:36px; padding:7px 11px; border:1px solid #ded5e6; border-radius:8px; background:#fff; color:#56336b; font-size:11px; font-weight:700; text-decoration:none; }
+  .club-class-tools a:hover,.club-class-tools a:focus-visible { background:#f8f1fc; outline:2px solid rgb(152 86 216 / 18%); }
+  .club-website-shop-nav,.club-rota-scope { display:flex; align-items:center; gap:5px; width:fit-content; max-width:100%; margin:0 0 14px; padding:4px; border:1px solid #e8e2ec; border-radius:10px; background:#f8f6fa; }
+  .club-website-shop-nav a,.club-rota-scope a { display:inline-flex; align-items:center; min-height:32px; padding:0 11px; border-radius:7px; color:#64566d; font-size:11px; font-weight:700; text-decoration:none; }
+  .club-website-shop-nav a[aria-current="page"],.club-rota-scope a[aria-current="page"] { background:#75429b; color:#fff; box-shadow:0 1px 2px rgb(38 22 48 / 12%); }
+  .club-website-shop-nav a:hover,.club-rota-scope a:hover { color:#4b2861; background:#eee5f4; }
+  .club-website-shop-nav a[aria-current="page"]:hover,.club-rota-scope a[aria-current="page"]:hover { color:#fff; background:#633582; }
+  .club-website-shop-nav a:focus-visible,.club-rota-scope a:focus-visible { outline:3px solid rgb(117 66 155 / 28%); outline-offset:2px; }
+  .club-shop-offers { display:grid; gap:8px; }
+  .club-shop-offers article { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:14px 16px; border:1px solid #e6e0ea; border-radius:10px; background:#fff; }
+  .club-shop-offers article > div:first-child { min-width:0; }
+  .club-shop-offers article span,.club-shop-offers article small { color:#776d80; font-size:10px; }
+  .club-shop-offers article h2 { margin:3px 0; color:#33283c; font-size:14px; }
+  .club-shop-offers article p { margin:0; color:#716878; font-size:11px; }
+  .club-shop-offers article > div:last-child { display:grid; justify-items:end; gap:4px; white-space:nowrap; }
+  .club-shop-offers article strong { color:#6e4386; font-size:11px; text-transform:capitalize; }
+  .club-class-tools,.club-page .club-management-groups,.club-shop-offers { min-width:0; }
+  .club-finance-kpis { grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px; }
+  .club-finance-kpis > section { min-width:0; padding:13px!important; }
+  .club-finance-kpis .eyebrow { font-size:9px; }
+  .club-finance-kpis h2 { margin:6px 0 0; font-size:21px; }
+  .club-finance-export { display:inline-flex; min-height:34px; align-items:center; justify-content:center; padding:6px 11px; border:1px solid #d8c9e7; border-radius:8px; background:#fff; color:#56317a; font-size:12px; font-weight:700; line-height:1.2; text-decoration:none; white-space:nowrap; }
+  .club-finance-export:hover { background:#f4eef9; border-color:#a982c7; text-decoration:none; }
+  .club-finance-export:focus-visible { outline:3px solid #b68add; outline-offset:2px; text-decoration:none; }
+  .club-finance-action { margin:0 0 10px; text-align:right; }
+  .club-work-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .club-work-heading h2 { margin:0; font-size:15px; }
+  .club-work-heading a { display:inline-flex; align-items:center; min-height:34px; padding:6px 10px; border:1px solid #ded5e6; border-radius:8px; color:#56336b; font-size:11px; font-weight:700; text-decoration:none; }
+  .club-work-heading a:hover,.club-work-heading a:focus-visible { background:#f8f1fc; outline:2px solid rgb(152 86 216 / 18%); }
+  .club-classes-page .workspaceIntro { display:none; }
+  .club-classes-page .workspace > .toolbar > div:first-child > p { display:none; }
+  .club-main-timetable .club-create-type { display:none!important; }
+  .club-page.club-main-timetable .workspace { gap:10px; }
+  .club-class-tools-mobile { display:none!important; }
+  .club-main-timetable .sessionCard { grid-template-columns:64px minmax(0,1fr); border:1px solid #e6e1e9; border-radius:11px; background:#fff; box-shadow:0 2px 8px rgb(34 25 45 / 4%); }
+  .club-main-timetable .timeRail { justify-content:center; padding:10px 8px; border-color:#eeeaf1; background:#faf9fb; color:#342a3d; }
+  .club-main-timetable .timeRail strong { font-size:15px; }
+  .club-main-timetable .sessionBody { gap:8px; padding:11px 13px; color:#342a3d; }
+  .club-main-timetable .sessionHeading h3 { margin:2px 0; color:#302638; font-size:14px; }
+  .club-main-timetable .sessionMeta,.club-main-timetable .detailRow { color:#6e6476; font-size:11px; }
+  .club-main-timetable .sessionHeading { align-items:center; }
+  .club-main-timetable .statusPill { padding:3px 7px; background:#f2edf7; color:#624579; font-size:9px; }
+  .club-main-timetable .club-default-session-status,.club-main-timetable .club-public-session-visibility { display:none; }
+  .club-main-timetable .empty a[href^="/club/classes/setup"] { display:none; }
+  .club-main-timetable .detailRow { justify-content:flex-start; gap:16px; }
+  .club-main-timetable .futureCommunitySlot { display:none; }
+  .club-main-timetable .editButton { display:inline-flex; align-items:center; justify-content:center; width:fit-content; min-height:31px; padding:5px 10px; border:1px solid #d8c8e4; border-radius:7px; background:#f7f1fb; color:#583872; font-size:11px; font-weight:700; text-decoration:none; opacity:1; }
+  .club-main-timetable .editButton:hover,.club-main-timetable .editButton:focus-visible { background:#efe4f7; outline:2px solid rgb(152 86 216 / 20%); }
+  .club-main-timetable .dayGroup { grid-template-columns:112px minmax(0,1fr); gap:14px; }
+  .club-main-timetable .daySessions { gap:7px; }
+  .club-main-timetable .timetable { gap:15px; }
+  .club-main-timetable .sessionBody { gap:6px; padding:9px 11px; }
+  .club-main-timetable .sessionHeading h3 { font-size:13px; }
+  .club-main-timetable .dayGroup { grid-template-columns:100px minmax(0,1fr); gap:10px; }
+  .club-main-timetable .daySessions { gap:6px; }
+  .club-main-timetable .timetable { gap:12px; }
+  .club-main-timetable .availability { grid-template-columns:minmax(0,1fr) minmax(70px,130px); gap:10px; }
+  .club-main-timetable .availability { min-height:29px; padding:5px 8px; }
+  .club-page .club-work-heading + * { margin-top:0; }
+  .club-page .club-form-grid > button.primary,.club-page .club-work-shifts button.primary { min-height:38px; padding:8px 14px; border:1px solid #6f3b98; background:#75429b; color:#fff; font-weight:750; opacity:1; }
+  .club-page .club-form-grid > button.primary:hover,.club-page .club-form-grid > button.primary:focus-visible { background:#603382; }
+  .club-page .club-form-grid > button.primary:disabled { background:#d8d0df; color:#5f5665; }
+  .club-page .club-checks-module { color:#31283a; }
+  .club-page .club-checks-module .metric,.club-page .club-checks-module .template { border-color:#e4dfe8; background:#fff; color:#342b3c; }
+  .club-page .club-checks-module .metric small,.club-page .club-checks-module .checkRow small,.club-page .club-checks-module .muted { color:#746b7b; }
+  .club-page .club-checks-module .formGrid label,.club-page .club-checks-module .form label { color:#4e4556; }
+  .club-page .club-checks-module .form input,.club-page .club-checks-module .form select,.club-page .club-checks-module .form textarea { border-color:#dcd6e1; background:#fff; color:#302638; }
+  .club-page .club-checks-module .checklistToggle label { color:#49345a; }
+  .club-page.club-products-pricing-page { --line:#e4dfe8; --panel:#fff; --panel2:#f8f6fa; --text:#302638; --muted:#766d7d; color:#302638; }
+  .club-page .club-products-pricing-page .offer,.club-page .club-products-pricing-page .importJob,.club-page .club-products-pricing-page .duplicateColumn { border-color:#e3dee7; background:#fff; color:#302638; }
+  .club-page .club-products-pricing-page .offer summary,.club-page .club-products-pricing-page .offer summary strong,.club-page .club-products-pricing-page .offer h2,.club-page .club-products-pricing-page .offer h3 { color:#302638; }
+  .club-page .club-products-pricing-page .offer summary small,.club-page .club-products-pricing-page .offer .facts dt,.club-page .club-products-pricing-page .offer p,.club-page .club-products-pricing-page .offer .history { color:#706777; }
+  .club-page .club-products-pricing-page .offer input,.club-page .club-products-pricing-page .offer select,.club-page .club-products-pricing-page .offer input[type=file] { border:1px solid #d9d3df; border-radius:7px; background:#fff; color:#302638; }
+  .club-page .club-products-pricing-page .offer button.primary { min-height:36px; background:#75429b; color:#fff; opacity:1; }
+  .club-page .club-products-pricing-page .offer button.secondary { min-height:34px; border:1px solid #d9d3df; background:#fff; color:#473651; opacity:1; }
+  .club-page .club-products-pricing-page .club-catalogue-row { border-color:#e3dee7; background:#fff; color:#302638; }
+  .club-page .club-products-pricing-page .club-catalogue-row summary,.club-page .club-products-pricing-page .club-catalogue-row strong { color:#302638; }
+  .club-page .club-products-pricing-page .club-catalogue-row small,.club-page .club-products-pricing-page .club-catalogue-row .muted { color:#716878; }
+  .club-page .balance-topup button.primary,.club-page .balance-topup-complete button.primary { min-height:38px; border:1px solid #633582; background:#75429b; color:#fff; opacity:1; }
+  .club-page .club-cash-review { display:grid; gap:10px; color:#302638; }
+  .club-page .club-cash-review-list article { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:12px 14px; border:1px solid #e3dee7; border-radius:9px; background:#fff; }
+  .club-page .club-cash-review-list article > div:first-child { display:grid; gap:5px; }
+  .club-page .club-cash-review-list article span { color:#716878; font-size:11px; }
+  .club-page .club-cash-review-actions { display:flex; gap:6px; flex-wrap:wrap; }
+  .club-page .club-cash-review-actions button { min-height:32px; }
+  .club-page .club-cash-review-dialog { position:fixed; z-index:100; inset:0; display:grid; place-items:center; padding:20px; background:rgb(25 19 31 / 45%); }
+  .club-page .club-cash-review-dialog > div { display:grid; gap:12px; width:min(100%,440px); padding:20px; border:1px solid #e2dce8; border-radius:12px; background:#fff; color:#302638; box-shadow:0 16px 50px rgb(22 12 34 / 20%); }
+  .club-page .club-cash-review-dialog label { display:grid; gap:5px; color:#534a5c; font-size:12px; font-weight:700; }
+  .club-page .club-cash-review-dialog input { min-height:38px; padding:8px 10px; border:1px solid #d9d3df; border-radius:7px; color:#302638; }
+  .club-page .club-cash-review-dialog > div > div { display:flex; gap:8px; }
+  .club-page .club-supplier-catalogue-page [aria-label="Supplier catalogue"] { --club-border:#e3dee7; --club-surface:#fff; color:#302638; }
+  .club-page .club-supplier-catalogue-page .club-catalogue-row { border-color:#e3dee7; background:#fff; color:#302638; }
+  .club-page .club-supplier-catalogue-page .club-catalogue-row small,.club-page .club-supplier-catalogue-page .club-catalogue-row em { color:#716878; }
+  .club-page .club-supplier-catalogue-page .toolbar-actions button.primary,.club-page .club-supplier-catalogue-page .club-catalogue-row button.primary { min-height:34px; border:1px solid #633582; background:#75429b; color:#fff; opacity:1; }
+  .club-page .club-supplier-catalogue-page input,.club-page .club-supplier-catalogue-page select { border-color:#d9d3df; background:#fff; color:#302638; }
+  .club-page .club-work-shifts > .club-work-heading + .club-detail-row { color:#302638; }
+  .club-page .club-finance-kpi-definition { display:block; max-width:240px; margin-top:6px; color:#776e7d; font-size:10px; line-height:1.35; }
+  .club-page .club-finance-transaction-tables { display:grid; gap:14px; }
+  .club-finance-desktop-only { display:block; }
+  .club-finance-mobile-only,.club-page .club-finance-kpi-definition { display:none; }
+  .club-page .club-finance-table-section { min-width:0; padding:15px; border:1px solid #e4dfe8; border-radius:11px; background:#fff; }
+  .club-page .club-finance-table-heading { display:flex; align-items:end; justify-content:space-between; gap:14px; margin-bottom:10px; }
+  .club-page .club-finance-table-heading h2 { margin:0; color:#302638; font-size:16px; }
+  .club-page .club-finance-table-heading label { display:grid; gap:4px; width:min(320px,40%); color:#5d5365; font-size:10px; font-weight:700; }
+  .club-page .club-finance-table-heading input { min-height:34px; margin:0; padding:6px 9px; border:1px solid #d9d3df; border-radius:7px; background:#fff; color:#302638; font-size:11px; }
+  .club-page .club-finance-table-wrap { overflow:auto; border:1px solid #ebe7ef; border-radius:8px; }
+  .club-page .club-finance-table-wrap table { width:100%; border-collapse:collapse; color:#382f40; font-size:11px; text-align:left; }
+  .club-page .club-finance-table-wrap th,.club-page .club-finance-table-wrap td { padding:9px 10px; border-bottom:1px solid #eeeaf1; vertical-align:middle; }
+  .club-page .club-finance-table-wrap th { background:#faf9fb; color:#706777; font-size:9px; letter-spacing:.04em; text-transform:uppercase; }
+  .club-page .club-finance-table-wrap tr:last-child td { border-bottom:0; }
+  .club-page .club-finance-table-wrap td:first-child { min-width:220px; }
+  .club-page .club-finance-table-wrap button { min-height:29px; padding:4px 8px; }
+  .club-page .club-finance-pagination { display:flex; align-items:center; justify-content:flex-end; gap:10px; margin-top:9px; color:#716878; font-size:10px; }
+  .club-page .club-finance-pagination button { min-height:30px; padding:4px 9px; }
+  .club-page .club-finance-filters { display:flex; align-items:end; justify-content:flex-start; gap:12px; flex-wrap:wrap; }
+  .club-page .club-finance-filters label { display:grid; gap:4px; color:#5d5365; font-size:10px; font-weight:700; }
+  .club-page .club-finance-filters input,.club-page .club-finance-filters select { min-height:34px; margin:0; padding:5px 8px; border:1px solid #d9d3df; border-radius:7px; background:#fff; color:#302638; font-size:11px; }
+  .club-page .club-finance-table-wrap th button { padding:0; border:0; background:transparent; color:inherit; font:inherit; text-transform:inherit; cursor:pointer; }
+  .club-page .club-finance-table-wrap th button:hover,.club-page .club-finance-table-wrap th button:focus-visible { color:#5f3183; text-decoration:underline; outline:none; }
+  .club-page .club-class-report-sections { display:grid; gap:12px; }
+  .club-page .club-class-report-section { min-width:0; padding:14px; border:1px solid #e4dfe8; border-radius:11px; background:#fff; }
+  .club-page .club-class-report-section h2 { margin:0 0 9px; color:#33283c; font-size:14px; }
+  .club-page .club-class-report-table-wrap { overflow:auto; border:1px solid #ebe7ef; border-radius:8px; }
+  .club-page .club-class-report-table-wrap table { width:100%; border-collapse:collapse; color:#382f40; font-size:11px; text-align:left; }
+  .club-page .club-class-report-table-wrap th,.club-page .club-class-report-table-wrap td { padding:8px 9px; border-bottom:1px solid #eeeaf1; vertical-align:top; }
+  .club-page .club-class-report-table-wrap th { background:#faf9fb; color:#706777; font-size:9px; text-transform:uppercase; }
+  .club-page .club-home-gym-control { display:grid; grid-template-columns:minmax(150px,1fr) auto; align-items:end; gap:7px 10px; margin-top:12px; padding-top:12px; border-top:1px solid #eeeaf1; }
+  .club-page .club-home-gym-control label { display:grid; gap:4px; color:#5d5365; font-size:10px; font-weight:700; }
+  .club-page .club-home-gym-control select { min-height:34px; margin:0; border:1px solid #d9d3df; border-radius:7px; background:#fff; color:#302638; font-size:11px; }
+  .club-page .club-home-gym-control button { min-height:34px; padding:6px 10px; white-space:nowrap; }
+  .club-page .club-home-gym-control small { grid-column:1/-1; color:#716878; font-size:10px; }
+  .club-page .club-stock-row { grid-template-columns:minmax(200px,1.6fr) repeat(2,minmax(105px,.7fr)) auto; gap:8px; padding:9px 11px; border-color:#e4dfe8; background:#fff; color:#302638; }
+  .club-page .club-stock-row b { color:#302638; font-size:15px; }
+  .club-page .club-stock-row small { color:#706777; font-size:10px; }
+  .club-page .club-stock-row button { min-height:30px; padding:4px 9px; font-size:10px; }
+  .club-page [data-testid="stock-panel"] .toolbar-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0; }
+  .club-page [data-testid="stock-panel"] .stock-view-toggle { display:inline-flex; flex:0 0 auto; gap:3px; padding:3px; border:1px solid #e1dbe7; border-radius:9px; background:#f5f2f7; }
+  .club-page [data-testid="stock-panel"] .stock-view-toggle button { min-height:32px; padding:5px 10px; border:1px solid transparent; border-radius:6px; font-size:10px; font-weight:750; white-space:nowrap; }
+  .club-page [data-testid="stock-panel"] .stock-view-toggle button.active { border-color:#633582; background:#75429b; color:#fff; }
+  .club-page [data-testid="stock-panel"] .stock-view-toggle button.secondary { border-color:transparent; background:transparent; color:#5d5365; }
+  .club-page [data-testid="stock-panel"] .stock-view-toggle button.secondary:hover { border-color:#ded3e8; background:#fff; color:#4b2861; }
+  .club-page .balance-topup { display:grid; grid-template-columns:minmax(200px,1fr) minmax(160px,.7fr) auto; align-items:end; gap:10px; width:100%; max-width:none; padding:16px; border:1px solid #e4dfe8; border-radius:11px; background:#fff; }
+  .club-page .balance-topup h2 { grid-column:1/-1; margin:0; font-size:15px; }
+  .club-page .balance-topup label { margin:0; color:#5d5365; }
+  .club-page .balance-topup button.primary { min-height:36px; white-space:nowrap; }
+  .club-page .balance-topup [role="alert"] { grid-column:1/-1; margin:0; }
+  .club-page .club-shift-actions { order:-1; }
+  .club-page .club-work-mobile-heading { display:none; }
+  .club-page .club-members-directory label { align-self:end; }
+}
+
+@media (max-width: 1099px) {
+  .club-work-shifts { display:none; }
+  .club-class-tools-desktop { display:none!important; }
+}
+
+@media (min-width: 1100px) and (max-width: 1250px) {
+  .club-finance-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+
+@media (max-width: 1099px) {
+  .club-page [data-testid="stock-panel"] .toolbar-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; gap:8px; }
+  .club-page [data-testid="stock-panel"] .stock-view-toggle { grid-column:1/-1; display:flex; width:100%; }
+  .club-page [data-testid="stock-panel"] .stock-view-toggle button { flex:1; min-height:38px; padding-inline:8px; font-size:11px; }
+  .club-page [data-testid="stock-panel"] .toolbar-actions > input,.club-page [data-testid="stock-panel"] .toolbar-actions > form,.club-page [data-testid="stock-panel"] .toolbar-actions > button { min-width:0; width:100%; }
+  .club-page [data-testid="stock-panel"] .toolbar-actions > form input { width:100%; }
+  .club-website-shop-nav,.club-rota-scope { display:flex; flex-wrap:wrap; gap:5px; margin:0 0 12px; }
+  .club-website-shop-nav a,.club-rota-scope a { min-height:36px; padding:0 10px; border:1px solid #e8e2ec; border-radius:8px; background:#fff; color:#594767; font-size:12px; text-decoration:none; }
+  .club-website-shop-nav a[aria-current="page"],.club-rota-scope a[aria-current="page"] { border-color:#75429b; background:#75429b; color:#fff; }
+}
+
+body:has(.club-desktop-shell-active) .club-desktop-mobile-identity { display: none!important; }

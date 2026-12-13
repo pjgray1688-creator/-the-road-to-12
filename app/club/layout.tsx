@@ -11,6 +11,7 @@ import { headers } from "next/headers";
 import { hasPlayReviewerEntitlement } from "@/lib/play-reviewer";
 import { listLinkedInstructorIdentities } from "@/lib/club-instructor-name";
 import { safeLoadFailureFields } from "@/lib/club-load-state";
+import "@/components/club-desktop-shell.global.css";
 
 export async function generateMetadata(): Promise<Metadata> {
   try {
