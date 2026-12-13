@@ -24,13 +24,13 @@ test("Madhouse paid-join welcome includes payment detail and the complete exact 
   assert.match(message.text, /Next payment due:/);
   assert.match(message.text, /Stripe will send the payment receipt/);
   assert.match(message.text, /digital access credential/);
-  assert.match(message.text, /https:\/\/apps\.apple\.com\/us\/app\/r12\/id6826376621/);
+  assert.match(message.text, /https:\/\/apps\.apple\.com\/gb\/app\/r12\/id6826376621/);
   assert.match(message.text, /https:\/\/play\.google\.com\/store\/apps\/details\?id=live\.r12\.training/);
   assert.match(message.text, /https:\/\/madhousegym\.online\/privacy/);
   assert.match(message.text, /R12 Terms of Use/);
   assert.match(message.text, /TEST ONLY — complete agreement fixture\./);
   assert.match(message.text, new RegExp(acceptedDigest));
-  assert.match(message.html, /href="https:\/\/apps\.apple\.com\/us\/app\/r12\/id6826376621"/);
+  assert.match(message.html, /href="https:\/\/apps\.apple\.com\/gb\/app\/r12\/id6826376621"/);
   assert.match(message.html, /href="https:\/\/play\.google\.com\/store\/apps\/details\?id=live\.r12\.training"/);
   assert.match(message.html, /href="https:\/\/madhousegym\.online\/privacy"/);
   assert.match(message.html, /TEST ONLY — complete agreement fixture\./);

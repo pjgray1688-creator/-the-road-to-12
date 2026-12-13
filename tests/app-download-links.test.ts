@@ -10,13 +10,13 @@ test("all four permanent smart QR paths map to the supplied official store listi
   assert.deepEqual(Object.values(PERMANENT_QR_DESTINATIONS), [
     "https://app.r12.live/go/training", "https://app.r12.live/go/club", "https://app.r12.live/go/coach", "https://app.r12.live/go/glow-zone",
   ]);
-  assert.equal(APP_DOWNLOAD_LINKS.training.apple, "https://apps.apple.com/us/app/r12/id6826376621");
+  assert.equal(APP_DOWNLOAD_LINKS.training.apple, "https://apps.apple.com/gb/app/r12/id6826376621");
   assert.equal(APP_DOWNLOAD_LINKS.training.googlePlay, "https://play.google.com/store/apps/details?id=live.r12.training");
-  assert.equal(APP_DOWNLOAD_LINKS.club.apple, "https://apps.apple.com/us/app/r12-club/id6826550359");
+  assert.equal(APP_DOWNLOAD_LINKS.club.apple, "https://apps.apple.com/gb/app/r12-club/id6826550359");
   assert.equal(APP_DOWNLOAD_LINKS.club.googlePlay, "https://play.google.com/store/apps/details?id=live.r12.club");
-  assert.equal(APP_DOWNLOAD_LINKS.coach.apple, "https://apps.apple.com/us/app/r12-coach/id6826687128");
+  assert.equal(APP_DOWNLOAD_LINKS.coach.apple, "https://apps.apple.com/gb/app/r12-coach/id6826687128");
   assert.equal(APP_DOWNLOAD_LINKS.coach.googlePlay, "https://play.google.com/store/apps/details?id=live.r12.coach");
-  assert.equal(APP_DOWNLOAD_LINKS["glow-zone"].apple, "https://apps.apple.com/us/app/glow-zone/id6826693241");
+  assert.equal(APP_DOWNLOAD_LINKS["glow-zone"].apple, "https://apps.apple.com/gb/app/glow-zone/id6826693241");
   assert.equal(APP_DOWNLOAD_LINKS["glow-zone"].googlePlay, "https://play.google.com/store/apps/details?id=live.r12.glowzone");
 });
 
