@@ -1,6 +1,6 @@
 # Production Stripe webhook hotfix
 
-Status: **base hotfix deployed to Production; corrected supplemental Commerce Connect application change is included in the consolidated Preview candidate only**. User-confirmed base deployment: commit `ed2fe35464120a998ab091b37fa704e766793e01`, deployment `dpl_6c4Axr8sWEov3pWWQZBVSdVA69qj`. The classification-ledger migration was successfully applied during that hotfix. No Production deployment or migration of the supplemental correction is authorized by this manifest.
+Status: **final corrected Commerce hotfix deployed to Production at `ba9fc260`; both classification migrations applied and verified by Peter**. The earlier base deployment was commit `ed2fe35464120a998ab091b37fa704e766793e01`, deployment `dpl_6c4Axr8sWEov3pWWQZBVSdVA69qj`. This is now a historical hotfix record, not an overlapping migration authority. The consolidated Production ledger comparison is `2026-12-13-consolidated-production-migration-ledger-readonly.sql`; do not reapply or re-register either migration.
 
 ## Scope
 
@@ -12,9 +12,9 @@ Status: **base hotfix deployed to Production; corrected supplemental Commerce Co
 
 ## Migration state and Preview requirement
 
-Production must not apply or register this migration again. The applied migration is `supabase/migrations/2026-12-13-stripe-webhook-classification-ledger.sql`, SHA-256 `dc8c856d2cfb14b486bb5399a42c9cf2ed31d227b95f8d7eb4eda3c7ca1a64de`. Its Production application and successful deployment at the commit and deployment above are confirmed by the operator. The final Madhouse migration list intentionally does not contain it as pending work.
+Production must not apply or register this migration again. The applied migration is `supabase/migrations/2026-12-13-stripe-webhook-classification-ledger.sql`, SHA-256 `dc8c856d2cfb14b486bb5399a42c9cf2ed31d227b95f8d7eb4eda3c7ca1a64de`. Peter confirmed its application and verification; the consolidated query records it as already applied, not pending.
 
-The corrected supplemental `supabase/migrations/2026-12-13-stripe-webhook-connect-event-context.sql` has SHA-256 `178b7f0e458560dcef606747a758a6dc63fa5c22b5fc78acc276e71af87998e7`. It is a Preview candidate after the base ledger migration. Apply only if absent from the Launch Testing ledger and stop if a different checksum is recorded. It has not been authorized for Production application.
+The corrected supplemental `supabase/migrations/2026-12-13-stripe-webhook-connect-event-context.sql` has SHA-256 `178b7f0e458560dcef606747a758a6dc63fa5c22b5fc78acc276e71af87998e7`. Peter confirmed it was applied and verified in Production with `ba9fc260`. It is not pending. The Preview-specific procedure below is retained only as historical isolated-environment guidance.
 
 Before deploying this merged candidate to the existing Launch Testing Preview, inspect that isolated project's migration ledger read-only. Apply and register the base migration there only if absent, with the exact checksum above; stop on checksum drift. Apply the supplemental migration only after the base ledger is verified, and only if absent at the corrected checksum above. Run `supabase/verification/2026-12-13-stripe-webhook-hotfix-postflight.sql` after application. Use `supabase/deployment/2027-03-launch-testing-migration-ledger-readonly.sql` for the complete candidate comparison. Never run this Preview check against Production as an application step.
 

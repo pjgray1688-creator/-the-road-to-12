@@ -59,7 +59,7 @@ begin
     ('madhouse.membership.week.v1','Week Pass',1200,1,false),
     ('madhouse.membership.unlimited.v1','Standard Monthly',2700,1,false),
     ('madhouse.membership.discount.v1','Concession Monthly',2200,1,true),
-    ('madhouse.membership.yearly.v1','Yearly Membership',25000,1,false)
+    ('madhouse.membership.yearly.v1','Yearly Membership',27500,1,false)
   ) as x(code,name,price,max_holders,verify_required)
   loop
     select count(*) into matching from public.club_products where organisation_id=org and name=item.name;

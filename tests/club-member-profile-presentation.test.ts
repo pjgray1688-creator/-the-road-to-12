@@ -27,6 +27,20 @@ test("member profile keeps management and cash controls on the current membershi
   assert.doesNotMatch(layout, /Manage membership<\/strong>/);
 });
 
+test("member profile surfaces active-but-expired records without offering a duplicate assignment", () => {
+  const layout = read("components/club-member-profile-layout.tsx");
+  const linkedPage = read("app/club/members/[userId]/page.tsx");
+  const customerPage = read("app/club/members/customer/[customerId]/page.tsx");
+  assert.match(layout, /A membership is marked active but its end date has passed/);
+  assert.match(layout, /!current && !hasExpiredActiveMembership/);
+  assert.match(layout, /membershipDisplayLabel/);
+  assert.match(layout, /product\.isLifetime/);
+  assert.match(linkedPage, /clubMembershipIsCurrent/);
+  assert.match(customerPage, /clubMembershipIsCurrent/);
+  assert.match(linkedPage, /hasExpiredActiveMembership/);
+  assert.match(customerPage, /hasExpiredActiveMembership/);
+});
+
 test("create-order action appears once beside Payments & Purchases, not in Current Membership", () => {
   const layout = read("components/club-member-profile-layout.tsx");
   const membership = layout.slice(layout.indexOf("CURRENT MEMBERSHIP"), layout.indexOf("Membership history"));

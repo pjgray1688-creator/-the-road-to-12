@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findStripeIdentityCandidates, processStripeApprovalBatch, stripeBulkEligibility, stripeFailedApprovalRecords } from "../lib/stripe-customer-matching.ts";
+import { findStripeIdentityCandidates, processStripeApprovalBatch, stripeApprovalBatches, stripeBulkEligibility, stripeFailedApprovalRecords, verifyAndSaveStripeApprovalBatch } from "../lib/stripe-customer-matching.ts";
 
 const provider = (metadata: Record<string, string> = {}) => ({ account: "madhouse_products_services" as const,
   providerCustomerReference: "cus_123", name: "Sam Example", email: "sam@example.test", phone: null, metadata });
@@ -77,4 +77,46 @@ test("synthetic bulk batches report each outcome and return only failed identiti
   const retry = await processStripeApprovalBatch(failed, async () => ({ ok: true }));
   assert.deepEqual(retry.map(row => row.ok), [true, true]);
   await assert.rejects(() => processStripeApprovalBatch(Array.from({ length: 26 }, (_, index) => ({ providerCustomerReference: `cus_${index}` })), async () => ({ ok: true })), RangeError);
+});
+
+test("large eligible selections are chunked automatically into unique batches of at most 25", async () => {
+  const selected = Array.from({ length: 204 }, (_, index) => ({ providerCustomerReference: `cus_${index}`, customerId: `customer-${index}` }));
+  const batches = stripeApprovalBatches(selected);
+  assert.deepEqual(batches.map(batch => batch.length), [25, 25, 25, 25, 25, 25, 25, 25, 4]);
+  assert.deepEqual(batches.flat(), selected);
+  assert.throws(() => stripeApprovalBatches(selected, 26), RangeError);
+  assert.throws(() => stripeApprovalBatches(selected, 0), RangeError);
+});
+
+test("bulk approval rechecks current merchant evidence and blocks conflicts before the audited save callback", async () => {
+  const local = { customerId: "00000000-0000-4000-8000-000000000077", displayName: "Sam Example", email: "sam@example.test", phone: null,
+    preferredLocation: null, sourceRows: [{ fullName: "Sam Example", email: "sam@example.test", explicitMemberId: null,
+      membershipNumber: null, legacyReference: null, homeLocation: null, householdReference: null, payerReference: null }] };
+  const franchise = { ...provider(), account: "madhouse_franchise" as const };
+  const saves: string[] = [];
+  const approval = { account: "madhouse_franchise" as const, providerCustomerReference: "cus_123", customerId: local.customerId };
+  const save = async (row: { account: "madhouse_franchise" | "madhouse_products_services"; providerCustomerReference: string; customerId: string }) => {
+    saves.push(`${row.account}:${row.providerCustomerReference}:${row.customerId}`); return { ok: true };
+  };
+  const currentEvidence = await verifyAndSaveStripeApprovalBatch([approval], new Map([
+    ["madhouse_franchise", [franchise]],
+    ["madhouse_products_services", [{ ...provider(), name: "Other Person", account: "madhouse_products_services" as const }]],
+  ]), [local], new Map(), save);
+  assert.equal(currentEvidence[0].ok, true);
+  assert.equal(saves.length, 1, "the matching merchant evidence was used and audited save invoked once");
+
+  const staleEvidence = await verifyAndSaveStripeApprovalBatch([approval], new Map([["madhouse_franchise", [{ ...franchise, email: "changed@example.test" }]]]),
+    [local], new Map(), save);
+  assert.equal(staleEvidence[0].ok, false);
+  assert.equal(saves.length, 1, "changed provider identity is rejected before any write");
+
+  const conflictEvidence = await verifyAndSaveStripeApprovalBatch([approval], new Map([["madhouse_franchise", [franchise]]]),
+    [local], new Map([["madhouse_franchise:cus_123", new Set(["another-customer"])] ]), save);
+  assert.equal(conflictEvidence[0].ok, false);
+  assert.equal(saves.length, 1, "pre-existing financial allocation conflict is rejected");
+
+  const crossMerchantEvidence = await verifyAndSaveStripeApprovalBatch([approval], new Map([["madhouse_franchise", [provider()]]]),
+    [local], new Map(), save);
+  assert.equal(crossMerchantEvidence[0].ok, false);
+  assert.equal(saves.length, 1, "a customer directory row from the other merchant cannot authorize a link");
 });

@@ -22,7 +22,7 @@ test("manual catalogue compatibility script preserves production membership and 
 test("manual catalogue compatibility script validates rather than reprices existing products", () => {
   for (const [name, price] of [
     ["Gym Day Pass", 500], ["Week Pass", 1200], ["Standard Monthly", 2700],
-    ["Concession Monthly", 2200], ["Yearly Membership", 25000], ["Couples Membership", 4500],
+    ["Concession Monthly", 2200], ["Yearly Membership", 27500], ["Couples Membership", 4500],
   ] as const) {
     assert.match(sql, new RegExp(`${name.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}[\\s\\S]{0,500}?${price}`));
   }

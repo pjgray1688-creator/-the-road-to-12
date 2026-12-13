@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { deliverNotification, notificationConfig, notificationTransportAvailable } from "@/lib/notification-provider";
+import { deliverNotification, madhouseCustomerEmailAvailable, notificationConfig, notificationTransportAvailable } from "@/lib/notification-provider";
 import { renderNotification, type NotificationTemplateKey } from "@/lib/notification-templates";
 import { NOTIFICATION_MAX_ATTEMPTS, notificationWorkerLimits, shouldRetry, retryDelaySeconds, workerId } from "@/lib/notification-worker";
 import { verifyInternalWorkerAuth } from "@/lib/internal-worker-auth";
@@ -21,8 +22,7 @@ export async function GET(request: NextRequest) {
   const auth = verifyInternalWorkerAuth(request, [process.env.R12_NOTIFICATION_WORKER_SECRET, process.env.CRON_SECRET]);
   if (auth === "missing_configuration") return NextResponse.json({ error: "Notification worker authentication is not configured" }, { status: 503 });
   if (auth === "unauthorized") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const apparelSenderReady = process.env.MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED === "true"
-    && /^[^\s@<>]+@madhousegym\.online$/i.test(process.env.MADHOUSE_APPAREL_EMAIL_FROM?.trim() ?? "");
+  const apparelSenderReady = madhouseCustomerEmailAvailable();
   const r12TransportReady = notificationTransportAvailable();
   if (!r12TransportReady && !apparelSenderReady) {
     return NextResponse.json({ error: "Notification delivery is unavailable; no intents were claimed." }, { status: 503 });
@@ -81,9 +81,31 @@ export async function GET(request: NextRequest) {
     let claimed = 0; let sent = 0; let unavailable = 0; let failed = 0; let stateUpdateFailures = 0; let batches = 0;
     let madhouseInvitationsClaimed = 0;
     const invitationSecret = process.env.R12_MADHOUSE_MEMBER_INVITATION_TOKEN_SECRET;
-    const invitationDeliveryEnabled = process.env.R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED === "true" && validInvitationSecret(invitationSecret);
+    const invitationDeliveryEnabled = process.env.R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED === "true"
+      && validInvitationSecret(invitationSecret) && madhouseCustomerEmailAvailable();
     const processRow = async (row: { id: string; target_email: string; template_key: NotificationTemplateKey; payload: Record<string, unknown> | null; attempts: number }) => {
       let payload = row.payload ?? {};
+      if (row.template_key === "madhouse_join_welcome") {
+        const content = typeof payload.termsContent === "string" ? payload.termsContent : "";
+        const digest = typeof payload.termsSha256 === "string" ? payload.termsSha256 : "";
+        const expectedDigest = content ? createHash("sha256").update(content, "utf8").digest("hex") : "";
+        const acceptedAt = typeof payload.termsAcceptedAt === "string" ? Date.parse(payload.termsAcceptedAt) : NaN;
+        const version = typeof payload.termsVersion === "string" ? payload.termsVersion.trim() : "";
+        const privacyUrl = typeof payload.privacyNoticeUrl === "string" ? payload.privacyNoticeUrl : "";
+        let validPrivacyUrl = false;
+        try { validPrivacyUrl = new URL(privacyUrl).protocol === "https:"; } catch { /* Missing or malformed privacy notice blocks delivery. */ }
+        if (!content.trim() || Buffer.byteLength(content, "utf8") > 60_000 || !/^[0-9a-f]{64}$/.test(digest)
+          || digest !== expectedDigest || !Number.isFinite(acceptedAt) || !version || !validPrivacyUrl) {
+          const { error: stateError } = await client.rpc("club_fail_notification_intent", {
+            p_id: row.id, p_code: "madhouse_join_agreement_snapshot_invalid",
+            p_message: "The accepted membership agreement could not be verified for delivery.",
+            p_retry_at: null, p_terminal_state: "unavailable",
+          });
+          if (stateError) stateUpdateFailures++;
+          unavailable++;
+          return;
+        }
+      }
       if (row.template_key === "madhouse_member_invitation") {
         const rejectInvitation = async (code: string, terminalState: "failed" | "unavailable" = "failed") => {
           const { error: stateError } = await client.rpc("club_fail_notification_intent", {

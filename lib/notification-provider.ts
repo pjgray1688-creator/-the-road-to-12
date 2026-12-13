@@ -1,6 +1,7 @@
 import { siteUrl } from "./site-url";
-import { inspectSmtpConfiguration } from "./smtp-config";
+import { inspectSmtpConfiguration, type SmtpProfile } from "./smtp-config";
 import { sendSmtpMessage } from "./smtp-transport";
+import { isPreviewEmailRecipientAllowed } from "./preview-email-recipient-guard";
 
 export type NotificationSender = "members" | "billing" | "staff" | "privacy" | "apparel";
 
@@ -40,10 +41,19 @@ export function notificationConfig() {
 }
 
 /** SMTP is available only with complete authenticated TLS configuration; mock is non-production only. */
-export function notificationTransportAvailable() {
-  const config = notificationConfig();
-  if (config.provider === "mock") return process.env.NODE_ENV !== "production";
-  return config.provider === "smtp" && inspectSmtpConfiguration().configuration !== null;
+export function notificationTransportAvailable(profile: SmtpProfile = "r12", env: NodeJS.ProcessEnv = process.env) {
+  const provider = env.R12_EMAIL_PROVIDER ?? "unavailable";
+  if (provider === "mock") return env.NODE_ENV !== "production";
+  return provider === "smtp" && inspectSmtpConfiguration(env, profile).configuration !== null;
+}
+
+/** The invitation outbox must not be opened unless its actual branded sender can deliver. */
+export function madhouseCustomerEmailAvailable(env: NodeJS.ProcessEnv = process.env) {
+  return env.R12_EMAIL_PROVIDER?.trim().toLowerCase() === "smtp"
+    && env.MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED === "true"
+    && env.MADHOUSE_APPAREL_EMAIL_FROM?.trim().toLowerCase() === "contact@madhousegym.online"
+    && env.MADHOUSE_APPAREL_EMAIL_FROM_NAME?.trim() === "Madhouse Gym"
+    && notificationTransportAvailable("apparel", env);
 }
 
 export function senderAddress(sender: NotificationSender) {
@@ -53,6 +63,9 @@ export function senderAddress(sender: NotificationSender) {
 
 /** Delivery is deliberately disabled unless a provider is explicitly configured. */
 export async function deliverNotification(_envelope: NotificationEnvelope): Promise<NotificationDelivery> {
+  if (!isPreviewEmailRecipientAllowed(_envelope.recipientEmail)) {
+    return { ok: false, state: "unavailable", code: "preview_recipient_not_authorized", message: "Preview email delivery is restricted to the approved test recipient allowlist.", retryable: false };
+  }
   if (_envelope.sender === "apparel") {
     const from = process.env.MADHOUSE_APPAREL_EMAIL_FROM?.trim() ?? "";
     if (process.env.MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED !== "true" || !/^[^\s@<>]+@madhousegym\.online$/i.test(from)) {

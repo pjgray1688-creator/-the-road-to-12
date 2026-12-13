@@ -60,6 +60,37 @@ export async function processStripeApprovalBatch<T extends { providerCustomerRef
   return results;
 }
 
+export function stripeApprovalBatches<T>(records: T[], limit = 25): T[][] {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 25) throw new RangeError("Stripe approval batch exceeds its configured bound");
+  return Array.from({ length: Math.ceil(records.length / limit) }, (_, index) => records.slice(index * limit, (index + 1) * limit));
+}
+
+export type StripeCustomerApproval = { account: StripeMerchantEntity; providerCustomerReference: string; customerId: string };
+
+export async function verifyAndSaveStripeApprovalBatch(
+  batch: StripeCustomerApproval[],
+  providerCustomers: Map<StripeMerchantEntity, StripeCustomerEvidence[]>,
+  localCustomers: StripeLocalCustomerEvidence[],
+  transactionCustomers: Map<string, Set<string>>,
+  save: (approval: StripeCustomerApproval, matchBasis: StripeIdentityCandidate["matchBasis"]) => Promise<{ ok: boolean; error?: string; code?: string }>,
+) {
+  return processStripeApprovalBatch(batch, async approval => {
+    const providerMatches = (providerCustomers.get(approval.account) ?? []).filter(row => row.account === approval.account
+      && row.providerCustomerReference === approval.providerCustomerReference);
+    const provider = providerMatches[0];
+    if (providerMatches.length !== 1 || !provider) return { ok: false, error: "Stripe identity could not be reverified; no link was saved." };
+    const candidates = findStripeIdentityCandidates(provider, localCustomers);
+    const eligibility = stripeBulkEligibility(candidates);
+    const selected = candidates[0];
+    const allocatedCustomers = transactionCustomers.get(`${approval.account}:${approval.providerCustomerReference}`) ?? new Set<string>();
+    const conflictingAllocation = allocatedCustomers.size > 1 || (allocatedCustomers.size === 1 && !allocatedCustomers.has(approval.customerId));
+    if (!eligibility.eligible || conflictingAllocation || !selected || selected.customerId !== approval.customerId) {
+      return { ok: false, error: conflictingAllocation ? "Existing transaction allocation conflicts with this customer" : eligibility.reason };
+    }
+    return save(approval, selected.matchBasis);
+  });
+}
+
 export function stripeFailedApprovalRecords<T extends { providerCustomerReference: string }, R extends { providerCustomerReference: string; ok: boolean }>(
   records: T[], results: R[],
 ) {

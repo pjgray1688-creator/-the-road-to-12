@@ -73,3 +73,11 @@ test("responsive staff controls stack without losing their actions on narrow scr
   assert.match(styles, /\.staff-permission-items\{grid-template-columns:1fr\}/);
   assert.match(styles, /\.staff-invite-actions\{display:flex\}/);
 });
+
+test("Madhouse staff roster distinguishes work location from entry access and reports incomplete reads", () => {
+  assert.match(page, /\["owner", "gym_admin"\]\.includes\(member\.role\)[\s\S]*Organisation-wide/);
+  assert.match(page, /Normal work location:[\s\S]*Gym entry: Rotherham and Carlton/);
+  assert.match(page, /staffLoadFailed[\s\S]*Staff accounts could not be loaded/);
+  assert.match(page, /invitationsLoadFailed[\s\S]*Invitation status could not be loaded/);
+  assert.match(page, /locationsLoadFailed/);
+});

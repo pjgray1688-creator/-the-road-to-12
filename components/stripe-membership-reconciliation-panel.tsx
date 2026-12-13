@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { approveStripeCustomerIdentityAction, approveStripeCustomerIdentityBatchAction, importStripeFinancialHistoryAction, readStripeCustomerMatchingAction, readStripeMembershipReconciliationAction } from "@/app/club/payments/stripe-reconciliation/actions";
+import { stripeApprovalBatches } from "@/lib/stripe-customer-matching";
 
 type Result = Awaited<ReturnType<typeof readStripeMembershipReconciliationAction>>;
 const money = (amount: number | null, currency: string | null) => amount == null || !currency ? "Amount unavailable" : new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(amount / 100);
@@ -18,7 +19,8 @@ export function StripeMembershipReconciliationPanel({ organisationId }: { organi
   const [importResult, setImportResult] = useState<Awaited<ReturnType<typeof importStripeFinancialHistoryAction>> | null>(null);
   const [matching, setMatching] = useState<Awaited<ReturnType<typeof readStripeCustomerMatchingAction>> | null>(null);
   const run = () => startTransition(async () => setResult(await readStripeMembershipReconciliationAction(organisationId)));
-  const runMatching = () => startTransition(async () => setMatching(await readStripeCustomerMatchingAction(organisationId)));
+  const refreshMatching = async () => setMatching(await readStripeCustomerMatchingAction(organisationId));
+  const runMatching = () => startTransition(async () => { await refreshMatching(); });
   return <section className="club-list" aria-live="polite">
     <p>Review existing Franchise subscriptions, and import account-attributed payment and settlement history from both Stripe accounts into R12’s audited provider finance ledger.</p>
     <button type="button" className="primary" onClick={run} disabled={pending}>{pending ? "Retrieving Stripe records…" : "Retrieve existing memberships"}</button>
@@ -62,7 +64,7 @@ export function StripeMembershipReconciliationPanel({ organisationId }: { organi
       {matching?.ok ? <>
         <p className="muted">R12 customer profiles: {matching.profileCount} · approved Stripe customer links: {matching.linkedCustomerCount}</p>
         {matching.accounts.map(account => <StripeBulkCustomerReview key={account.account} organisationId={organisationId} account={account}
-          choices={matching.customerChoices} onComplete={runMatching}/>)}
+          choices={matching.customerChoices} onComplete={refreshMatching}/>)}
       </> : null}
     </details>
   </section>;
@@ -70,6 +72,8 @@ export function StripeMembershipReconciliationPanel({ organisationId }: { organi
 
 type StripeMatchingSuccess = Extract<Awaited<ReturnType<typeof readStripeCustomerMatchingAction>>, { ok: true }>;
 type StripeMatchingAccount = StripeMatchingSuccess["accounts"][number];
+type ApprovalResult = Awaited<ReturnType<typeof approveStripeCustomerIdentityBatchAction>>["results"][number];
+type ApprovalOutcome = { ok: boolean; error?: string; results: ApprovalResult[] };
 function StripeBulkCustomerReview({ organisationId, account, choices, onComplete }: {
   organisationId: string; account: StripeMatchingAccount;
   choices: StripeMatchingSuccess["customerChoices"]; onComplete: () => void;
@@ -80,7 +84,8 @@ function StripeBulkCustomerReview({ organisationId, account, choices, onComplete
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [reason, setReason] = useState("");
   const [pending, startTransition] = useTransition();
-  const [outcome, setOutcome] = useState<Awaited<ReturnType<typeof approveStripeCustomerIdentityBatchAction>> | null>(null);
+  const [outcome, setOutcome] = useState<ApprovalOutcome | null>(null);
+  const [progress, setProgress] = useState<{ total: number; completed: number; batch: number; batches: number; approved: number; failed: number } | null>(null);
   const title = account.account === "madhouse_franchise" ? "Madhouse Franchise" : "Madhouse Products & Services";
   if (!account.complete) return <section className="stripe-recon-account"><h3>{title}</h3><p role="alert">{account.error}</p></section>;
   const customers = account.customers;
@@ -91,32 +96,61 @@ function StripeBulkCustomerReview({ organisationId, account, choices, onComplete
   const currentPage = Math.min(page, pages);
   const shown = filtered.slice((currentPage - 1) * 20, currentPage * 20);
   const chosen = Object.entries(selected);
-  const submitBatch = (entries: Array<[string, string]>) => {
-    const bounded = entries.slice(0, 25);
-    if (!window.confirm(`Recheck and approve ${bounded.length} selected Stripe identities? This links historical finance records only.`)) return;
+  const submitSelected = (entries: Array<[string, string]>) => {
+    const approvals = entries.map(([providerCustomerReference, customerId]) => ({ account: account.account, providerCustomerReference, customerId }));
+    const batches = stripeApprovalBatches(approvals);
+    if (!batches.length || !window.confirm(`Recheck and approve all ${approvals.length} selected Stripe identities in batches of up to 25? This links historical finance records only.`)) return;
     startTransition(async () => {
-      const result = await approveStripeCustomerIdentityBatchAction({ organisationId, reason,
-        approvals: bounded.map(([providerCustomerReference, customerId]) => ({ account: account.account, providerCustomerReference, customerId })) });
-      setOutcome(result);
-      if (result.ok) setSelected(current => Object.fromEntries(Object.entries(current).filter(([reference]) => !result.results.some(row => row.providerCustomerReference === reference && row.ok))));
-      onComplete();
+      const allResults: ApprovalResult[] = [];
+      let completed = 0;
+      setOutcome(null);
+      setProgress({ total: approvals.length, completed: 0, batch: 0, batches: batches.length, approved: 0, failed: 0 });
+      for (const [index, batch] of batches.entries()) {
+        let result: Awaited<ReturnType<typeof approveStripeCustomerIdentityBatchAction>>;
+        try {
+          result = await approveStripeCustomerIdentityBatchAction({ organisationId, reason, approvals: batch });
+        } catch {
+          result = { ok: false, error: "The server action did not complete; retry the remaining selected records.", results: [] };
+        }
+        const batchResults: ApprovalResult[] = result.ok ? result.results : batch.map(row => ({
+          ...row, ok: false, error: result.error ?? "This batch could not be processed.",
+        }));
+        allResults.push(...batchResults);
+        completed += batch.length;
+        setOutcome({ ok: true, results: [...allResults] });
+        setSelected(current => Object.fromEntries(Object.entries(current).filter(([reference]) => !batchResults.some(row => row.providerCustomerReference === reference && row.ok))));
+        setProgress({ total: approvals.length, completed, batch: index + 1, batches: batches.length,
+          approved: allResults.filter(row => row.ok).length, failed: allResults.filter(row => !row.ok).length });
+        if (!result.ok) {
+          const unprocessed = batches.slice(index + 1).flat().map(row => ({ ...row, ok: false, error: "Not attempted because the preceding batch could not be authorized or revalidated." }));
+          allResults.push(...unprocessed);
+          setOutcome({ ok: true, results: [...allResults] });
+          setSelected(current => ({ ...current, ...Object.fromEntries(unprocessed.map(row => [row.providerCustomerReference, row.customerId])) }));
+          setProgress(current => current ? { ...current, failed: allResults.filter(row => !row.ok).length } : current);
+          break;
+        }
+      }
+      if (allResults.some(row => row.ok)) {
+        try { await onComplete(); }
+        catch { setOutcome(current => current ? { ...current, error: "Approvals were saved, but the refreshed matching list could not be loaded. Use Find unlinked Stripe customers to refresh it." } : current); }
+      }
     });
   };
   return <section className="stripe-recon-account">
     <div className="stripe-recon-account-head"><div><h3>{title}</h3><p>{customers.length} unlinked identities · {eligible.length} evidence eligible for bulk review</p></div>
       <div className="stripe-recon-summary-card"><span>Historical transactions</span><strong>{customers.reduce((sum, row) => sum + row.historicalTransactionCount, 0).toLocaleString("en-GB")}</strong></div></div>
     {!customers.length ? <p>No unlinked Stripe customers. The account read is complete.</p> : <>
-      <div className="stripe-recon-toolbar"><label>Search<input value={query} onChange={event => { setQuery(event.target.value); setPage(1); }}/></label>
-        <label>Matching status<select value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}><option value="all">All identities</option><option value="eligible">Bulk eligible</option><option value="manual">Manual review</option></select></label>
-        <button type="button" className="secondary" onClick={() => setSelected(Object.fromEntries(eligible.map(row => [row.providerCustomerReference, row.candidates[0].customerId])))}>Select all eligible ({eligible.length})</button>
-        <button type="button" className="secondary" onClick={() => setSelected({})}>Clear selection</button>
+      <div className="stripe-recon-toolbar"><label>Search<input value={query} disabled={pending} onChange={event => { setQuery(event.target.value); setPage(1); }}/></label>
+        <label>Matching status<select value={status} disabled={pending} onChange={event => { setStatus(event.target.value); setPage(1); }}><option value="all">All identities</option><option value="eligible">Bulk eligible</option><option value="manual">Manual review</option></select></label>
+        <button type="button" className="secondary" disabled={pending} onClick={() => setSelected(Object.fromEntries(eligible.map(row => [row.providerCustomerReference, row.candidates[0].customerId])))}>Select all eligible ({eligible.length})</button>
+        <button type="button" className="secondary" disabled={pending} onClick={() => setSelected({})}>Clear selection</button>
       </div>
       <div className="stripe-recon-status-tabs" role="group" aria-label={`${title} match status`}>
         {([["all", `All (${customers.length})`], ["eligible", `Eligible (${eligible.length})`], ["manual", `Manual review (${customers.length - eligible.length})`]] as const).map(([key, label]) => <button type="button" key={key} className="secondary" aria-pressed={status === key} onClick={() => { setStatus(key); setPage(1); }}>{label}</button>)}
       </div>
       <p className="muted">Selected: {chosen.length} · approval batches are limited to 25.</p>
       <div className="stripe-recon-customer-list">{shown.map(provider => <article className="stripe-recon-customer" key={provider.providerCustomerReference}>
-        {provider.bulkEligible ? <label className="stripe-recon-select"><input type="checkbox" checked={Boolean(selected[provider.providerCustomerReference])} onChange={event => setSelected(current => {
+        {provider.bulkEligible ? <label className="stripe-recon-select"><input type="checkbox" disabled={pending} checked={Boolean(selected[provider.providerCustomerReference])} onChange={event => setSelected(current => {
           const next = { ...current }; if (event.target.checked) next[provider.providerCustomerReference] = provider.candidates[0].customerId; else delete next[provider.providerCustomerReference]; return next;
         })}/><span>Select</span></label> : <span className="stripe-recon-manual">Manual review</span>}
         <div className="stripe-recon-customer-main"><strong>{provider.name || "Unnamed customer"}</strong><span>{maskEmail(provider.email)} · {provider.providerCustomerReference}</span>
@@ -126,11 +160,11 @@ function StripeBulkCustomerReview({ organisationId, account, choices, onComplete
         {provider.bulkEligible ? <strong className="stripe-recon-customer-target">→ {provider.candidates[0].customerName}</strong> : <StripeCustomerMatchReview organisationId={organisationId} account={account.account} provider={provider} choices={choices} onComplete={onComplete}/>}
       </article>)}</div>
       <nav className="club-finance-provider-pagination" aria-label={`${title} customer pages`}><button type="button" className="secondary" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>Previous</button><span>Page {currentPage} of {pages} · {filtered.length} records</span><button type="button" className="secondary" disabled={currentPage >= pages} onClick={() => setPage(currentPage + 1)}>Next</button></nav>
-      <label>Approval evidence and reason<textarea value={reason} minLength={10} maxLength={500} onChange={event => setReason(event.target.value)}/></label>
-      <button type="button" className="secondary" disabled>Bulk approval locked pending isolated workflow validation</button>
-      {chosen.length && reason.trim().length >= 10 ? <button type="button" className="secondary" disabled>{pending ? "Rechecking identities…" : `Approve next batch (${Math.min(chosen.length, 25)}) · locked`}</button> : null}
-      {outcome ? <div role={outcome.ok ? "status" : "alert"}><strong>{outcome.ok ? `${outcome.results.filter(row => row.ok).length} approved · ${outcome.results.filter(row => !row.ok).length} failed` : "Batch approval not run"}</strong><p>{outcome.ok ? outcome.results.map(row => `${row.providerCustomerReference}: ${row.ok ? "approved" : `${row.error ?? "failed"}${row.code ? ` (${row.code})` : ""}`}`).join(" · ") : outcome.error}</p>
-        {outcome.ok && outcome.results.some(row => !row.ok) ? <button type="button" className="secondary" disabled={pending} onClick={() => submitBatch(outcome.results.filter(row => !row.ok).map(row => [row.providerCustomerReference, selected[row.providerCustomerReference] ?? ""] as [string, string]))}>Retry failed records</button> : null}</div> : null}
+      <label>Approval evidence and reason<textarea disabled={pending} value={reason} minLength={10} maxLength={500} onChange={event => setReason(event.target.value)}/></label>
+      {chosen.length && reason.trim().length >= 10 ? <button type="button" className="primary" disabled={pending} onClick={() => submitSelected(chosen)}>{pending ? "Rechecking identities…" : `Approve all selected (${chosen.length})`}</button> : null}
+      {progress ? <div role="status" aria-live="polite"><strong>{progress.completed} of {progress.total} processed · batch {progress.batch} of {progress.batches}</strong><p>{progress.approved} approved · {progress.failed} failed</p></div> : null}
+      {outcome ? <div role={outcome.ok ? "status" : "alert"}><strong>{outcome.results.filter(row => row.ok).length} approved · {outcome.results.filter(row => !row.ok).length} failed</strong>{outcome.error ? <p>{outcome.error}</p> : null}<p>{outcome.results.map(row => `${row.providerCustomerReference}: ${row.ok ? "approved" : `${row.error ?? "failed"}${row.code ? ` (${row.code})` : ""}`}`).join(" · ")}</p>
+        {outcome.results.some(row => !row.ok) ? <button type="button" className="secondary" disabled={pending} onClick={() => submitSelected(outcome.results.filter(row => !row.ok).map(row => [row.providerCustomerReference, selected[row.providerCustomerReference] ?? ""] as [string, string]))}>Retry failed records</button> : null}</div> : null}
     </>}
   </section>;
 }

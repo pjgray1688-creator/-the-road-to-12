@@ -23,10 +23,10 @@ export type StripeInvoiceRow = {
 };
 export type StripePaymentIntentRow = {
   id: string; customer: StripeRef; invoice?: StripeRef; status: string; amount?: number; amount_received?: number;
-  currency?: string; created?: number; latest_charge?: StripeRef;
+  currency?: string; created?: number; latest_charge?: StripeRef; description?: string | null; metadata?: Record<string, string>;
 };
 export type StripeCustomerRow = { id: string; created?: number; name?: string | null; email?: string | null; phone?: string | null; metadata?: Record<string, string> };
-export type StripeChargeRow = { id: string; customer: StripeRef; payment_intent: StripeRef; invoice?: StripeRef; amount: number; amount_refunded?: number; currency: string; paid?: boolean; captured?: boolean; disputed?: boolean; failure_code?: string | null; status?: string; created?: number; balance_transaction?: StripeRef };
+export type StripeChargeRow = { id: string; customer: StripeRef; payment_intent: StripeRef; invoice?: StripeRef; amount: number; amount_refunded?: number; currency: string; paid?: boolean; captured?: boolean; disputed?: boolean; failure_code?: string | null; status?: string; created?: number; balance_transaction?: StripeRef; description?: string | null; metadata?: Record<string, string> };
 export type StripeRefundRow = { id: string; charge: StripeRef; payment_intent?: StripeRef; amount: number; currency: string; status: string | null; created?: number; balance_transaction?: StripeRef };
 export type StripeDisputeRow = { id: string; charge: StripeRef; payment_intent?: StripeRef; amount: number; currency: string; status: string; created?: number; balance_transactions?: StripeBalanceTransactionRow[] };
 export type StripeBalanceTransactionRow = { id: string; source: StripeRef; amount: number; fee: number; net: number; currency: string; status: string; type: string; created: number; reporting_category?: string; payout?: StripeRef };
@@ -145,7 +145,9 @@ export function prepareStripeFinancialImport(snapshot: StripeFinancialSnapshot) 
       balance_transaction_reference: bt?.id ?? stripeRef(charge.balance_transaction), payout_reference: stripeRef(bt?.payout),
       gross_minor: isPaid ? charge.amount : 0, fee_minor: bt?.fee ?? null, net_minor: bt?.net ?? null,
       settlement_status: bt?.status ?? null, settlement_created_at: epoch(bt?.created),
-      metadata: { refunded_minor: refundTotal, disputed: charge.disputed === true, source: "charge", ...payoutMetadata(bt) },
+      metadata: { refunded_minor: refundTotal, disputed: charge.disputed === true, source: "charge",
+        stripe_description: charge.description ?? null, payment_intent_description: intent?.description ?? null,
+        stripe_metadata: { charge: charge.metadata ?? {}, payment_intent: intent?.metadata ?? {} }, ...payoutMetadata(bt) },
     });
   }
   for (const intent of snapshot.paymentIntents.data) {
@@ -302,7 +304,7 @@ export async function retrieveStripeFinancialSnapshot(
 export async function retrieveStripeDisputeFinancialSnapshot(
   account: StripeMerchantEntity, disputeId: string, fetcher: typeof fetch = fetch,
 ): Promise<StripeFinancialSnapshot> {
-  if (!/^du_[A-Za-z0-9]+$/.test(disputeId)) throw new Error("stripe_dispute_reference_invalid");
+  if (!/^d[pu]_[A-Za-z0-9]+$/.test(disputeId)) throw new Error("stripe_dispute_reference_invalid");
   readStripeMerchantConfig(account);
   await verifyStripeMerchantAccount(account, fetcher);
   const dispute = await stripeMerchantRequest<StripeDisputeRow>(account, `/disputes/${encodeURIComponent(disputeId)}`, {}, fetcher);

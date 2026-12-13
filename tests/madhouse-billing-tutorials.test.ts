@@ -37,7 +37,7 @@ test("day and week passes are one-off exact paid periods", () => {
 test("yearly Madhouse membership is one-off with renewal reminders", () => {
   const yearly = madhouseCatalogue.find(product => product.name === "Yearly Membership");
   assert.equal(yearly?.billing, "one_off"); assert.equal(yearly?.durationDays, 365);
-  assert.equal(madhouseCheckoutKind({ priceMinor: 25000, billing: "one_off", durationDays: 365 }), "annual_one_off");
+  assert.equal(madhouseCheckoutKind({ priceMinor: 27500, billing: "one_off", durationDays: 365 }), "annual_one_off");
   const reminders = annualRenewalReminderDates(new Date("2027-10-06T10:00:00Z"));
   assert.deepEqual(reminders.map(value => value.toISOString()), ["2027-09-06T10:00:00.000Z", "2027-09-29T10:00:00.000Z", "2027-10-03T10:00:00.000Z"]);
   for (const key of ["annual_renewal_1_month", "annual_renewal_1_week", "annual_renewal_final_days"]) assert.match(migration, new RegExp(key));
