@@ -1,6 +1,6 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { assertGoCardlessConfiguration, createGoCardlessRedirectFlow, retrieveGoCardlessRedirectFlow } from "@/lib/gocardless-join-provider";
@@ -11,6 +11,7 @@ import { adminSupabase } from "@/lib/supabase-admin";
 import { serverSupabase } from "@/lib/supabase-server";
 import { MADHOUSE_PRODUCTION_ORGANISATION_ID, MADHOUSE_PUBLIC_JOINING_TEST_ORGANISATION_ID, isMadhousePublicJoiningTestRecipient, madhousePublicJoiningEnabled, madhousePublicJoiningMode, madhousePublicJoiningOrganisationId, madhousePublicJoiningRequested } from "@/lib/madhouse-public-joining";
 import { readMadhouseMembershipAgreement, readMadhousePrivacyNoticeUrl } from "@/lib/madhouse-membership-agreement";
+import { madhouseCustomerEmailAvailable } from "@/lib/notification-provider";
 
 export type JoiningActionResult = { ok: true; requestId: string; status: string; paymentState: string; productName: string; amountMinor: number; upfrontAmountMinor: number; checkoutKind: string; billing: string; durationDays?: number } | { ok: false; error: string; existingMember?: boolean };
 export type JoinDetails = {
@@ -19,6 +20,7 @@ export type JoinDetails = {
   townCity?: string; postcode: string; emergencyName: string; emergencyPhone: string;
   termsAccepted: boolean; privacyAccepted: boolean; marketingConsent: boolean;
   membershipTermsVersion?: string; membershipTermsUrl?: string;
+  membershipTermsSha256?: string;
   privacyNoticeUrl?: string;
   healthDeclarationVersionId?: string; healthDeclarationAccepted?: boolean;
   paymentMethod: "card" | "direct_debit" | "card_and_direct_debit" | "staff_manual"; idempotencyKey: string;
@@ -58,9 +60,11 @@ export async function startClubJoiningAction(input: JoinDetails): Promise<Joinin
       if (madhousePublicJoiningMode() === "preview" && !isMadhousePublicJoiningTestRecipient(user.email)) {
         return { ok: false, error: "This isolated joining flow accepts authorised test recipients only." };
       }
+      if (!madhouseCustomerEmailAvailable()) return { ok: false, error: "Madhouse confirmation email is not ready, so online joining is temporarily unavailable." };
       publicMadhouseAgreement = readMadhouseMembershipAgreement();
       const privacyNoticeUrl = readMadhousePrivacyNoticeUrl();
-      if (!publicMadhouseAgreement || !input.termsAccepted || input.membershipTermsVersion !== publicMadhouseAgreement.version || input.membershipTermsUrl !== publicMadhouseAgreement.url) {
+      if (!publicMadhouseAgreement || !input.termsAccepted || input.membershipTermsVersion !== publicMadhouseAgreement.version
+          || input.membershipTermsUrl !== publicMadhouseAgreement.url || input.membershipTermsSha256 !== publicMadhouseAgreement.contentSha256) {
         return { ok: false, error: "Review and accept the current Madhouse membership agreement before continuing." };
       }
       if (!privacyNoticeUrl || !input.privacyAccepted || input.privacyNoticeUrl !== privacyNoticeUrl) {
@@ -95,7 +99,7 @@ export async function startClubJoiningAction(input: JoinDetails): Promise<Joinin
       p_payment_method: input.paymentMethod, p_idempotency_key: input.idempotencyKey,
     };
     const { data, error } = publicMadhouseAgreement
-      ? await supabase.rpc("club_start_madhouse_public_joining", { ...rpcArgs, p_terms_version: publicMadhouseAgreement.version, p_terms_url: publicMadhouseAgreement.url, p_privacy_notice_url: readMadhousePrivacyNoticeUrl() })
+      ? await supabase.rpc("club_start_madhouse_public_joining", { ...rpcArgs, p_terms_version: publicMadhouseAgreement.version, p_terms_url: publicMadhouseAgreement.url, p_privacy_notice_url: readMadhousePrivacyNoticeUrl(), p_terms_sha256: publicMadhouseAgreement.contentSha256 })
       : await supabase.rpc("club_start_membership_joining_optional_home_location", rpcArgs);
     if (error) {
       const safeMessage = String(error.message ?? "")
@@ -110,6 +114,17 @@ export async function startClubJoiningAction(input: JoinDetails): Promise<Joinin
     }
     const result = (data ?? {}) as Record<string, Record<string, unknown>>;
     const request = result.request ?? {}; const product = result.product ?? {};
+    if (publicMadhouseAgreement) {
+      const agreementSha256 = createHash("sha256").update(publicMadhouseAgreement.content, "utf8").digest("hex");
+      if (agreementSha256 !== publicMadhouseAgreement.contentSha256) return { ok: false, error: "The current membership agreement changed. Refresh the page and review it again." };
+      const { error: snapshotError } = await adminSupabase().rpc("club_record_madhouse_join_agreement_snapshot", {
+        p_join_request_id: String(request.id), p_user_id: user.id,
+        p_agreement_version: publicMadhouseAgreement.version, p_agreement_url: publicMadhouseAgreement.url,
+        p_privacy_notice_url: publicMadhouseAgreement.privacyNoticeUrl,
+        p_agreement_content: publicMadhouseAgreement.content, p_agreement_sha256: agreementSha256,
+      });
+      if (snapshotError) return { ok: false, error: "The accepted membership agreement could not be safely recorded. No payment was started." };
+    }
     let status = String(request.status); let paymentState = String(request.payment_state);
     if (status === "ready_to_activate") {
       const activation = await supabase.rpc("club_activate_no_payment_join", { p_request_id: String(request.id) });

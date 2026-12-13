@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { deliverNotification, madhouseCustomerEmailAvailable, notificationConfig, notificationTransportAvailable } from "@/lib/notification-provider";
 import { renderNotification, type NotificationTemplateKey } from "@/lib/notification-templates";
@@ -84,6 +85,27 @@ export async function GET(request: NextRequest) {
       && validInvitationSecret(invitationSecret) && madhouseCustomerEmailAvailable();
     const processRow = async (row: { id: string; target_email: string; template_key: NotificationTemplateKey; payload: Record<string, unknown> | null; attempts: number }) => {
       let payload = row.payload ?? {};
+      if (row.template_key === "madhouse_join_welcome") {
+        const content = typeof payload.termsContent === "string" ? payload.termsContent : "";
+        const digest = typeof payload.termsSha256 === "string" ? payload.termsSha256 : "";
+        const expectedDigest = content ? createHash("sha256").update(content, "utf8").digest("hex") : "";
+        const acceptedAt = typeof payload.termsAcceptedAt === "string" ? Date.parse(payload.termsAcceptedAt) : NaN;
+        const version = typeof payload.termsVersion === "string" ? payload.termsVersion.trim() : "";
+        const privacyUrl = typeof payload.privacyNoticeUrl === "string" ? payload.privacyNoticeUrl : "";
+        let validPrivacyUrl = false;
+        try { validPrivacyUrl = new URL(privacyUrl).protocol === "https:"; } catch { /* Missing or malformed privacy notice blocks delivery. */ }
+        if (!content.trim() || Buffer.byteLength(content, "utf8") > 60_000 || !/^[0-9a-f]{64}$/.test(digest)
+          || digest !== expectedDigest || !Number.isFinite(acceptedAt) || !version || !validPrivacyUrl) {
+          const { error: stateError } = await client.rpc("club_fail_notification_intent", {
+            p_id: row.id, p_code: "madhouse_join_agreement_snapshot_invalid",
+            p_message: "The accepted membership agreement could not be verified for delivery.",
+            p_retry_at: null, p_terminal_state: "unavailable",
+          });
+          if (stateError) stateUpdateFailures++;
+          unavailable++;
+          return;
+        }
+      }
       if (row.template_key === "madhouse_member_invitation") {
         const rejectInvitation = async (code: string, terminalState: "failed" | "unavailable" = "failed") => {
           const { error: stateError } = await client.rpc("club_fail_notification_intent", {

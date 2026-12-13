@@ -109,7 +109,8 @@ with expected(migration_name, expected_checksum, release_role) as (values
   ('supabase/migrations/2027-03-16-stripe-membership-webhook-audit-context.sql','633753eb101dcbb6cedd2c780086f5d36ab12ea9056b796d681e3478a96e6875','GATED_JOINING'),
   ('supabase/migrations/2027-03-17-stripe-initial-period-boundary-recovery.sql','cf27c8d4c8831d76df94063f7ec29bfb7b3d2df6d9ebb0bcb00377f9eab48057','GATED_JOINING'),
   ('supabase/migrations/2027-03-23-production-safe-madhouse-canonical-replay-reconciliation.sql','6476758627576333e12374aefb63d31f72906fdbf4acdc3b4ca0dde98be75435','GATED_JOINING'),
-  ('supabase/migrations/2027-03-20-madhouse-membership-agreement-acceptance.sql','f642bacdb8ae22ca9367eb8833f5cc796dbdb7b80a74c061fc0ea0fbbd5c1a00','GATED_JOINING')
+  ('supabase/migrations/2027-03-20-madhouse-membership-agreement-acceptance.sql','f642bacdb8ae22ca9367eb8833f5cc796dbdb7b80a74c061fc0ea0fbbd5c1a00','GATED_JOINING'),
+  ('supabase/migrations/2027-03-24-madhouse-join-agreement-email-snapshots.sql','cdb4eace0f83ae5d57d3c6a3f3e8ea08979b968086563f9357a2b94334d02f71','GATED_JOINING')
 )
 select e.release_role, e.migration_name, e.expected_checksum,
        m.checksum as installed_checksum, m.source, m.applied_at,
@@ -129,7 +130,7 @@ rollback;
 
 - **Software release with controls held:** safe only after the Production ledger comparison has no baseline/checksum stops and the deployment diff has been reviewed. Existing member activation can be deployed while its email worker gate is off; the member eligibility flow does not auto-send. Keep Stripe recurring collection initiation disabled. Keep public joining disabled. Keep physical access devices inactive.
 - **Monday existing-member rollout:** requires the `ROLLOUT` rows to match the candidate checksums (or separately reviewed missing migrations to be applied), eligible identities/credentials, verified Madhouse sender delivery, correct invitation link destination, and Peter’s explicit approval of both recipient list and email content. No invitation has been sent or approved by this work.
-- **Public joining:** `GATED_JOINING` remains off until Keenan’s approved membership terms and remaining privacy/controller details are supplied and reviewed. The test agreement is not publishable.
+- **Public joining:** `GATED_JOINING` remains off until Keenan’s approved membership terms and remaining privacy/controller details are supplied and reviewed. Configure `MADHOUSE_MEMBERSHIP_TERMS_VERSION`, `MADHOUSE_MEMBERSHIP_TERMS_URL`, `MADHOUSE_MEMBERSHIP_TERMS_CONTENT` (the complete exact text shown for acceptance), and `MADHOUSE_PRIVACY_NOTICE_URL`; verify the published agreement URL serves the same approved version/content. The acceptance record stores the SHA-256 of the displayed content and an immutable snapshot for welcome email delivery. The test agreement is not publishable.
 - **Collection handover:** do not enable R12 recurring collection initiation. Club Manager remains authoritative until the separately planned early-January handover and explicit approval.
 - **Doors:** keep all physical doors inactive. Rotherham may be considered only after at least seven full days from actual Member rollout and safety/resilience acceptance; Carlton installation remains out of scope.
 
