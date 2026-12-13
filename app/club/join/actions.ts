@@ -70,7 +70,6 @@ export async function startClubJoiningAction(input: JoinDetails): Promise<Joinin
       if (!privacyNoticeUrl || !input.privacyAccepted || input.privacyNoticeUrl !== privacyNoticeUrl) {
         return { ok: false, error: "Read the current Madhouse privacy notice before continuing." };
       }
-      if (!input.locationId) return { ok: false, error: "Choose your home gym before continuing." };
     }
     const { data: healthData, error: healthError } = await supabase.rpc("club_get_current_join_health_declaration", { p_organisation_id: input.organisationId });
     if (!healthError && healthData && typeof healthData === "object") {
@@ -90,7 +89,7 @@ export async function startClubJoiningAction(input: JoinDetails): Promise<Joinin
       return { ok: false, error: "The health declaration is unavailable. Refresh the page and try again." };
     }
     const rpcArgs = {
-      p_organisation_id: input.organisationId, p_product_id: input.productId, p_home_location_id: input.locationId ?? null,
+      p_organisation_id: input.organisationId, p_product_id: input.productId, p_home_location_id: input.locationId || null,
       p_first_name: input.firstName, p_last_name: input.lastName, p_email: input.email, p_phone: input.phone,
       p_date_of_birth: input.dateOfBirth || null, p_address_line_1: input.addressLine1, p_address_line_2: input.addressLine2 ?? "",
       p_town_city: input.townCity ?? "", p_postcode: input.postcode, p_emergency_name: input.emergencyName,
@@ -99,7 +98,7 @@ export async function startClubJoiningAction(input: JoinDetails): Promise<Joinin
       p_payment_method: input.paymentMethod, p_idempotency_key: input.idempotencyKey,
     };
     const { data, error } = publicMadhouseAgreement
-      ? await supabase.rpc("club_start_madhouse_public_joining", { ...rpcArgs, p_terms_version: publicMadhouseAgreement.version, p_terms_url: publicMadhouseAgreement.url, p_privacy_notice_url: readMadhousePrivacyNoticeUrl(), p_terms_sha256: publicMadhouseAgreement.contentSha256 })
+      ? await supabase.rpc("club_start_madhouse_public_joining_optional_home_location", { ...rpcArgs, p_terms_version: publicMadhouseAgreement.version, p_terms_url: publicMadhouseAgreement.url, p_privacy_notice_url: readMadhousePrivacyNoticeUrl(), p_terms_sha256: publicMadhouseAgreement.contentSha256 })
       : await supabase.rpc("club_start_membership_joining_optional_home_location", rpcArgs);
     if (error) {
       const safeMessage = String(error.message ?? "")

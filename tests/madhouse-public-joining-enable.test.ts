@@ -39,5 +39,5 @@ test("Madhouse OTP uses the verified Madhouse sender identity and dedicated SMTP
   assert.match(actions, /membershipTermsVersion !== publicMadhouseAgreement\.version/);
   assert.match(actions, /madhousePublicJoiningMode\(\) === "production" && configuredMode !== "live"/);
   assert.match(actions, /organisation\.id !== madhousePublicJoiningOrganisationId\(\)/);
-  assert.match(page, /madhousePublicJoiningMode\(\) === "production" && !madhousePublicJoiningEnabled\(\)/);
+  assert.match(page, /slug === "madhouse-gym" && !madhousePublicJoiningEnabled\(\).*notFound\(\)/);
 });

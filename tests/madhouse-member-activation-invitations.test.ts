@@ -127,8 +127,11 @@ test("management sending requires explicit confirmation and worker configuration
   assert.match(rendered.html, /Your invitation is valid for seven days\./);
   assert.match(rendered.html, /max-width:600px/);
   assert.match(rendered.html, /madhouse-club-wide\.png/);
-  assert.match(rendered.html, /brand\/r12-club-emblem\.png/);
-  assert.match(rendered.html, /MADHOUSE JOINS R12/);
+  assert.doesNotMatch(rendered.html, /brand\/r12-club-emblem\.png|>\s*\+\s*</);
+  assert.match(rendered.html, /alt="Madhouse Gym × R12"/);
+  assert.match(rendered.html, /align="center"[^>]*>.*Madhouse joins R12/s);
+  assert.match(rendered.html, /Madhouse joins R12/);
+  assert.doesNotMatch(rendered.html, /MADHOUSE JOINS R12/);
   assert.match(rendered.html, /Rotherham &amp; Carlton/);
   assert.match(rendered.text, /Your current membership and payment arrangements remain unchanged\./);
   assert.match(rendered.text, /There is no additional charge to activate your R12 account/);
@@ -147,8 +150,8 @@ test("management sending requires explicit confirmation and worker configuration
   const approvedDoorCopy = "You'll notice a Gym Access section within your new app. Once our members have had time to get set up, we'll be switching on our new digital door access system, making it even easier to access the gym. We'll let you know when it's ready to use at your gym. Until then, continue accessing the gym as normal.";
   assert.ok(rendered.text.includes(approvedDoorCopy));
   assert.ok(rendered.html.replace(/&#39;/g, "'").includes(approvedDoorCopy));
-  assert.equal((rendered.text.match(/MADHOUSE JOINS R12/g) ?? []).length, 1);
-  assert.equal((rendered.html.match(/MADHOUSE JOINS R12/g) ?? []).length, 1);
+  assert.equal((rendered.text.match(/Madhouse joins R12/g) ?? []).length, 1);
+  assert.equal((rendered.html.match(/Madhouse joins R12/g) ?? []).length, 1);
   assert.equal((rendered.text.match(/Welcome to your new member app/g) ?? []).length, 1);
   assert.equal((rendered.html.match(/Welcome to your new member app/g) ?? []).length, 1);
   assert.match(rendered.text, /contact@madhousegym\.online/);

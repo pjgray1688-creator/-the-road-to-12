@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { deliverNotification } from "@/lib/notification-provider";
 import { isMadhousePublicJoiningTestRecipient, madhousePublicJoiningEnabled, madhousePublicJoiningMode } from "@/lib/madhouse-public-joining";
@@ -26,6 +26,17 @@ export async function POST(request: Request) {
   if (process.env.R12_EMAIL_PROVIDER !== "smtp") return json({ error: "Madhouse email verification is unavailable until the approved email sender is configured." }, 503);
   try {
     const admin = adminSupabase();
+    const throttleSecret = process.env.R12_MADHOUSE_JOIN_OTP_RATE_LIMIT_SECRET ?? "";
+    const clientIp = request.headers.get("x-real-ip")?.trim() ?? "";
+    if (Buffer.byteLength(throttleSecret, "utf8") < 32 || !clientIp || clientIp.length > 128) {
+      return json({ error: "Madhouse email verification is temporarily unavailable." }, 503);
+    }
+    const digest = (scope: "email" | "ip", value: string) => createHmac("sha256", throttleSecret).update(`${scope}:${value}`).digest("hex");
+    const { data: allowed, error: throttleError } = await admin.rpc("club_consume_madhouse_join_otp_rate_limit", {
+      p_email_digest: digest("email", email), p_ip_digest: digest("ip", clientIp),
+    });
+    if (throttleError || typeof allowed !== "boolean") return json({ error: "Madhouse email verification is temporarily unavailable." }, 503);
+    if (!allowed) return json({ error: "Too many verification code requests. Please wait before trying again." }, 429);
     const { data, error } = resend
       ? await admin.auth.admin.generateLink({ type: "magiclink", email })
       : await admin.auth.admin.generateLink({
