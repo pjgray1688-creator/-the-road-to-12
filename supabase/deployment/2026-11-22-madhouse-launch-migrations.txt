@@ -178,3 +178,4 @@ supabase/migrations/2026-11-19-club-auto-link-verified-imported-members.sql
 supabase/migrations/2026-11-20-club-versioned-join-health-declarations.sql
 supabase/migrations/2026-11-13-club-finance-revenue-breakdowns.sql
 supabase/migrations/2027-03-03-madhouse-finance-reporting-rpcs.sql
+supabase/migrations/2027-03-06-membership-schedule-materialization.sql
