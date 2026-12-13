@@ -98,10 +98,14 @@ test("management sending requires explicit confirmation and worker configuration
   assert.match(actions, /R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED/);
   assert.match(actions, /notificationTransportAvailable\(\)/);
   assert.match(actions, /nudgeNotificationWorker\(\)/);
+  const previousFrom = process.env.MADHOUSE_APPAREL_EMAIL_FROM;
+  process.env.MADHOUSE_APPAREL_EMAIL_FROM = "contact@madhousegym.online";
   const rendered = renderNotification({ templateKey: "madhouse_member_invitation", payload: {
     name: "Alex Member", maskedEmail: "p••••@gmail.com", activationUrl: `https://app.r12.live/member-hub/activate?invitation=${invitationId}#token=${deriveMemberInvitationToken(invitationId, secret)}`,
   } });
   assert.equal(rendered.cta, "ACTIVATE YOUR R12 ACCOUNT");
+  assert.equal(rendered.sender, "apparel");
+  assert.equal(rendered.senderAddress, "contact@madhousegym.online");
   assert.equal(rendered.senderName, "Madhouse Gym");
   assert.deepEqual(rendered.replyTo, { name: "Madhouse Gym", address: "contact@madhousegym.online" });
   assert.match(rendered.text, /Hi Alex Member/);
@@ -114,4 +118,6 @@ test("management sending requires explicit confirmation and worker configuration
   assert.match(rendered.text, /There is no payment/);
   assert.match(rendered.text, /p••••@gmail\.com/);
   assert.doesNotMatch(rendered.text, /Glow Zone identity verification/);
+  if (previousFrom === undefined) delete process.env.MADHOUSE_APPAREL_EMAIL_FROM;
+  else process.env.MADHOUSE_APPAREL_EMAIL_FROM = previousFrom;
 });

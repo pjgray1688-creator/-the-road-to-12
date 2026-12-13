@@ -101,9 +101,8 @@ function smtpSender(config: SmtpConfiguration, sender: NotificationEnvelope["sen
   if (sender === "apparel") {
     if (!allowUnverifiedTest && process.env.MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED !== "true") throw smtpError("Madhouse Apparel sender is not verified");
     const address = process.env.MADHOUSE_APPAREL_EMAIL_FROM?.trim() ?? "";
-    const name = process.env.MADHOUSE_APPAREL_EMAIL_FROM_NAME?.trim() || "";
-    if (address.toLowerCase() !== "contact@madhousegym.online" || name !== "Madhouse Gym") throw smtpError("Madhouse customer email must use the verified Madhouse Gym sender identity");
-    return { address, name };
+    if (address.toLowerCase() !== "contact@madhousegym.online") throw smtpError("Madhouse customer email must use the verified Madhouse Gym sender identity");
+    return { address, name: "Madhouse Gym" };
   }
   return config.from[sender] ?? { address: "privacy@r12.live", name: "R12" };
 }
@@ -112,10 +111,14 @@ function buildMessage(config: SmtpConfiguration, envelope: NotificationEnvelope,
   const recipient = envelope.recipientEmail.trim().toLowerCase();
   if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(recipient)) throw smtpError("Recipient email address is invalid");
   const configuredFrom = smtpSender(config, envelope.sender, allowUnverifiedTest);
-  const address = envelope.senderAddress?.trim() || configuredFrom.address;
+  const address = envelope.sender === "apparel" ? "contact@madhousegym.online" : envelope.senderAddress?.trim() || configuredFrom.address;
   if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address) || /[\r\n]/.test(address)) throw smtpError("SMTP sender address is invalid");
-  const from = { address, name: envelope.senderName?.trim() || configuredFrom.name };
-  const replyTo = envelope.replyTo ?? (envelope.sender === "apparel" ? { name: "Madhouse Gym", address: "contact@madhousegym.online" } : undefined);
+  const from = envelope.sender === "apparel"
+    ? { address, name: "Madhouse Gym" }
+    : { address, name: envelope.senderName?.trim() || configuredFrom.name };
+  const replyTo = envelope.sender === "apparel"
+    ? { name: "Madhouse Gym", address: "contact@madhousegym.online" }
+    : envelope.replyTo;
   if (replyTo && (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(replyTo.address) || /[\r\n]/.test(replyTo.name))) {
     throw smtpError("Reply-to address is invalid");
   }

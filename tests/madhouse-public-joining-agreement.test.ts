@@ -14,6 +14,10 @@ test("public joining requires a versioned HTTPS membership agreement", () => {
   assert.deepEqual(readMadhouseMembershipAgreement({ MADHOUSE_PUBLIC_JOINING_ENABLED: "true", VERCEL_ENV: "preview", VERCEL_URL: "r12-preview-example.vercel.app", MADHOUSE_PRIVACY_NOTICE_URL: "https://privacy.example.test/madhouse" }), {
     version: "TEST-ONLY-1", url: "https://r12-preview-example.vercel.app/join/madhouse-test-agreement", testOnly: true, privacyNoticeUrl: "https://privacy.example.test/madhouse",
   });
+  assert.deepEqual(readMadhouseMembershipAgreement({ MADHOUSE_PUBLIC_JOINING_ENABLED: "true", VERCEL_ENV: "preview", VERCEL_URL: "deployment-id.vercel.app", R12_APP_BASE_URL: "https://stable-preview.vercel.app" }), {
+    version: "TEST-ONLY-1", url: "https://stable-preview.vercel.app/join/madhouse-test-agreement", testOnly: true, privacyNoticeUrl: null,
+  });
+  assert.equal(readMadhouseMembershipAgreement({ MADHOUSE_PUBLIC_JOINING_ENABLED: "true", VERCEL_ENV: "preview", R12_APP_BASE_URL: "https://evil.example" }), null);
   assert.equal(readMadhouseMembershipAgreement({ MADHOUSE_MEMBERSHIP_TERMS_VERSION: "v1", MADHOUSE_MEMBERSHIP_TERMS_URL: "https://terms.example.test/madhouse", MADHOUSE_PRIVACY_NOTICE_URL: "http://privacy.example.test/madhouse" })?.privacyNoticeUrl, null);
   assert.equal(readMadhouseMembershipAgreement({ MADHOUSE_PUBLIC_JOINING_ENABLED: "true", VERCEL_ENV: "production" }), null);
 });

@@ -8,6 +8,7 @@ import { reconcileControlledStripeLiveTestWebhook } from "@/lib/stripe-live-test
 import { existingMemberStripeEventPayload, existingMemberStripeSetupStatusEvent } from "@/lib/stripe-existing-member-events";
 import { retrieveExistingMemberStripePaymentMethod } from "@/lib/stripe-join-provider";
 import { isExternallyManagedStripePayment } from "@/lib/stripe-external-origin";
+import { nudgeNotificationWorker } from "@/lib/notification-nudge";
 
 export const runtime = "nodejs";
 
@@ -138,6 +139,10 @@ export async function POST(request: NextRequest) {
       p_account_id: config.accountId,
     });
     if (financeError) throw financeError;
+    // Membership activation queues its idempotent welcome intent in the
+    // database trigger. Nudge the shared outbox worker so delivery is prompt;
+    // the daily cron remains the recovery path if this best-effort nudge fails.
+    nudgeNotificationWorker();
     return new NextResponse(null, { status: 204 });
   } catch {
     console.error("[stripe-webhook] signed joining event could not be recorded", { eventId: event.id, eventType: event.type });

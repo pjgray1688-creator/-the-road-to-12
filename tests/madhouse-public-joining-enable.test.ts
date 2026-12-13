@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { isMadhousePublicJoiningTestRecipient, madhousePublicJoiningEnabled } from "../lib/madhouse-public-joining";
 
 test("Madhouse public joining is opt-in and cannot be enabled in Production", () => {
@@ -17,4 +18,12 @@ test("isolated joining recipient allowlist is explicit and case-insensitive", ()
   assert.equal(isMadhousePublicJoiningTestRecipient("customer@example.test", env), false);
   assert.equal(isMadhousePublicJoiningTestRecipient("", env), false);
   assert.equal(isMadhousePublicJoiningTestRecipient("qa@example.test", {}), false);
+});
+
+test("Madhouse OTP uses the verified Madhouse sender identity and dedicated SMTP profile", () => {
+  const route = readFileSync("app/api/public/madhouse/join/otp/route.ts", "utf8");
+  assert.match(route, /R12_EMAIL_PROVIDER !== "smtp"/);
+  assert.match(route, /sender: "apparel"/);
+  assert.match(route, /senderName: "Madhouse Gym"/);
+  assert.match(route, /replyTo: \{ address: "contact@madhousegym\.online", name: "Madhouse Gym" \}/);
 });

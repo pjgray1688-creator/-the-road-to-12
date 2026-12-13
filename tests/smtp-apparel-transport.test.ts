@@ -102,6 +102,17 @@ test("normal R12 mail still authenticates with the original SMTP settings", () =
   assert.doesNotMatch(transcript, new RegExp(Buffer.from("apparel-user").toString("base64")));
 }));
 
+test("all Madhouse SMTP mail enforces the approved sender name, address and reply-to", () => withSmtpEnvironment(async () => {
+  const socket = new FakeSmtpSocket("apparel-user", "apparel-password");
+  process.env.MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED = "true";
+  await sendSmtpMessage({ id: "madhouse-sender-test", recipientEmail: "member@example.test", sender: "apparel", senderName: "Untrusted override", replyTo: { name: "Wrong", address: "wrong@example.test" }, subject: "Membership confirmed", text: "Confirmed", html: "<p>Confirmed</p>" }, inspectSmtpConfiguration(process.env, "apparel").configuration!, fakeConnector(socket));
+  const transcript = socket.writes.join("");
+  assert.match(transcript, /MAIL FROM:<contact@madhousegym\.online>/);
+  assert.match(transcript, /From: =\?UTF-8\?B\?TWFkaG91c2UgR3lt\?= <contact@madhousegym\.online>/);
+  assert.match(transcript, /Reply-To: =\?UTF-8\?B\?TWFkaG91c2UgR3lt\?= <contact@madhousegym\.online>/);
+  assert.doesNotMatch(transcript, /wrong@example\.test|Untrusted override/);
+}));
+
 test("Apparel outbox delivery cannot be marked sent through the mock transport", () => withSmtpEnvironment(async () => {
   const previousProvider = process.env.R12_EMAIL_PROVIDER;
   const previousGate = process.env.MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED;

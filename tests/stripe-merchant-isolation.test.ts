@@ -246,6 +246,17 @@ test("signed webhook routes and durable event ledger are isolated by legal merch
   assert.match(productsWebhook, /verifyStripeSignature/);
 });
 
+test("verified Madhouse membership fulfilment nudges the existing idempotent welcome outbox", () => {
+  assert.match(franchiseWebhook, /import \{ nudgeNotificationWorker \} from "@\/lib\/notification-nudge"/);
+  const activation = franchiseWebhook.indexOf("club_activate_verified_stripe_join");
+  const finance = franchiseWebhook.indexOf("club_record_stripe_join_financial_event");
+  const nudge = franchiseWebhook.indexOf("nudgeNotificationWorker();");
+  assert.ok(activation >= 0 && finance > activation && nudge > finance);
+  const welcome = readFileSync("supabase/migrations/2027-03-20-madhouse-membership-agreement-acceptance.sql", "utf8");
+  assert.match(welcome, /'madhouse-join-welcome:'\|\|new\.id/);
+  assert.match(welcome, /on conflict \(organisation_id,idempotency_key\) do nothing/);
+});
+
 test("Stripe operations use separate merchant keys and the only checkout-expiry writes are explicit", () => {
   const joinProvider = readFileSync("lib/stripe-join-provider.ts", "utf8");
   const commerceProvider = readFileSync("lib/stripe-commerce-provider.ts", "utf8");

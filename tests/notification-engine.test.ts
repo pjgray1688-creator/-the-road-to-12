@@ -480,18 +480,19 @@ test("member activation uses the approved reassuring R12 × Madhouse copy in HTM
   assert.match(member.destination, /\/member-hub\/link$/); assert.equal(member.destinationType, "R12 membership account link page");
   assert.match(member.html, /ACTIVATE MY R12 ACCOUNT/); assert.match(member.html, /R12 × MADHOUSE/);
   assert.doesNotMatch(member.text, /join now|buy now|subscription|membership id|phone|date of birth/i);
-  assert.equal(member.sender, "members"); assert.equal(member.senderName, "Madhouse Gym"); assert.equal(member.senderAddress, "contact@madhousegym.online");
+  assert.equal(member.sender, "apparel"); assert.equal(member.senderName, "Madhouse Gym"); assert.equal(member.senderAddress, "contact@madhousegym.online");
   assert.deepEqual(member.replyTo, { name: "Madhouse Gym", address: "contact@madhousegym.online" });
 });
 
 test("Madhouse customer notifications share the approved sender and reply-to identity", () => {
   const customerTemplates = [
-    "madhouse_member_invitation", "join_incomplete", "monthly_payment_failed", "existing_member_payment_setup",
+    "member_activation", "madhouse_member_invitation", "join_incomplete", "monthly_payment_failed", "existing_member_payment_setup",
     "yearly_renewal_1_month", "yearly_renewal_1_week", "yearly_renewal_final_days", "induction_reminder", "order_ready_for_collection",
   ] as const;
   for (const templateKey of customerTemplates) {
     const rendered = renderNotification({ templateKey, payload: { organisationName: "Madhouse Gym" } });
     assert.equal(rendered.senderAddress, "contact@madhousegym.online", templateKey);
+    assert.equal(rendered.sender, "apparel", templateKey);
     assert.equal(rendered.senderName, "Madhouse Gym", templateKey);
     assert.deepEqual(rendered.replyTo, { name: "Madhouse Gym", address: "contact@madhousegym.online" }, templateKey);
   }
