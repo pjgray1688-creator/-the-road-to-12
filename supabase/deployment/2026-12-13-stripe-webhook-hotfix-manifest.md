@@ -8,14 +8,18 @@ Status: **first hotfix deployed; supplemental Commerce Connect classification is
 - Products & Services Classes: durably classify events without class booking metadata as `non_class_event`; keep incomplete class metadata and failed class RPC processing as retryable errors.
 - Products & Services Commerce: preserve strict merchant/account/session matching. If an expired Checkout belongs to a missing or mismatched legacy attempt, record that classification and leave the order/payment attempt untouched. Classification idempotency is scoped by merchant and processing context, so the same provider event can be recorded once for Classes (`non_class_event`) and separately for Commerce (`commerce_attempt_missing` or `commerce_attempt_mismatch`).
 - Accept the actual Stripe Checkout Session formats `cs_test_…` and `cs_live_…` in the hotfix ledger, RPC, and relevant application validation.
-- Products & Services Commerce: signed `payment_intent.payment_failed|succeeded|processing` events with a valid Stripe Connect application ID and positive application fee are durably classified as externally managed; they never enter R12 attempt reconciliation or change collection state. The Classes and Commerce classifications use separate processing contexts.
+- Products & Services Commerce: signed `payment_intent.payment_failed|succeeded|processing` events with a valid Stripe Connect application ID and positive application fee are durably classified as externally managed only when `metadata.payment_attempt_id` is absent. A present R12 attempt reference proceeds through the normal Commerce path; malformed present references remain fail-closed. No collection state changes.
 - No payment creation, live collection enablement, endpoint-secret changes, or credentials changes.
+
+## Payment-acceptance branch coordination
+
+The separate `test/madhouse-payment-acceptance` worktree contains a Glow Zone-specific Commerce webhook branch before the generic attempt handler. When this hotfix is folded into that release candidate, keep the Glow Zone handler first and place the Connect-origin classification immediately after it, before generic `payment_attempt_id` validation. The current Production hotfix remains based on the deployed Production handler and is not merged into that feature branch automatically.
 
 ## Required migrations
 
 1. Run `supabase/deployment/2026-12-13-stripe-webhook-hotfix-preflight.sql` against Production read-only and inspect the actual `r12_schema_migrations` ledger, the three reported Commerce attempts, and Class RPC state. The current session has no Production Supabase SQL connection, so the installed ledger has **not** been independently verified. Stop if the ledger is absent, either baseline checksum differs, the new migration is present with a different checksum, `club_payment_attempts` is absent, or a required reconciler is missing.
 2. The context-scoped classification ledger is installed and registered at SHA-256 `dc8c856d2cfb14b486bb5399a42c9cf2ed31d227b95f8d7eb4eda3c7ca1a64de`.
-3. Apply the supplemental `2026-12-13-stripe-webhook-connect-event-context.sql` migration. Its SHA-256 is `06c877068d4cebabe3dcd14b41dcc75c104b7042124dd9d5d3d6de9ddeaf7f1d`. This migration only widens the classification validation for verified Connect-origin events at the Products & Services Commerce endpoint; it does not alter collection or fulfilment state.
+3. Apply the supplemental `2026-12-13-stripe-webhook-connect-event-context.sql` migration only after reviewing its complete transactional SQL and verifying the baseline row remains installed. Its SHA-256 is `178b7f0e458560dcef606747a758a6dc63fa5c22b5fc78acc276e71af87998e7`. This migration only widens classification validation for verified Connect-origin events at the Products & Services Commerce endpoint; it does not alter collection or fulfilment state.
 
 The migration creates an append-only event classification ledger with a unique key per merchant, processing context, and Stripe event. It is inaccessible to anon, authenticated, and direct service-role table access; the narrowly validated `SECURITY DEFINER` RPC is executable by `service_role` only. It does not update any order, payment, membership, entitlement, or recurring arrangement.
 
@@ -34,8 +38,8 @@ If webhook processing errors continue, roll Production traffic back to `dpl_AezA
 
 ## Validation evidence
 
-- Focused webhook recovery tests: 4 passed, including valid `cs_test_`/`cs_live_` IDs and scoped classification keys.
-- Full suite on the corrected code: 1,910 passed, 19 failed in unrelated existing Club, Glow Zone, GoCardless, Member, Coach, and UI contract tests.
+- Focused webhook recovery tests: 5 passed, including valid `cs_test_`/`cs_live_` IDs, scoped classification keys, all three Connect PaymentIntent event states, missing and malformed attempt metadata, and the normal R12 failure-event path.
+- Full suite on the corrected code: 1,912 passed, 19 failed in existing unrelated Club, Glow Zone, GoCardless, Member, Coach, and UI contract tests (1,931 total).
 - `npm run lint`: passed with 3 existing warnings.
 - `npm run build`: passed with Turbopack. The default workspace build required a local dependency copy in the temporary worktree; the code itself compiled and all 157 static pages were generated.
 - `git diff --check`: passed.

@@ -5,7 +5,7 @@ import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
 import { retrieveStripeCommerceCharge, retrieveStripeCommercePaymentIntent } from "@/lib/stripe-commerce-provider";
 import { reconcileControlledStripeLiveTestWebhook } from "@/lib/stripe-live-test";
 import { isStripeCheckoutSessionId } from "@/lib/stripe-session-id";
-import { isExternallyManagedStripePayment } from "@/lib/stripe-external-origin";
+import { shouldClassifyExternalCommercePayment } from "@/lib/stripe-external-origin";
 
 export const runtime = "nodejs";
 
@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
   const controlled = await reconcileControlledStripeLiveTestWebhook(event, "madhouse_products_services", config.accountId);
   if (controlled.handled) return new NextResponse(null, { status: controlled.status });
   const object = event.data.object;
-  if (isExternallyManagedStripePayment(event)) {
+  if (shouldClassifyExternalCommercePayment(event)) {
     const { error } = await adminSupabase().rpc("club_record_stripe_webhook_classification", {
       p_event_id: event.id, p_merchant_entity: "madhouse_products_services", p_processing_context: "commerce",
       p_classification: "external_connect_payment", p_account_id: config.accountId, p_event_type: event.type,
@@ -44,7 +44,10 @@ export async function POST(request: NextRequest) {
     return new NextResponse(null, { status: 204 });
   }
   let kind: string | undefined;
-  let attemptId = typeof (object.metadata as Record<string, unknown> | undefined)?.payment_attempt_id === "string" ? String((object.metadata as Record<string, unknown>).payment_attempt_id) : null;
+  const paymentAttemptReference = (object.metadata as Record<string, unknown> | undefined)?.payment_attempt_id;
+  let attemptId = typeof paymentAttemptReference === "string"
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(paymentAttemptReference)
+    ? paymentAttemptReference : null;
   let sessionId: string | null = null;
   let paymentIntentId = idOf(object.payment_intent);
   let customerId = idOf(object.customer);

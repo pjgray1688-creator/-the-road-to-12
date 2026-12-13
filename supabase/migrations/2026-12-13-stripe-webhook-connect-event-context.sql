@@ -33,13 +33,17 @@ alter table public.club_stripe_webhook_classifications
     (classification='external_connect_payment'
       and merchant_entity in ('madhouse_franchise','madhouse_products_services')
       and stripe_event_type in ('payment_intent.payment_failed','payment_intent.succeeded','payment_intent.processing')
+      and stripe_object_id is not null
       and stripe_object_id ~ '^pi_[A-Za-z0-9]+$'
+      and connect_application_id is not null
       and connect_application_id ~ '^ca_[A-Za-z0-9]+$'
+      and application_fee_minor is not null
       and application_fee_minor>0)
     or (classification='non_class_event' and merchant_entity='madhouse_products_services')
     or (classification in ('commerce_attempt_mismatch','commerce_attempt_missing')
       and merchant_entity='madhouse_products_services'
       and stripe_event_type='checkout.session.expired'
+      and stripe_object_id is not null
       and stripe_object_id ~ '^cs_(test|live)_[A-Za-z0-9]+$')
   ),
   add constraint club_stripe_webhook_classifications_context_ck check (
@@ -73,8 +77,9 @@ begin
   if auth.role() is distinct from 'service_role' then
     raise exception 'Trusted Stripe webhook classification required' using errcode='42501';
   end if;
-  if p_event_id !~ '^evt_[A-Za-z0-9]+$' or p_account_id !~ '^acct_[A-Za-z0-9]+$'
-    or p_event_time is null or p_merchant_entity not in ('madhouse_franchise','madhouse_products_services')
+  if p_event_id is null or p_event_id !~ '^evt_[A-Za-z0-9]+$'
+    or p_account_id is null or p_account_id !~ '^acct_[A-Za-z0-9]+$'
+    or p_event_time is null or p_merchant_entity is null or p_merchant_entity not in ('madhouse_franchise','madhouse_products_services')
     or p_processing_context is null or p_processing_context not in ('franchise_connect','classes','commerce') then
     raise exception 'Stripe webhook classification is invalid' using errcode='22023';
   end if;
@@ -89,14 +94,18 @@ begin
   if p_classification='external_connect_payment' then
     if not ((p_merchant_entity='madhouse_franchise' and p_processing_context='franchise_connect')
         or (p_merchant_entity='madhouse_products_services' and p_processing_context='commerce'))
+      or p_event_type is null
       or p_event_type not in ('payment_intent.payment_failed','payment_intent.succeeded','payment_intent.processing')
+      or p_object_id is null
       or p_object_id !~ '^pi_[A-Za-z0-9]+$'
+      or p_connect_application_id is null
       or p_connect_application_id !~ '^ca_[A-Za-z0-9]+$'
       or p_application_fee_minor is null or p_application_fee_minor<=0 then
       raise exception 'External Connect payment classification is invalid' using errcode='22023';
     end if;
   elsif p_classification='non_class_event' then
     if p_merchant_entity<>'madhouse_products_services' or p_processing_context<>'classes'
+      or p_event_type is null
       or p_event_type not in ('checkout.session.completed','checkout.session.async_payment_succeeded','checkout.session.async_payment_failed','checkout.session.expired','payment_intent.payment_failed')
       or p_object_id is null then
       raise exception 'Non-class Products and Services event classification is invalid' using errcode='22023';
@@ -107,8 +116,9 @@ begin
     end if;
   elsif p_classification='commerce_attempt_mismatch' then
     if p_merchant_entity<>'madhouse_products_services' or p_processing_context<>'commerce'
+      or p_event_type is null
       or p_event_type<>'checkout.session.expired'
-      or p_object_id !~ '^cs_(test|live)_[A-Za-z0-9]+$' or p_attempt_id is null then
+      or p_object_id is null or p_object_id !~ '^cs_(test|live)_[A-Za-z0-9]+$' or p_attempt_id is null then
       raise exception 'Commerce mismatch classification is invalid' using errcode='22023';
     end if;
     select * into a from public.club_payment_attempts where id=p_attempt_id;
