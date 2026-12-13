@@ -5,7 +5,7 @@ import { ClubMemberActivationInvitations } from "@/components/club-member-activa
 import { AppShell, EmptyState, PageHeader, Surface } from "@/components/ui";
 import { resolveClubOperationalContext } from "@/lib/club-server-context";
 import { validInvitationSecret } from "@/lib/madhouse-member-invitation-token";
-import { notificationTransportAvailable } from "@/lib/notification-provider";
+import { madhouseCustomerEmailAvailable } from "@/lib/notification-provider";
 import { serverSupabase } from "@/lib/supabase-server";
 
 const MADHOUSE_ORGANISATION_ID = "fa44592a-1593-4ad3-a621-63a4a4bcbceb";
@@ -28,7 +28,7 @@ export default async function MadhouseMemberActivationPage({ searchParams }: { s
   const deliveryReady = process.env.R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED === "true"
     && validInvitationSecret(process.env.R12_MADHOUSE_MEMBER_INVITATION_TOKEN_SECRET)
     && Boolean(process.env.R12_NOTIFICATION_WORKER_SECRET?.trim() || process.env.CRON_SECRET?.trim())
-    && notificationTransportAvailable();
+    && madhouseCustomerEmailAvailable();
   return <AppShell className="module-page club-page">
     <PageHeader eyebrow="R12 CLUB · MEMBERS" title="Invite existing members to R12" description="Help current Madhouse members connect their existing membership to one verified R12 account." />
     <Surface>

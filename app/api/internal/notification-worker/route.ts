@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { deliverNotification, notificationConfig, notificationTransportAvailable } from "@/lib/notification-provider";
+import { deliverNotification, madhouseCustomerEmailAvailable, notificationConfig, notificationTransportAvailable } from "@/lib/notification-provider";
 import { renderNotification, type NotificationTemplateKey } from "@/lib/notification-templates";
 import { NOTIFICATION_MAX_ATTEMPTS, notificationWorkerLimits, shouldRetry, retryDelaySeconds, workerId } from "@/lib/notification-worker";
 import { verifyInternalWorkerAuth } from "@/lib/internal-worker-auth";
@@ -21,8 +21,7 @@ export async function GET(request: NextRequest) {
   const auth = verifyInternalWorkerAuth(request, [process.env.R12_NOTIFICATION_WORKER_SECRET, process.env.CRON_SECRET]);
   if (auth === "missing_configuration") return NextResponse.json({ error: "Notification worker authentication is not configured" }, { status: 503 });
   if (auth === "unauthorized") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const apparelSenderReady = process.env.MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED === "true"
-    && /^[^\s@<>]+@madhousegym\.online$/i.test(process.env.MADHOUSE_APPAREL_EMAIL_FROM?.trim() ?? "");
+  const apparelSenderReady = madhouseCustomerEmailAvailable();
   const r12TransportReady = notificationTransportAvailable();
   if (!r12TransportReady && !apparelSenderReady) {
     return NextResponse.json({ error: "Notification delivery is unavailable; no intents were claimed." }, { status: 503 });
@@ -81,7 +80,8 @@ export async function GET(request: NextRequest) {
     let claimed = 0; let sent = 0; let unavailable = 0; let failed = 0; let stateUpdateFailures = 0; let batches = 0;
     let madhouseInvitationsClaimed = 0;
     const invitationSecret = process.env.R12_MADHOUSE_MEMBER_INVITATION_TOKEN_SECRET;
-    const invitationDeliveryEnabled = process.env.R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED === "true" && validInvitationSecret(invitationSecret);
+    const invitationDeliveryEnabled = process.env.R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED === "true"
+      && validInvitationSecret(invitationSecret) && madhouseCustomerEmailAvailable();
     const processRow = async (row: { id: string; target_email: string; template_key: NotificationTemplateKey; payload: Record<string, unknown> | null; attempts: number }) => {
       let payload = row.payload ?? {};
       if (row.template_key === "madhouse_member_invitation") {
