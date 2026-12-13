@@ -22,7 +22,7 @@ The migration creates an append-only event classification ledger with a unique k
 
 1. Confirm the Production deployment still matches the base SHA above, keep Stripe keys, account bindings, webhook secrets, and live collection switches unchanged, and verify the three existing webhook destination URLs remain correct.
 2. Apply and verify the migration as above.
-3. Deploy commit `718ef6ef16c51b9b0651affd395a26bbd1d09862` from branch `hotfix/stripe-webhook-recovery-2026-12-13` to Production only after approval.
+3. After the corrected migration and ledger row are verified, deploy the reviewed head of `hotfix/stripe-webhook-recovery-2026-12-13` to Production. The latest reviewed candidate must first appear as a `READY` Preview with `target: null`; deploy that exact SHA only.
 4. Confirm the three URLs return successful signed delivery responses. Re-enable a disabled Stripe endpoint only after it passes a signed recovery delivery. Resend the existing failed event IDs from Stripe; do not create test payments.
 5. Verify Connect classifications in the new ledger; verify Commerce expiry classifications and that no order/payment state changed; verify actual class payment events in `club_class_payment_events` and the resulting booking state. Resends are idempotent by Stripe event ID in both classification and business ledgers.
 6. Keep R12 recurring collection initiation disabled and do not change the Club Manager handover cutoff or ownership.
@@ -33,8 +33,8 @@ If webhook processing errors continue, roll Production traffic back to `dpl_AezA
 
 ## Validation evidence
 
-- Focused webhook recovery tests: 3 passed.
-- Full suite: 1,909 passed, 19 failed in unrelated existing Club, Glow Zone, GoCardless, Member, Coach, and UI contract tests.
+- Focused webhook recovery tests: 4 passed, including valid `cs_test_`/`cs_live_` IDs and scoped classification keys.
+- Full suite on the corrected code: 1,910 passed, 19 failed in unrelated existing Club, Glow Zone, GoCardless, Member, Coach, and UI contract tests.
 - `npm run lint`: passed with 3 existing warnings.
 - `npm run build`: passed with Turbopack. The default workspace build required a local dependency copy in the temporary worktree; the code itself compiled and all 157 static pages were generated.
 - `git diff --check`: passed.
