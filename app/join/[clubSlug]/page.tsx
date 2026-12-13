@@ -8,20 +8,24 @@ import { listPayPalCheckoutReadyProductIds } from "@/lib/paypal-pay-in-3-server"
 import styles from "./join.module.css";
 import { membershipRuleSummary } from "@/lib/madhouse-catalogue";
 import { autoLinkVerifiedMadhouseMember } from "@/lib/madhouse-auto-link";
+import { MadhousePublicJoin } from "@/components/madhouse-public-join";
+import { MADHOUSE_PUBLIC_JOINING_TEST_ORGANISATION_ID, madhousePublicJoiningEnabled, madhousePublicJoiningRequested } from "@/lib/madhouse-public-joining";
+import { readMadhouseMembershipAgreement } from "@/lib/madhouse-membership-agreement";
 
-export default async function GymJoinPage({ params, searchParams }: { params: Promise<{ clubSlug: string }>; searchParams?: Promise<{ billing?: string }> }) {
+export default async function GymJoinPage({ params, searchParams }: { params: Promise<{ clubSlug: string }>; searchParams?: Promise<{ billing?: string; request_id?: string }> }) {
+  if (madhousePublicJoiningRequested() && !madhousePublicJoiningEnabled()) notFound();
   const supabase = await serverSupabase(); const slug = (await params).clubSlug;
   const [{ data: orgs }, { data: { user } }] = await Promise.all([supabase.rpc("club_list_joinable_organisations"), supabase.auth.getUser()]);
   const org = (Array.isArray(orgs) ? orgs as Array<{ id: string; name: string; slug: string }> : []).find(item => item.slug === slug);
   if (!org) notFound();
-  if (user?.email_confirmed_at) await autoLinkVerifiedMadhouseMember(supabase, org, user);
+  if (org.slug === "madhouse-gym" && madhousePublicJoiningEnabled() && org.id !== MADHOUSE_PUBLIC_JOINING_TEST_ORGANISATION_ID) notFound();
   const [{ data: productData }, { data: locationData }, stateResult, healthResult] = await Promise.all([
     supabase.rpc("club_list_joinable_memberships", { p_organisation_id: org.id }),
     supabase.rpc("club_list_join_locations", { p_organisation_id: org.id }),
     user ? supabase.rpc("club_get_my_join_state", { p_organisation_id: org.id }) : Promise.resolve({ data: null }),
     user?.email_confirmed_at ? supabase.rpc("club_get_current_join_health_declaration", { p_organisation_id: org.id }) : Promise.resolve({ data: null }),
   ]);
-  const productRows = (Array.isArray(productData) ? productData : []).map(value => { const item = value as Record<string, unknown>; const name = String(item.name); return { id: String(item.id), name, priceMinor: Number(item.price_minor), joiningFeeMinor: Number(item.joining_fee_minor ?? 0), joiningFeeConfigured: item.joining_fee_configured !== false, checkoutKind: String(item.checkout_kind ?? "one_off"), billing: String(item.billing), terms: membershipRuleSummary(name), ...(item.duration_days != null ? { durationDays: Number(item.duration_days) } : {}) }; });
+  const productRows = (Array.isArray(productData) ? productData : []).map(value => { const item = value as Record<string, unknown>; const name = String(item.name); const fixedTermUnit = item.fixed_term_unit === "day" || item.fixed_term_unit === "week" || item.fixed_term_unit === "month" ? item.fixed_term_unit as "day" | "week" | "month" : undefined; return { id: String(item.id), name, priceMinor: Number(item.price_minor), joiningFeeMinor: Number(item.joining_fee_minor ?? 0), joiningFeeConfigured: item.joining_fee_configured !== false, checkoutKind: String(item.checkout_kind ?? "one_off"), billing: String(item.billing), terms: membershipRuleSummary(name), ...(item.duration_days != null ? { durationDays: Number(item.duration_days) } : {}), ...(item.fixed_term_value != null ? { fixedTermValue: Number(item.fixed_term_value) } : {}), ...(fixedTermUnit ? { fixedTermUnit } : {}) }; });
   const paypalReadyIds = await listPayPalCheckoutReadyProductIds(org.id, productRows.map(product => product.id));
   const products = productRows.map(product => ({ ...product, paypalCheckoutAvailable: paypalReadyIds.has(product.id) }));
   const locations = (Array.isArray(locationData) ? locationData : []).map(value => ({ id: String(value.id), name: String(value.name) }));
@@ -29,6 +33,23 @@ export default async function GymJoinPage({ params, searchParams }: { params: Pr
   const healthDeclaration = healthValue && typeof healthValue.id === "string" && typeof healthValue.title === "string" && typeof healthValue.body === "string"
     ? { id: healthValue.id, title: healthValue.title, body: healthValue.body, required: healthValue.required_for_joining === true }
     : undefined;
+  if (org.slug === "madhouse-gym" && madhousePublicJoiningEnabled()) {
+    const publicProducts = productRows.filter(product => !/family/i.test(product.name));
+    const publicSearch = await searchParams;
+    const current = stateResult.data && typeof stateResult.data === "object" ? stateResult.data as Record<string, unknown> : null;
+    const currentState = current && (!publicSearch?.request_id || current.id === publicSearch.request_id) ? {
+      id: String(current.id ?? ""), status: String(current.status ?? ""), payment_state: String(current.payment_state ?? ""), product_name: String(current.product_name ?? ""),
+      checkout_kind: String(current.checkout_kind ?? ""), upfront_payment_state: String(current.upfront_payment_state ?? ""), recurring_authority_state: String(current.recurring_authority_state ?? ""), paid_through_at: String(current.paid_through_at ?? ""),
+    } : null;
+    const account = user?.email_confirmed_at && user.email ? {
+      email: user.email,
+      firstName: typeof user.user_metadata?.first_name === "string" ? user.user_metadata.first_name : "",
+      lastName: typeof user.user_metadata?.last_name === "string" ? user.user_metadata.last_name : "",
+    } : undefined;
+    const membershipTerms = readMadhouseMembershipAgreement() ?? undefined;
+    return <MadhousePublicJoin organisationId={org.id} products={publicProducts} locations={locations} initialState={currentState} billing={publicSearch?.billing} account={account} healthDeclaration={healthDeclaration} membershipTerms={membershipTerms} />;
+  }
+  if (user?.email_confirmed_at) await autoLinkVerifiedMadhouseMember(supabase, org, user);
   const returnTo = `/join/${encodeURIComponent(org.slug)}`;
   const billing = (await searchParams)?.billing;
   const paymentNotice = billing === "paypal-cancelled"

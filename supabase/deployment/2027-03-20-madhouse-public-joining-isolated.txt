@@ -1,0 +1,4 @@
+# Isolated Madhouse Preview only. Do not add to Production release manifests.
+# Requires the existing membership joining, Stripe webhook, and notification schemas.
+supabase/migrations/2027-03-20-madhouse-membership-agreement-acceptance.sql
+# sha256 f642bacdb8ae22ca9367eb8833f5cc796dbdb7b80a74c061fc0ea0fbbd5c1a00

@@ -6,7 +6,7 @@ import { JOIN_SMART_QR_URL, MADHOUSE_JOINING_DESTINATION } from "../lib/app-down
 import { accessQrMatrix } from "../lib/qr-code";
 
 test("/go/join directly redirects to the centrally configured joining destination", async () => {
-  const response = GET();
+  const response = GET(new Request(JOIN_SMART_QR_URL));
   assert.equal(response.status, 302);
   assert.equal(response.headers.get("location"), MADHOUSE_JOINING_DESTINATION);
   assert.equal(response.headers.get("content-type"), null);
@@ -14,8 +14,28 @@ test("/go/join directly redirects to the centrally configured joining destinatio
 });
 
 test("joining redirect ignores query parameters and cannot be changed into an open redirect", () => {
-  const response = GET();
+  const response = GET(new Request(`${JOIN_SMART_QR_URL}?next=https://attacker.example`));
   assert.equal(response.headers.get("location"), "https://secure.clubmanagercentral.com/acd47283-1392-4c40-8d63-a908ba7d46d3/Joining.mvc");
+});
+
+test("the same stable join path points to Madhouse joining only in an opted-in Preview", () => {
+  const env = process.env as Record<string, string | undefined>;
+  const keys = ["NODE_ENV", "VERCEL_ENV", "MADHOUSE_PUBLIC_JOINING_ENABLED", "NEXT_PUBLIC_SUPABASE_URL"];
+  const previous = Object.fromEntries(keys.map(key => [key, env[key]]));
+  env.NODE_ENV = "production";
+  env.VERCEL_ENV = "preview";
+  env.MADHOUSE_PUBLIC_JOINING_ENABLED = "true";
+  env.NEXT_PUBLIC_SUPABASE_URL = "https://cpfmddinellyohjcyefu.supabase.co";
+  try {
+    const response = GET(new Request("https://madhouse-preview.vercel.app/go/join?next=https://attacker.example"));
+    assert.equal(response.headers.get("location"), "https://madhouse-preview.vercel.app/join/madhouse-gym");
+    assert.equal(JOIN_SMART_QR_URL, "https://app.r12.live/go/join");
+  } finally {
+    for (const key of keys) {
+      if (previous[key] === undefined) delete env[key];
+      else env[key] = previous[key] as string;
+    }
+  }
 });
 
 test("join QR SVG and PNG encode only the permanent R12 join URL", () => {

@@ -9,6 +9,8 @@ import { createStripeCheckoutSession, retrieveStripeCheckoutSession } from "@/li
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { serverSupabase } from "@/lib/supabase-server";
+import { MADHOUSE_PUBLIC_JOINING_TEST_ORGANISATION_ID, isMadhousePublicJoiningTestRecipient, madhousePublicJoiningEnabled, madhousePublicJoiningRequested } from "@/lib/madhouse-public-joining";
+import { readMadhouseMembershipAgreement, readMadhousePrivacyNoticeUrl } from "@/lib/madhouse-membership-agreement";
 
 export type JoiningActionResult = { ok: true; requestId: string; status: string; paymentState: string; productName: string; amountMinor: number; upfrontAmountMinor: number; checkoutKind: string; billing: string; durationDays?: number } | { ok: false; error: string; existingMember?: boolean };
 export type JoinDetails = {
@@ -16,16 +18,50 @@ export type JoinDetails = {
   email: string; phone: string; dateOfBirth?: string; addressLine1: string; addressLine2?: string;
   townCity?: string; postcode: string; emergencyName: string; emergencyPhone: string;
   termsAccepted: boolean; privacyAccepted: boolean; marketingConsent: boolean;
+  membershipTermsVersion?: string; membershipTermsUrl?: string;
+  privacyNoticeUrl?: string;
   healthDeclarationVersionId?: string; healthDeclarationAccepted?: boolean;
   paymentMethod: "card" | "direct_debit" | "card_and_direct_debit" | "staff_manual"; idempotencyKey: string;
 };
 
+export async function getCurrentJoinHealthDeclaration(organisationId: string) {
+  const supabase = await serverSupabase();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user?.email_confirmed_at) return null;
+  const { data, error } = await supabase.rpc("club_get_current_join_health_declaration", { p_organisation_id: organisationId });
+  if (error || !data || typeof data !== "object") return null;
+  const declaration = data as Record<string, unknown>;
+  if (typeof declaration.id !== "string" || typeof declaration.title !== "string" || typeof declaration.body !== "string") return null;
+  return { id: declaration.id, title: declaration.title, body: declaration.body, required: declaration.required_for_joining === true };
+}
+
 export async function startClubJoiningAction(input: JoinDetails): Promise<JoiningActionResult> {
+  if (madhousePublicJoiningRequested() && !madhousePublicJoiningEnabled()) return { ok: false, error: "Madhouse Preview joining is unavailable until the isolated test environment is configured." };
   try {
     const supabase = await serverSupabase();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return { ok: false, error: "Create or sign into your personal R12 account to continue." };
     if (!user.email_confirmed_at) return { ok: false, error: "Confirm your email before continuing." };
+    if (!user.email || input.email.trim().toLowerCase() !== user.email.trim().toLowerCase()) return { ok: false, error: "Use the verified email address on your account for this membership." };
+    if (madhousePublicJoiningEnabled() && !isMadhousePublicJoiningTestRecipient(user.email)) return { ok: false, error: "This isolated joining flow accepts authorised test recipients only." };
+    let publicMadhouseAgreement: ReturnType<typeof readMadhouseMembershipAgreement> = null;
+    if (madhousePublicJoiningEnabled()) {
+      const organisations = await supabase.rpc("club_list_joinable_organisations");
+      if (organisations.error || !Array.isArray(organisations.data)) return { ok: false, error: "Your organisation could not be verified. Please retry." };
+      const organisation = (organisations.data as Array<Record<string, unknown>>).find(item => item.id === input.organisationId);
+      if (organisation?.slug !== "madhouse-gym" || organisation.id !== MADHOUSE_PUBLIC_JOINING_TEST_ORGANISATION_ID) {
+        return { ok: false, error: "This Preview accepts Madhouse joining only for the isolated acceptance organisation." };
+      }
+      publicMadhouseAgreement = readMadhouseMembershipAgreement();
+      const privacyNoticeUrl = readMadhousePrivacyNoticeUrl();
+      if (!publicMadhouseAgreement || !input.termsAccepted || input.membershipTermsVersion !== publicMadhouseAgreement.version || input.membershipTermsUrl !== publicMadhouseAgreement.url) {
+        return { ok: false, error: "Review and accept the current Madhouse membership agreement before continuing." };
+      }
+      if (!privacyNoticeUrl || !input.privacyAccepted || input.privacyNoticeUrl !== privacyNoticeUrl) {
+        return { ok: false, error: "Read the current Madhouse privacy notice before continuing." };
+      }
+      if (!input.locationId) return { ok: false, error: "Choose your home gym before continuing." };
+    }
     const { data: healthData, error: healthError } = await supabase.rpc("club_get_current_join_health_declaration", { p_organisation_id: input.organisationId });
     if (!healthError && healthData && typeof healthData === "object") {
       const declaration = healthData as { id?: unknown; required_for_joining?: unknown };
@@ -43,7 +79,7 @@ export async function startClubJoiningAction(input: JoinDetails): Promise<Joinin
     } else if (!healthError && input.healthDeclarationAccepted) {
       return { ok: false, error: "The health declaration is unavailable. Refresh the page and try again." };
     }
-    const { data, error } = await supabase.rpc("club_start_membership_joining_optional_home_location", {
+    const rpcArgs = {
       p_organisation_id: input.organisationId, p_product_id: input.productId, p_home_location_id: input.locationId ?? null,
       p_first_name: input.firstName, p_last_name: input.lastName, p_email: input.email, p_phone: input.phone,
       p_date_of_birth: input.dateOfBirth || null, p_address_line_1: input.addressLine1, p_address_line_2: input.addressLine2 ?? "",
@@ -51,17 +87,17 @@ export async function startClubJoiningAction(input: JoinDetails): Promise<Joinin
       p_emergency_phone: input.emergencyPhone, p_terms_accepted: input.termsAccepted,
       p_privacy_accepted: input.privacyAccepted, p_marketing_consent: input.marketingConsent,
       p_payment_method: input.paymentMethod, p_idempotency_key: input.idempotencyKey,
-    });
+    };
+    const { data, error } = publicMadhouseAgreement
+      ? await supabase.rpc("club_start_madhouse_public_joining", { ...rpcArgs, p_terms_version: publicMadhouseAgreement.version, p_terms_url: publicMadhouseAgreement.url, p_privacy_notice_url: readMadhousePrivacyNoticeUrl() })
+      : await supabase.rpc("club_start_membership_joining_optional_home_location", rpcArgs);
     if (error) {
       const safeMessage = String(error.message ?? "")
         .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[email]")
         .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi, "[id]")
         .replace(/\b\d{7,}\b/g, "[number]")
         .slice(0, 240);
-      console.error("[club-join] membership submission RPC failed", {
-        code: error.code ?? "UNKNOWN",
-        message: safeMessage,
-      });
+      console.error("[club-join] membership submission RPC failed", { code: error.code ?? "UNKNOWN", message: safeMessage });
       return error.code === "23505"
         ? { ok: false, existingMember: true, error: "A Madhouse member record already matches this email. Use ‘I’m already a member’ so your existing membership is preserved." }
         : { ok: false, error: "Joining could not be saved. Check every required detail and try again." };
@@ -130,9 +166,11 @@ async function storeProviderResource(input: { requestId: string; provider: "stri
 
 export async function startJoinCardCheckoutAction(requestId: string): Promise<ProviderActionResult> {
   try {
+    if (madhousePublicJoiningRequested() && !madhousePublicJoiningEnabled()) throw new Error("Madhouse Preview joining is unavailable until the isolated test environment is configured.");
     if (!process.env.STRIPE_FRANCHISE_SECRET_KEY) throw new Error("Madhouse Franchise Stripe checkout is not configured");
     let context = await prepareProvider(requestId, "stripe");
     let stripeConfig = readStripeMerchantConfig("madhouse_franchise");
+    if (madhousePublicJoiningEnabled() && stripeConfig.mode !== "test") throw new Error("Madhouse Preview joining requires Stripe test credentials.");
     if (context.stripe_account_id && context.stripe_account_id !== stripeConfig.accountId) {
       throw new Error("This joining attempt is bound to a different Stripe account. Contact Madhouse before continuing.");
     }
@@ -144,6 +182,7 @@ export async function startJoinCardCheckoutAction(requestId: string): Promise<Pr
       if (existing.status === "complete" && ![context.upfront_payment_state, context.recurring_authority_state].includes("failed")) return { ok: true, pending: true, message: "Stripe is confirming your payment and subscription. This page will update after the signed webhook arrives." };
       context = await prepareProvider(requestId, "stripe", context.stripe_checkout_session_id);
       stripeConfig = readStripeMerchantConfig("madhouse_franchise");
+      if (madhousePublicJoiningEnabled() && stripeConfig.mode !== "test") throw new Error("Madhouse Preview joining requires Stripe test credentials.");
       if (context.stripe_account_id && context.stripe_account_id !== stripeConfig.accountId) {
         throw new Error("This joining attempt is bound to a different Stripe account. Contact Madhouse before continuing.");
       }
@@ -157,8 +196,8 @@ export async function startJoinCardCheckoutAction(requestId: string): Promise<Pr
       checkoutKind: context.checkout_kind, joiningFeeMinor: context.joining_fee_minor,
       recurringAmountMinor: context.first_period_minor,
       upfrontAmountMinor: context.upfront_amount_minor, currency: context.currency,
-      successUrl: `${base}/join/${encodeURIComponent(context.organisation_slug)}?billing=card-returned`,
-      cancelUrl: `${base}/join/${encodeURIComponent(context.organisation_slug)}?billing=card-cancelled`,
+      successUrl: context.organisation_slug === "madhouse-gym" ? `${base}/join/madhouse-gym?billing=card-returned` : `${base}/join/${encodeURIComponent(context.organisation_slug)}?billing=card-returned`,
+      cancelUrl: context.organisation_slug === "madhouse-gym" ? `${base}/join/madhouse-gym?billing=card-cancelled` : `${base}/join/${encodeURIComponent(context.organisation_slug)}?billing=card-cancelled`,
     });
     if (!session.id || !session.url || session.amount_total !== context.upfront_amount_minor) throw new Error("Stripe returned an invalid checkout session.");
     await storeProviderResource({ requestId, provider: "stripe", primaryReference: session.id, paymentReference: session.payment_intent, customerReference: session.customer, mandateReference: session.subscription });

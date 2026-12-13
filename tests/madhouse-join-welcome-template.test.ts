@@ -1,0 +1,17 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { renderNotification } from "../lib/notification-templates";
+
+test("Madhouse paid-join email includes verified product, renewal and accepted agreement details", () => {
+  const message = renderNotification({ templateKey: "madhouse_join_welcome", payload: {
+    name: "Casey", productName: "Sandbox monthly membership", checkoutKind: "monthly_recurring", amountMinor: 4900,
+    firstPeriodMinor: 3900, joiningFeeMinor: 1000, currency: "GBP", membershipStartsAt: "2027-03-20T10:00:00.000Z",
+    termsVersion: "TEST-ONLY-1", termsAcceptedAt: "2027-03-20T10:00:00.000Z", termsUrl: "https://preview.example/join/madhouse-test-agreement",
+  } });
+  assert.equal(message.subject, "Welcome to Madhouse — your membership is confirmed");
+  assert.match(message.text, /£49\.00/);
+  assert.match(message.text, /£39\.00 monthly/);
+  assert.match(message.text, /TEST-ONLY-1/);
+  assert.match(message.text, /https:\/\/preview\.example\/join\/madhouse-test-agreement/);
+  assert.match(message.text, /already linked to your account/);
+});
