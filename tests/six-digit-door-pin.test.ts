@@ -8,6 +8,7 @@ const gateway = readFileSync("gateway/akuvox-a02/gateway.ts", "utf8");
 const api = readFileSync("app/api/club/access/decision/route.ts", "utf8");
 const consoleUi = readFileSync("components/club-access-console.tsx", "utf8");
 const memberPass = readFileSync("components/member-access-pass.tsx", "utf8");
+const memberCredentialState = readFileSync("lib/member-access-credential-state.ts", "utf8");
 const staffControls = readFileSync("components/club-access-pin-controls.tsx", "utf8");
 
 test("new PINs are unbiased cryptographic six-digit values and collision retries are bounded", () => {
@@ -55,7 +56,9 @@ test("existing eight-digit PINs are deliberately revoked and eligible verified h
 test("PIN presentation and reception controls use six digits; QR pass rendering remains independent", () => {
   assert.match(consoleUi, /maxLength=\{credentialType === "pin" \? 6 : 256\}/);
   assert.match(consoleUi, /credentialType === "pin" && !\/\^\\d\{6\}\$\//);
-  assert.match(memberPass, /pass\.accessAllowed && \/\^\\d\{6\}\$\//);
+  assert.match(memberPass, /memberAccessCredentialState\(pass\)/);
+  assert.match(memberCredentialState, /pinAvailable = pass\.accessAllowed && \/\^\\d\{6\}\$\//);
+  assert.match(memberCredentialState, /qrAvailable = pass\.accessAllowed && \/\^R12-\[A-F0-9\]\{32\}\$\/i/);
   assert.match(memberPass, /accessQrMatrix\(pass\.qrToken\)/);
   assert.match(staffControls, /••••••/);
   assert.doesNotMatch(staffControls, /••••••••/);

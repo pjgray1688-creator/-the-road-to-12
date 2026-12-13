@@ -11,7 +11,7 @@ const BASE = (process.env.R12_ACCEPTANCE_BASE_URL ?? "").replace(/\/$/, "");
 const SUPABASE = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const STATE_PATH = process.env.R12_ACCEPTANCE_STATE_FILE ?? path.join(ROOT, ".madhouse-payment-acceptance.state.json");
 const [command, scenario] = process.argv.slice(2);
-const supported = new Set(["monthly", "term", "commerce", "existing-setup", "existing-obligation", "gocardless", "glow", "glow-failure"]);
+const supported = new Set(["monthly", "term", "day-pass", "week-pass", "commerce", "existing-setup", "existing-obligation", "gocardless", "glow", "glow-failure"]);
 
 function result(status, name, detail = "") {
   console.log(`${status}  ${name}${detail ? ` — ${detail}` : ""}`);
@@ -462,7 +462,9 @@ async function startScenario(kind) {
   if (kind === "gocardless") return reconcileGoCardlessSandbox();
   if (kind === "glow") return startGlowPurchase();
   if (kind === "glow-failure") return startGlowFailedPayment();
-  const productId = requireValue(process.env.R12_ACCEPTANCE_PRODUCT_ID, "R12_ACCEPTANCE_PRODUCT_ID (isolated Madhouse membership product UUID)");
+  const productIdEnv = kind === "day-pass" ? "R12_ACCEPTANCE_DAY_PASS_PRODUCT_ID"
+    : kind === "week-pass" ? "R12_ACCEPTANCE_WEEK_PASS_PRODUCT_ID" : "R12_ACCEPTANCE_PRODUCT_ID";
+  const productId = requireValue(process.env[productIdEnv], `${productIdEnv} (isolated Madhouse product UUID)`);
   const state = await loadState();
   const key = kind;
   const account = await stripe("/account");
@@ -473,6 +475,8 @@ async function startScenario(kind) {
   if (!product) throw new Error("Configured product is not a joinable paid product in the pinned Madhouse organisation");
   const isMonthly = product.billing === "monthly" || product.billing === "monthly_recurring";
   if ((kind === "monthly") !== isMonthly) throw new Error(`Configured product billing is ${product.billing}; it does not match scenario ${kind}`);
+  const passDays = kind === "day-pass" ? 1 : kind === "week-pass" ? 7 : null;
+  if (passDays !== null && Number(product.duration_days) !== passDays) throw new Error(`${kind} product must last exactly ${passDays} days`);
   let fixture = state[key];
   if (fixture?.linked) {
     result("PASS", `${kind} fixture reused`, `request ${fixture.requestId}; no duplicate fixture created`);
@@ -706,10 +710,12 @@ async function resumeScenario(kind) {
   if (allHolders.length !== 1) throw new Error(`Expected exactly one membership for synthetic identity; found ${allHolders.length}`);
   const membershipRows = await supabase(`/club_memberships?id=eq.${encodeURIComponent(request.membership_id)}&organisation_id=eq.${ORG}&select=id,status,starts_at,ends_at`);
   if (membershipRows.length !== 1 || membershipRows[0].status !== "active") throw new Error("Exactly one active membership record was not created");
-  if (kind === "term") {
+  if (kind === "term" || kind === "day-pass" || kind === "week-pass") {
     if (!item.durationDays || !membershipRows[0].ends_at) throw new Error("Fixed-term membership has no expected expiry date");
     const elapsedDays = Math.round((Date.parse(membershipRows[0].ends_at) - Date.parse(membershipRows[0].starts_at)) / 86400000);
     if (elapsedDays !== item.durationDays) throw new Error(`Fixed-term membership end date differs from ${item.durationDays} configured days`);
+    const requiredDays = kind === "day-pass" ? 1 : kind === "week-pass" ? 7 : item.durationDays;
+    if (item.durationDays !== requiredDays) throw new Error(`${kind} duration differs from the acceptance definition (${requiredDays} days)`);
   }
   const grants = await supabase(`/club_entitlement_grants?membership_id=eq.${encodeURIComponent(request.membership_id)}&user_id=eq.${encodeURIComponent(item.userId)}&entitlement_key=eq.gym_access&select=id,scope,location_ids`);
   if (!grants.length || grants.some(grant => grant.scope !== "organisation")) throw new Error("Expected organisation-wide gym_access entitlement(s) after confirmed payment");
@@ -722,6 +728,9 @@ async function resumeScenario(kind) {
     if (!activeEvents.length) throw new Error("Stripe active-subscription event was not reconciled for this membership");
     const eventRows = await supabase(`/club_stripe_membership_events?join_request_id=eq.${encodeURIComponent(request.id)}&provider_event_key=eq.${encodeURIComponent(paidEvent.id)}&select=id,provider_event_key`);
     if (eventRows.length !== 1) throw new Error("Signed Stripe event must be recorded exactly once in the application event ledger");
+  } else {
+    const arrangements = await supabase(`/club_membership_billing_arrangements?membership_id=eq.${encodeURIComponent(request.membership_id)}&organisation_id=eq.${ORG}&select=id`);
+    if (arrangements.length) throw new Error("One-off pass created a recurring billing arrangement");
   }
   const replayResponse = await postStripeWebhook(paidEvent);
   if (!replayResponse.ok) throw new Error(`Duplicate signed Stripe event replay returned HTTP ${replayResponse.status}`);
@@ -746,6 +755,14 @@ async function resumeScenario(kind) {
   if (tenantResponse.ok) throw new Error("Membership webhook accepted a nonexistent/cross-tenant join identity");
   const after = await supabase(`/rest/v1/club_membership_join_requests?id=eq.${encodeURIComponent(item.requestId)}&organisation_id=eq.${ORG}&select=membership_id`);
   if (after.length !== 1 || after[0].membership_id !== request.membership_id) throw new Error("Webhook replay changed membership identity");
+  const financeRows = await supabase(`/club_provider_financial_transactions?organisation_id=eq.${ORG}&provider_type=eq.stripe&event_kind=eq.payment&payment_intent_reference=eq.${encodeURIComponent(paymentIntentId)}&select=id,amount_minor,currency,gross_minor,r12_duplicate,provider_metadata`);
+  if (financeRows.length !== 1 || financeRows[0].amount_minor !== item.expectedTotalMinor || financeRows[0].gross_minor !== item.expectedTotalMinor
+    || financeRows[0].currency !== "GBP" || financeRows[0].r12_duplicate) throw new Error("Purchase must have exactly one canonical financial record at the verified amount");
+  const allocation = financeRows[0].provider_metadata ?? {};
+  if (Number(allocation.joining_fee_revenue_minor) !== item.expectedJoiningFeeMinor
+    || Number(allocation.membership_period_revenue_minor) !== item.expectedTotalMinor - item.expectedJoiningFeeMinor) {
+    throw new Error("Canonical finance record does not allocate the payment correctly between fee and purchase revenue");
+  }
   result("PASS", `${kind} real Stripe payment, webhook activation and replay protection`, `provider event ${paidEvent.id}; one membership holder; org-scope access`);
 }
 
@@ -834,7 +851,7 @@ async function resumeCommerceScenario() {
 }
 
 async function retryMembershipScenario(kind) {
-  if (!new Set(["monthly", "term"]).has(kind)) throw new Error("Only membership attempts support payment retry");
+  if (!new Set(["monthly", "term", "day-pass", "week-pass"]).has(kind)) throw new Error("Only membership and pass attempts support payment retry");
   assertEnvironment();
   const state = await loadState(); const fixture = state[kind];
   if (!fixture?.sessionId || !fixture.requestId) throw new Error(`No saved ${kind} attempt to retry`);
@@ -867,7 +884,7 @@ async function retryMembershipScenario(kind) {
 }
 
 async function assertUnpaidScenario(kind) {
-  if (!new Set(["monthly", "term"]).has(kind)) throw new Error("Unpaid-check applies to membership Checkout scenarios");
+  if (!new Set(["monthly", "term", "day-pass", "week-pass"]).has(kind)) throw new Error("Unpaid-check applies to membership and pass Checkout scenarios");
   assertEnvironment();
   const fixture = (await loadState())[kind];
   if (!fixture?.sessionId) throw new Error(`No saved ${kind} Checkout session`);
@@ -880,7 +897,7 @@ async function assertUnpaidScenario(kind) {
   result("PASS", `${kind} unpaid/abandoned Checkout has no membership or access`, `session=${session.status}; payment=${session.payment_status}`);
 }
 async function expireOpenCheckout(kind) {
-  if (!new Set(["monthly", "term"]).has(kind)) throw new Error("Expire applies to membership Checkout scenarios");
+  if (!new Set(["monthly", "term", "day-pass", "week-pass"]).has(kind)) throw new Error("Expire applies to membership and pass Checkout scenarios");
   assertEnvironment();
   const fixture = (await loadState())[kind];
   if (!fixture?.sessionId) throw new Error(`No saved ${kind} Checkout session`);
@@ -894,11 +911,11 @@ async function expireOpenCheckout(kind) {
 
 async function main() {
   if (command === "--prepare") {
-    result("PASS", "Prepared executable acceptance runner without external requests", `pinned project=${PROJECT}; organisation=${ORG}; scenarios: monthly, term, commerce, existing-setup, existing-obligation, gocardless, glow, glow-failure`);
+    result("PASS", "Prepared executable acceptance runner without external requests", `pinned project=${PROJECT}; organisation=${ORG}; scenarios: monthly, term, day-pass, week-pass, commerce, existing-setup, existing-obligation, gocardless, glow, glow-failure`);
     return;
   }
   if (!["--start", "--resume", "--retry", "--check-unpaid", "--expire"].includes(command) || !supported.has(scenario)) {
-    console.error("Usage: npm run acceptance:madhouse -- --start|--resume|--retry|--check-unpaid|--expire <monthly|term|commerce|existing-setup|existing-obligation|gocardless|glow|glow-failure>");
+    console.error("Usage: npm run acceptance:madhouse -- --start|--resume|--retry|--check-unpaid|--expire <monthly|term|day-pass|week-pass|commerce|existing-setup|existing-obligation|gocardless|glow|glow-failure>");
     process.exitCode = 2;
     return;
   }

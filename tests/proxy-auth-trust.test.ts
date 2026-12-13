@@ -7,7 +7,7 @@ const proxy = readFileSync("proxy.ts", "utf8");
 test("proxy reviewer and station decisions use Supabase-verified identity, never decoded JWT claims", () => {
   assert.match(proxy, /supabase\.auth\.getUser\(\)/);
   assert.match(proxy, /verifiedUser = \{ id: data\.user\.id, email: data\.user\.email, app_metadata: data\.user\.app_metadata \}/);
-  assert.match(proxy, /playReviewerClubRequestPolicy\(verifiedUser\?\.email/);
+  assert.match(proxy, /playReviewerClubRequestPolicy\(verifiedUser\?\.email, pathname, request\.method, verifiedUser\?\.app_metadata\)/);
   assert.match(proxy, /playReviewerCoachRequestPolicy\(verifiedUser\?\.email/);
   assert.match(proxy, /verifyClubStationSession\(stationSession, subject, station\.id\)/);
   assert.match(proxy, /const subject = verifiedUser\?\.id/);

@@ -50,6 +50,7 @@ export type StripeSafeApiError = {
   status: number;
   type?: string;
   code?: string;
+  parameter?: string;
   missingPermission?: string;
 };
 
@@ -73,6 +74,11 @@ const STRIPE_REQUEST_TIMEOUT_MS = 12_000;
 
 function safeStripeIdentifier(value: unknown): string | undefined {
   return typeof value === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(value) ? value : undefined;
+}
+
+function safeStripeParameter(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.length > 160) return undefined;
+  return /^[a-z][a-z0-9_]*(?:\[[a-z][a-z0-9_]*\])*$/.test(value) ? value : undefined;
 }
 
 function safeStripePermission(value: unknown): string | undefined {
@@ -288,6 +294,7 @@ export async function stripeMerchantRequest<T>(
       status: response.status,
       type: safeStripeIdentifier(error?.type),
       code: safeStripeIdentifier(error?.code),
+      parameter: safeStripeParameter(error?.param),
       missingPermission: permissionValues.map(safeStripePermission).find(Boolean),
     });
   }
@@ -313,8 +320,39 @@ export async function verifyStripeMerchantAccount(
     }
     return config;
   }
-  const account = await stripeMerchantRequest<{ id?: string; company?: { name?: string | null } }>(entity, "/account", {}, fetcher, env);
-  if (account.id !== config.accountId || canonicalLegalName(account.company?.name) !== canonicalLegalName(config.label)) {
+  const account = await stripeMerchantRequest<{
+    id?: string;
+    company?: { name?: string | null };
+    business_profile?: { name?: string | null };
+  }>(entity, "/account", {}, fetcher, env);
+  const accountIdMatches = account.id === config.accountId;
+  const legalCompanyNameMatches = canonicalLegalName(account.company?.name) === canonicalLegalName(config.label);
+  // The exact Stripe account ID is the authoritative identity binding. Some
+  // test accounts omit both optional name fields; validate either field when
+  // Stripe supplies it, but don't reject an otherwise exact account match for
+  // absent metadata. A supplied conflicting name remains a hard failure.
+  const businessProfileNameMatches = canonicalLegalName(account.business_profile?.name) === canonicalLegalName(expectedStripeAccountNames[entity]);
+  const merchantNameMatches = account.company?.name
+    ? legalCompanyNameMatches
+    : account.business_profile?.name
+      ? businessProfileNameMatches
+      : true;
+  if (!accountIdMatches || !merchantNameMatches) {
+    // Account IDs and registered company names are safe diagnostic metadata;
+    // never log the credential or any response headers/body beyond these fields.
+    console.warn("[stripe-merchant] test account identity mismatch", {
+      entity,
+      configuredAccountId: config.accountId,
+      observedAccountId: account.id ?? null,
+      configuredLegalName: config.label,
+      observedLegalName: account.company?.name ?? null,
+      expectedBusinessProfileName: expectedStripeAccountNames[entity],
+      observedBusinessProfileName: account.business_profile?.name ?? null,
+      accountIdMatches,
+      legalCompanyNameMatches,
+      businessProfileNameMatches,
+      merchantNameMatches,
+    });
     throw new Error(`${config.label} Stripe account identity does not match configuration`);
   }
   return config;

@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
       }
       try {
         const message = renderMadhouseApparelEmail(candidate.template_key, context as Parameters<typeof renderMadhouseApparelEmail>[1]);
-        const delivery = await deliverNotification({ id: candidate.id, recipientEmail: candidate.recipient_email, sender: "apparel", ...message });
+      const delivery = await deliverNotification({ id: candidate.id, recipientEmail: candidate.recipient_email, sender: "apparel", senderName: "Madhouse Gym", senderAddress: "contact@madhousegym.online", replyTo: { name: "Madhouse Gym", address: "contact@madhousegym.online" }, ...message });
         const attempt = Number(candidate.attempts ?? 0) + 1;
         const retry = !delivery.ok && delivery.state === "failed" && shouldRetry(attempt, delivery.retryable);
         const state = delivery.ok ? "sent" : delivery.state === "unavailable" ? "suppressed" : retry ? "queued" : "failed";
@@ -119,7 +119,7 @@ export async function GET(request: NextRequest) {
         };
       }
       const rendered = renderNotification({ templateKey: row.template_key, payload });
-      const result = await deliverNotification({ id: row.id, recipientEmail: row.target_email, sender: rendered.sender, senderName: rendered.senderName, subject: rendered.subject, text: rendered.text, html: rendered.html, replyTo: rendered.replyTo });
+      const result = await deliverNotification({ id: row.id, recipientEmail: row.target_email, sender: rendered.sender, senderName: rendered.senderName, senderAddress: rendered.senderAddress, subject: rendered.subject, text: rendered.text, html: rendered.html, replyTo: rendered.replyTo });
       if (result.ok) {
         const { error: stateError } = await client.rpc("club_complete_notification_intent", { p_id: row.id, p_provider_reference: result.reference });
         if (stateError) { stateUpdateFailures++; console.error("[notifications] completion state could not be saved", { code: stateError.code }); }

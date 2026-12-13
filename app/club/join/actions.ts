@@ -52,9 +52,20 @@ export async function startClubJoiningAction(input: JoinDetails): Promise<Joinin
       p_privacy_accepted: input.privacyAccepted, p_marketing_consent: input.marketingConsent,
       p_payment_method: input.paymentMethod, p_idempotency_key: input.idempotencyKey,
     });
-    if (error) return error.code === "23505"
-      ? { ok: false, existingMember: true, error: "A Madhouse member record already matches this email. Use ‘I’m already a member’ so your existing membership is preserved." }
-      : { ok: false, error: "Joining could not be saved. Check every required detail and try again." };
+    if (error) {
+      const safeMessage = String(error.message ?? "")
+        .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[email]")
+        .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/gi, "[id]")
+        .replace(/\b\d{7,}\b/g, "[number]")
+        .slice(0, 240);
+      console.error("[club-join] membership submission RPC failed", {
+        code: error.code ?? "UNKNOWN",
+        message: safeMessage,
+      });
+      return error.code === "23505"
+        ? { ok: false, existingMember: true, error: "A Madhouse member record already matches this email. Use ‘I’m already a member’ so your existing membership is preserved." }
+        : { ok: false, error: "Joining could not be saved. Check every required detail and try again." };
+    }
     const result = (data ?? {}) as Record<string, Record<string, unknown>>;
     const request = result.request ?? {}; const product = result.product ?? {};
     let status = String(request.status); let paymentState = String(request.payment_state);

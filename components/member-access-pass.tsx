@@ -1,4 +1,5 @@
 import { accessQrMatrix } from "@/lib/qr-code";
+import { memberAccessCredentialState } from "@/lib/member-access-credential-state";
 
 export type MemberAccessPassData = {
   pin: string;
@@ -24,27 +25,35 @@ const accessStateLabel: Record<string, string> = {
 };
 
 export function MemberAccessPass({ pass }: { pass: MemberAccessPassData }) {
-  const passReady = pass.accessAllowed && /^\d{6}$/.test(pass.pin) && Boolean(pass.qrToken);
-  const matrix = passReady ? accessQrMatrix(pass.qrToken) : [];
+  const credentials = memberAccessCredentialState(pass);
+  const matrix = credentials.qrAvailable ? accessQrMatrix(pass.qrToken) : [];
   const quietZone = 4;
   const size = matrix.length + quietZone * 2;
   const modules = matrix.flatMap((row, y) => row.map((dark, x) => dark ? `M${x + quietZone} ${y + quietZone}h1v1h-1z` : "")).join("");
+  const statusLabel = !pass.accessAllowed ? "ACCESS NOT CURRENT"
+    : credentials.qrAvailable && credentials.pinAvailable ? "QR AND PIN AVAILABLE"
+      : credentials.qrAvailable ? "QR AVAILABLE"
+        : credentials.pinAvailable ? "PIN AVAILABLE" : "CREDENTIAL ISSUE";
   return <div className="member-access-pass">
     <div className="section-heading-row">
-      <div><span className="eyebrow">ACCESS PASS</span><h2>{accessStateLabel[pass.accessState] ?? "No access"}</h2></div>
-      <strong>{passReady ? "READY" : "NOT ACTIVE"}</strong>
+      <div><span className="eyebrow">MEMBERSHIP ACCESS</span><h2>{pass.accessAllowed ? accessStateLabel[pass.accessState] ?? "Active" : accessStateLabel[pass.accessState] ?? "No access"}</h2></div>
+      <strong>{statusLabel}</strong>
     </div>
-    {passReady ? <><div style={{ display: "grid", placeItems: "center", padding: "16px 0" }}>
+    {pass.accessAllowed ? <>
+    {credentials.qrAvailable ? <><div style={{ display: "grid", placeItems: "center", padding: "16px 0" }}>
       <svg aria-label="Your Madhouse QR access pass" role="img" viewBox={`0 0 ${size} ${size}`} width={320} height={320} shapeRendering="crispEdges" style={{ background: "white", borderRadius: 12, width: "min(78vw, 320px)", height: "auto" }}>
         <rect width={size} height={size} fill="white"/>
         <path d={modules} fill="black"/>
       </svg>
     </div>
-    <p className="muted">Show this QR at check-in. Access is always confirmed live.</p>
-    <div className="club-detail-row"><span>Six-digit gym-entry PIN</span><strong style={{ fontSize: "1.7rem", letterSpacing: "0.18em" }}>{pass.pin}</strong></div></> : <p role="status" className="muted">Your PIN and QR are hidden because access is not currently active. {accessReason(pass.reason)}</p>}
+    <p className="muted">Show this QR at check-in. Membership access is confirmed live.</p></> : null}
+    {credentials.pinAvailable ? <div className="club-detail-row"><span>Six-digit gym-entry PIN</span><strong style={{ fontSize: "1.7rem", letterSpacing: "0.18em" }}>{pass.pin}</strong></div> : null}
+    {!credentials.anyAvailable ? <p role="status" className="muted">Your membership access is active, but R12 could not return a valid access credential. Please contact your gym.</p> : null}
+    {credentials.qrAvailable && !credentials.pinAvailable ? <p role="status" className="muted">Your QR pass is available. A valid six-digit PIN is not available for this account.</p> : null}
+    </> : <p role="status" className="muted">Your credentials are hidden because membership access is not currently valid. {accessReason(pass.reason)}</p>}
     {pass.accessState === "grace" ? <p className="muted">Access remains active during the current payment grace or retry period.</p> : null}
     {pass.validUntil ? <p className="muted">Current access valid until {new Date(pass.validUntil).toLocaleString("en-GB")}.</p> : null}
-    <p className="muted">Your PIN and QR stay the same when your membership or preferred gym changes. They work at any enabled Madhouse venue while you have valid access.</p>
+    <p className="muted">Your credentials stay the same when your membership or preferred gym changes. Membership eligibility and credential availability do not mean a venue’s electronic door system is enabled. Entry is checked live at the venue.</p>
   </div>;
 }
 

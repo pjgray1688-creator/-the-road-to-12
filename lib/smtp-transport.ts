@@ -101,8 +101,8 @@ function smtpSender(config: SmtpConfiguration, sender: NotificationEnvelope["sen
   if (sender === "apparel") {
     if (!allowUnverifiedTest && process.env.MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED !== "true") throw smtpError("Madhouse Apparel sender is not verified");
     const address = process.env.MADHOUSE_APPAREL_EMAIL_FROM?.trim() ?? "";
-    const name = process.env.MADHOUSE_APPAREL_EMAIL_FROM_NAME?.trim() || "Madhouse Apparel";
-    if (!/^[^\s@<>]+@madhousegym\.online$/i.test(address) || /[\r\n]/.test(name)) throw smtpError("Madhouse Apparel sender is not configured");
+    const name = process.env.MADHOUSE_APPAREL_EMAIL_FROM_NAME?.trim() || "";
+    if (address.toLowerCase() !== "contact@madhousegym.online" || name !== "Madhouse Gym") throw smtpError("Madhouse customer email must use the verified Madhouse Gym sender identity");
     return { address, name };
   }
   return config.from[sender] ?? { address: "privacy@r12.live", name: "R12" };
@@ -112,8 +112,10 @@ function buildMessage(config: SmtpConfiguration, envelope: NotificationEnvelope,
   const recipient = envelope.recipientEmail.trim().toLowerCase();
   if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(recipient)) throw smtpError("Recipient email address is invalid");
   const configuredFrom = smtpSender(config, envelope.sender, allowUnverifiedTest);
-  const from = { ...configuredFrom, name: envelope.senderName?.trim() || configuredFrom.name };
-  const replyTo = envelope.replyTo;
+  const address = envelope.senderAddress?.trim() || configuredFrom.address;
+  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address) || /[\r\n]/.test(address)) throw smtpError("SMTP sender address is invalid");
+  const from = { address, name: envelope.senderName?.trim() || configuredFrom.name };
+  const replyTo = envelope.replyTo ?? (envelope.sender === "apparel" ? { name: "Madhouse Gym", address: "contact@madhousegym.online" } : undefined);
   if (replyTo && (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(replyTo.address) || /[\r\n]/.test(replyTo.name))) {
     throw smtpError("Reply-to address is invalid");
   }
@@ -249,6 +251,9 @@ export async function sendMadhouseApparelVerificationEmail(connector: SmtpConnec
     id: `apparel-smtp-test-${randomUUID()}`,
     recipientEmail: "contact@madhousegym.online",
     sender: "apparel",
+    senderName: "Madhouse Gym",
+    senderAddress: "contact@madhousegym.online",
+    replyTo: { name: "Madhouse Gym", address: "contact@madhousegym.online" },
     subject: "[TEST] Madhouse Apparel email delivery verification",
     text: "MADHOUSE APPAREL\n\nThis is a test email to verify SpaceMail SMTP delivery. No customer order was created, no payment was taken, and no order update was sent.\n\nMadhouse Gym",
     html: "<!doctype html><html><body style=\"font-family:Arial,sans-serif;background:#111;color:#f6f1fa;padding:24px\"><main style=\"max-width:560px;margin:auto;padding:24px;border:1px solid #8252aa;background:#19151e\"><p style=\"color:#c084fc;font-weight:bold;letter-spacing:2px\">MADHOUSE APPAREL</p><h1>Email delivery test</h1><p>This test verifies the Madhouse Apparel SpaceMail connection.</p><p>No customer order was created, no payment was taken, and no order update was sent.</p><p style=\"color:#bdb3c6;font-size:13px\">Madhouse Gym</p></main></body></html>",

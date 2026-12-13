@@ -5,7 +5,9 @@ import { retrieveStripeCharge, retrieveStripeInvoice } from "@/lib/stripe-join-p
 import { adminSupabase } from "@/lib/supabase-admin";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
 import { reconcileControlledStripeLiveTestWebhook } from "@/lib/stripe-live-test";
-import { existingMemberStripeEventPayload } from "@/lib/stripe-existing-member-events";
+import { existingMemberStripeEventPayload, existingMemberStripeSetupStatusEvent } from "@/lib/stripe-existing-member-events";
+import { retrieveExistingMemberStripePaymentMethod } from "@/lib/stripe-join-provider";
+import { isExternallyManagedStripePayment } from "@/lib/stripe-external-origin";
 
 export const runtime = "nodejs";
 
@@ -16,25 +18,83 @@ export async function POST(request: NextRequest) {
   let config;
   try { config = readStripeMerchantConfig("madhouse_franchise"); }
   catch { return NextResponse.json({ error: "Madhouse Franchise Stripe webhook is not configured" }, { status: 503 }); }
-  if (!verifyStripeSignature(body, request.headers.get("stripe-signature"), config.webhookSecret)) return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
+  if (!verifyStripeSignature(body, request.headers.get("stripe-signature"), config.webhookSecret)) {
+    console.warn("[stripe-webhook] test delivery signature verification failed", { merchant: config.entity, bodyBytes: Buffer.byteLength(body) });
+    return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
+  }
   let event: StripeEvent;
   try { event = JSON.parse(body) as StripeEvent; } catch { return NextResponse.json({ error: "Invalid payload" }, { status: 400 }); }
-  if (event.livemode !== (config.mode === "live")) return NextResponse.json({ error: "Stripe event mode does not match this deployment" }, { status: 400 });
-  if (event.account && event.account !== config.accountId) return NextResponse.json({ error: "Stripe event is from the wrong merchant account" }, { status: 400 });
+  console.info("[stripe-webhook] signed event received", { merchant: config.entity, eventId: event.id, eventType: event.type, livemode: event.livemode, accountId: event.account ?? config.accountId });
+  if (event.livemode !== (config.mode === "live")) {
+    console.warn("[stripe-webhook] event mode mismatch", { merchant: config.entity, eventId: event.id, livemode: event.livemode, configuredMode: config.mode });
+    return NextResponse.json({ error: "Stripe event mode does not match this deployment" }, { status: 400 });
+  }
+  if (event.account && event.account !== config.accountId) {
+    console.warn("[stripe-webhook] event account mismatch", { merchant: config.entity, eventId: event.id, observedAccountId: event.account, configuredAccountId: config.accountId });
+    return NextResponse.json({ error: "Stripe event is from the wrong merchant account" }, { status: 400 });
+  }
   const controlled = await reconcileControlledStripeLiveTestWebhook(event as unknown as Parameters<typeof reconcileControlledStripeLiveTestWebhook>[0], "madhouse_franchise", config.accountId);
   if (controlled.handled) return new NextResponse(null, { status: controlled.status });
   // Existing-member payment actions are reconciled only from Stripe's signed,
   // merchant-account-scoped events. Browser return URLs never grant authority.
   const existingMemberEvent = existingMemberStripeEventPayload(event, config.accountId);
   if (existingMemberEvent?.ignore) return new NextResponse(null, { status: 204 });
+  const setupStatusEvent = existingMemberStripeSetupStatusEvent(event, config.accountId);
+  if (setupStatusEvent) {
+    try {
+      const { error } = await adminSupabase().rpc("club_record_existing_member_stripe_setup_expiry", setupStatusEvent);
+      if (error) throw error;
+      return new NextResponse(null, { status: 204 });
+    } catch {
+      console.error("[stripe-webhook] signed existing-member setup status could not be recorded", { eventId: event.id, eventType: event.type });
+      return NextResponse.json({ error: "Stripe card setup status could not be recorded" }, { status: 500 });
+    }
+  }
   if (existingMemberEvent) {
     try {
+      if (event.type === "setup_intent.succeeded") {
+        const paymentMethodId = existingMemberEvent.rpc.p_payment_method_id;
+        const customerId = existingMemberEvent.rpc.p_customer_id;
+        if (!paymentMethodId || !customerId) throw new Error("Signed setup event is missing its member payment method");
+        const paymentMethod = await retrieveExistingMemberStripePaymentMethod(paymentMethodId);
+        if (paymentMethod.type !== "card" || paymentMethod.customer !== customerId || !paymentMethod.card
+          || !paymentMethod.card.brand || !paymentMethod.card.last4 || !paymentMethod.card.exp_month || !paymentMethod.card.exp_year) {
+          throw new Error("Stripe payment method does not match the signed member setup");
+        }
+        const { error: detailError } = await adminSupabase().rpc("club_store_existing_member_stripe_payment_method_details", {
+          p_flow_id: existingMemberEvent.rpc.p_flow_id,
+          p_stripe_event_id: event.id,
+          p_stripe_account_id: config.accountId,
+          p_customer_id: customerId,
+          p_setup_intent_id: existingMemberEvent.rpc.p_setup_intent_id,
+          p_payment_method_id: paymentMethod.id,
+          p_payment_method_type: paymentMethod.type,
+          p_card_brand: paymentMethod.card.brand,
+          p_card_last4: paymentMethod.card.last4,
+          p_card_exp_month: paymentMethod.card.exp_month,
+          p_card_exp_year: paymentMethod.card.exp_year,
+        });
+        if (detailError) throw detailError;
+      }
       const { error } = await adminSupabase().rpc("club_record_existing_member_stripe_event", existingMemberEvent.rpc);
       if (error) throw error;
       return new NextResponse(null, { status: 204 });
     } catch {
+      console.error("[stripe-webhook] signed existing-member event could not be recorded", { eventId: event.id, eventType: event.type });
       return NextResponse.json({ error: "Stripe membership payment event could not be recorded" }, { status: 500 });
     }
+  }
+  // Club Manager's Connect collections are initiated and owned by that
+  // system. Their signed events must not be matched to an R12 joining request
+  // or change an R12 member's payment, subscription, or access state.
+  if (isExternallyManagedStripePayment(event)) {
+    console.info("[stripe-webhook] externally managed Connect payment acknowledged without R12 mutation", {
+      eventId: event.id,
+      eventType: event.type,
+      applicationId: event.data.object.application,
+      applicationFeeAmount: event.data.object.application_fee_amount,
+    });
+    return new NextResponse(null, { status: 204 });
   }
   let parsed = stripeMembershipEvent(event as unknown as Parameters<typeof stripeMembershipEvent>[0]);
   if (!parsed) return new NextResponse(null, { status: 204 });
@@ -66,8 +126,21 @@ export async function POST(request: NextRequest) {
       p_merchant_entity: config.entity, p_account_id: config.accountId,
     });
     if (error) throw error;
+    const admin = adminSupabase();
+    const { error: fulfilmentError } = await admin.rpc("club_activate_verified_stripe_join", {
+      p_request_id: parsed.requestId,
+    });
+    if (fulfilmentError) throw fulfilmentError;
+    const { error: financeError } = await admin.rpc("club_record_stripe_join_financial_event", {
+      p_request_id: parsed.requestId,
+      p_provider_event_key: event.id,
+      p_merchant_entity: config.entity,
+      p_account_id: config.accountId,
+    });
+    if (financeError) throw financeError;
     return new NextResponse(null, { status: 204 });
   } catch {
+    console.error("[stripe-webhook] signed joining event could not be recorded", { eventId: event.id, eventType: event.type });
     return NextResponse.json({ error: "Stripe event could not be recorded" }, { status: 500 });
   }
 }

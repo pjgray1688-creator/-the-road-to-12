@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { readStripeMerchantConfig, stripeApiKeyMatchesMode } from "../lib/stripe-merchant";
+import { readStripeMerchantConfig, stripeApiKeyMatchesMode, verifyStripeMerchantAccount } from "../lib/stripe-merchant";
 import { createStripeCommerceCheckoutSession } from "../lib/stripe-commerce-provider";
 import { appBaseUrlStatus } from "../lib/site-url";
 import { inspectStripeReadiness } from "../lib/stripe-readiness-diagnostic";
@@ -36,6 +36,33 @@ test("merchant config requires separate entity-specific credentials and never fa
   assert.equal(readStripeMerchantConfig("madhouse_products_services", productsEnv).legalEntityNumber, "17383213");
   assert.throws(() => readStripeMerchantConfig("madhouse_franchise", productsEnv), /configuration is incomplete/);
   assert.throws(() => readStripeMerchantConfig("madhouse_products_services", { ...productsEnv, STRIPE_PRODUCTS_SERVICES_SECRET_KEY: "sk_live_wrongmode" }), /does not match its configured mode/);
+});
+
+test("Franchise test identity requires the exact account ID and rejects any conflicting returned name", async () => {
+  const env = {
+    NODE_ENV: "test",
+    STRIPE_FRANCHISE_SECRET_KEY: "sk_test_franchiseonly",
+    STRIPE_FRANCHISE_WEBHOOK_SECRET: "whsec_franchise_only",
+    STRIPE_FRANCHISE_ACCOUNT_ID: "acct_franchise",
+    STRIPE_FRANCHISE_MODE: "test",
+  } as NodeJS.ProcessEnv;
+  let requests = 0;
+  const fetcher = (async () => {
+    requests += 1;
+    return Response.json({ id: "acct_franchise", company: { name: null }, business_profile: { name: "Madhouse Gym Rotherham" } });
+  }) as typeof fetch;
+  const config = await verifyStripeMerchantAccount("madhouse_franchise", fetcher, env);
+  assert.equal(config.accountId, "acct_franchise");
+  assert.equal(requests, 1);
+
+  const noNames = (async () => Response.json({ id: "acct_franchise", company: { name: null }, business_profile: { name: null } })) as typeof fetch;
+  assert.equal((await verifyStripeMerchantAccount("madhouse_franchise", noNames, env)).accountId, "acct_franchise");
+
+  const wrongAccount = (async () => Response.json({ id: "acct_other", company: { name: null }, business_profile: { name: "Madhouse Gym Rotherham" } })) as typeof fetch;
+  await assert.rejects(verifyStripeMerchantAccount("madhouse_franchise", wrongAccount, env), /account identity does not match configuration/);
+
+  const wrongName = (async () => Response.json({ id: "acct_franchise", company: { name: "Another Merchant Limited" } })) as typeof fetch;
+  await assert.rejects(verifyStripeMerchantAccount("madhouse_franchise", wrongName, env), /account identity does not match configuration/);
 });
 
 test("restricted and standard Stripe keys accept matching modes and reject malformed or mismatched keys", () => {
@@ -102,6 +129,10 @@ test("Stripe test credentials are allowed only on an explicit Vercel Preview and
   assert.deepEqual(appBaseUrlStatus(preview), {
     status: "configured", source: "VERCEL_URL", effectiveUrl: "https://r12-launch-preview.vercel.app",
   });
+  assert.deepEqual(appBaseUrlStatus({ ...preview, R12_APP_BASE_URL: "https://the-road-to-12-git-preview-madhouse-payment-a-54bfe3-peter-gray.vercel.app" }), {
+    status: "configured", source: "R12_APP_BASE_URL", effectiveUrl: "https://the-road-to-12-git-preview-madhouse-payment-a-54bfe3-peter-gray.vercel.app",
+  });
+  assert.equal(appBaseUrlStatus({ ...preview, R12_APP_BASE_URL: "https://evil.example" }).status, "invalid");
   assert.equal(appBaseUrlStatus({ ...preview, VERCEL_URL: "https://evil.example/path" }).status, "invalid");
   const production = { NODE_ENV: "production", VERCEL_ENV: "production", NEXT_PUBLIC_SITE_URL: "https://the-road-to-12.vercel.app" } as NodeJS.ProcessEnv;
   assert.deepEqual(appBaseUrlStatus(production), {

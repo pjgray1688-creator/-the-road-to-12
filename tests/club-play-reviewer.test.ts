@@ -8,6 +8,9 @@ const read = (path: string) => readFileSync(path, "utf8");
 
 test("Club review access is limited to the confirmed exact Google Play account", () => {
   assert.equal(hasPlayReviewerEntitlement({ email: "staff@r12.live", email_confirmed_at: "2026-01-01T00:00:00Z" }), true);
+  assert.equal(hasPlayReviewerEntitlement({ email: "staff@r12.live", email_confirmed_at: "2026-01-01T00:00:00Z" }, "preview"), false);
+  assert.equal(hasPlayReviewerEntitlement({ email: "staff@r12.live", email_confirmed_at: "2026-01-01T00:00:00Z", app_metadata: { r12_play_reviewer_demo: true } }, "preview"), true);
+  assert.equal(hasPlayReviewerEntitlement({ email: "staff@r12.live", email_confirmed_at: "2026-01-01T00:00:00Z" }, "production"), true);
   assert.equal(hasPlayReviewerEntitlement({ email: "staff@r12.live" }), false);
   assert.equal(hasPlayReviewerEntitlement({ email: "other@r12.live", email_confirmed_at: "2026-01-01T00:00:00Z" }), false);
   const home = read("app/club/page.tsx");
@@ -17,18 +20,20 @@ test("Club review access is limited to the confirmed exact Google Play account",
 
 test("reviewer Club requests are isolated to synthetic routes and every Club write/API request is blocked", () => {
   assert.equal(playReviewerClubRequestPolicy("staff@r12.live", "/club", "GET"), "demo");
+  assert.equal(playReviewerClubRequestPolicy("staff@r12.live", "/club", "GET", undefined, "preview"), "allow");
+  assert.equal(playReviewerClubRequestPolicy("staff@r12.live", "/club", "GET", { r12_play_reviewer_demo: true }, "preview"), "demo");
   assert.equal(playReviewerClubRequestPolicy("staff@r12.live", "/club/classes", "POST"), "deny");
   assert.equal(playReviewerClubRequestPolicy("staff@r12.live", "/api/club/access/decision", "POST"), "deny");
   assert.equal(playReviewerClubRequestPolicy("staff@r12.live", "/api/club/access/decision", "GET"), "deny");
   assert.equal(playReviewerClubRequestPolicy("manager@example.test", "/club/classes", "POST"), "allow");
   assert.equal(playReviewerClubRequestPolicy("staff@r12.live", "/account", "POST"), "allow");
   const proxy = read("proxy.ts");
-  assert.match(proxy, /playReviewerClubRequestPolicy\(verifiedUser\?\.email, pathname, request\.method\)/);
+  assert.match(proxy, /playReviewerClubRequestPolicy\(verifiedUser\?\.email, pathname, request\.method, verifiedUser\?\.app_metadata\)/);
   assert.match(proxy, /reviewerPolicy === "deny"[\s\S]*?pathname === "\/api\/club"/);
   assert.match(proxy, /url\.pathname = `\/club\/reviewer/);
   assert.match(proxy, /"\/club\/:path\*"/);
   assert.match(proxy, /"\/api\/:path\*"/);
-  assert.match(proxy, /playReviewerClubRequestPolicy\(verifiedUser\?\.email, pathname, request\.method\)/);
+  assert.match(proxy, /playReviewerClubRequestPolicy\(verifiedUser\?\.email, pathname, request\.method, verifiedUser\?\.app_metadata\)/);
 });
 
 test("reviewer screens authenticate before rendering production Club components with synthetic fixtures", () => {

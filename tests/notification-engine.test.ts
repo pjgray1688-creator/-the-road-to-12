@@ -312,7 +312,7 @@ test("Madhouse Apparel SMTP profile reads only its separate SpaceMail settings",
     R12_EMAIL_FROM_MEMBERS: "members@r12.live", R12_EMAIL_FROM_STAFF: "staff@r12.live", R12_EMAIL_FROM_BILLING: "accounts@r12.live",
     MADHOUSE_APPAREL_SMTP_HOST: "mail.spacemail.com", MADHOUSE_APPAREL_SMTP_PORT: "465", MADHOUSE_APPAREL_SMTP_SECURE: "true",
     MADHOUSE_APPAREL_SMTP_USERNAME: "apparel-user", MADHOUSE_APPAREL_SMTP_PASSWORD: "apparel-password",
-    MADHOUSE_APPAREL_EMAIL_FROM: "contact@madhousegym.online", MADHOUSE_APPAREL_EMAIL_FROM_NAME: "Madhouse Apparel",
+    MADHOUSE_APPAREL_EMAIL_FROM: "contact@madhousegym.online", MADHOUSE_APPAREL_EMAIL_FROM_NAME: "Madhouse Gym",
   }, "apparel");
   assert.equal(config.state, "configured");
   assert.deepEqual({ host: config.configuration?.host, port: config.configuration?.port, secure: config.configuration?.secure, username: config.configuration?.username, password: config.configuration?.password }, {
@@ -349,7 +349,7 @@ test("fixed-recipient Madhouse verification email can test SMTP while the live s
   Object.assign(process.env, {
     MADHOUSE_APPAREL_SMTP_HOST: "mail.spacemail.com", MADHOUSE_APPAREL_SMTP_PORT: "465", MADHOUSE_APPAREL_SMTP_SECURE: "true",
     MADHOUSE_APPAREL_SMTP_USERNAME: "apparel-user", MADHOUSE_APPAREL_SMTP_PASSWORD: "apparel-password",
-    MADHOUSE_APPAREL_EMAIL_FROM: "contact@madhousegym.online", MADHOUSE_APPAREL_EMAIL_FROM_NAME: "Madhouse Apparel",
+    MADHOUSE_APPAREL_EMAIL_FROM: "contact@madhousegym.online", MADHOUSE_APPAREL_EMAIL_FROM_NAME: "Madhouse Gym",
   });
   delete process.env.MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED;
   const socket = new FakeSmtpSocket();
@@ -397,13 +397,13 @@ test("SMTP transport sends multipart mail over an already-secured test socket an
   }
   const socket = new FakeSmtpSocket();
   const subject = `Madhouse café ${"membership invitation ".repeat(8)}`.trim();
-  const result = await sendSmtpMessage({ id: "sample", recipientEmail: "member@example.test", sender: "members", senderName: "Madhouse Gym", subject, text: "Plain copy", html: "<p>HTML copy</p>", replyTo: { name: "Madhouse Gym", address: "contact@madhousegym.online" } }, {
+  const result = await sendSmtpMessage({ id: "sample", recipientEmail: "member@example.test", sender: "members", senderName: "Madhouse Gym", senderAddress: "contact@madhousegym.online", subject, text: "Plain copy", html: "<p>HTML copy</p>", replyTo: { name: "Madhouse Gym", address: "contact@madhousegym.online" } }, {
     host: "smtp.example.test", port: 465, secure: true, requireTLS: false, username: "user", password: "password",
     from: { members: { address: "members@r12.live", name: "R12" }, staff: { address: "staff@r12.live", name: "R12" }, billing: { address: "billing@r12.live", name: "R12" } },
   }, async () => { setImmediate(() => socket.emit("data", Buffer.from("220 smtp.test ready\r\n"))); return socket as never; });
   assert.equal(result.provider, "smtp");
   assert.match(result.reference, /queued-id-123/);
-  assert.match(socket.writes.join(""), /From: =\?UTF-8\?B\?TWFkaG91c2UgR3lt\?= <members@r12\.live>/);
+  assert.match(socket.writes.join(""), /From: =\?UTF-8\?B\?TWFkaG91c2UgR3lt\?= <contact@madhousegym\.online>/);
   assert.match(socket.writes.join(""), /Reply-To: =\?UTF-8\?B\?[A-Za-z0-9+/=]+\?= <contact@madhousegym\.online>/);
   const encodedSubject = socket.writes.join("").match(/^Subject: ((?:=\?UTF-8\?B\?[^?]+\?=(?:\r\n )?)+)\r$/m)?.[1];
   assert.ok(encodedSubject);
@@ -480,7 +480,27 @@ test("member activation uses the approved reassuring R12 × Madhouse copy in HTM
   assert.match(member.destination, /\/member-hub\/link$/); assert.equal(member.destinationType, "R12 membership account link page");
   assert.match(member.html, /ACTIVATE MY R12 ACCOUNT/); assert.match(member.html, /R12 × MADHOUSE/);
   assert.doesNotMatch(member.text, /join now|buy now|subscription|membership id|phone|date of birth/i);
-  assert.equal(member.sender, "members"); assert.equal(member.senderName, "R12 · Madhouse"); assert.equal(member.senderAddress, "members@r12.live");
+  assert.equal(member.sender, "members"); assert.equal(member.senderName, "Madhouse Gym"); assert.equal(member.senderAddress, "contact@madhousegym.online");
+  assert.deepEqual(member.replyTo, { name: "Madhouse Gym", address: "contact@madhousegym.online" });
+});
+
+test("Madhouse customer notifications share the approved sender and reply-to identity", () => {
+  const customerTemplates = [
+    "madhouse_member_invitation", "join_incomplete", "monthly_payment_failed", "existing_member_payment_setup",
+    "yearly_renewal_1_month", "yearly_renewal_1_week", "yearly_renewal_final_days", "induction_reminder", "order_ready_for_collection",
+  ] as const;
+  for (const templateKey of customerTemplates) {
+    const rendered = renderNotification({ templateKey, payload: { organisationName: "Madhouse Gym" } });
+    assert.equal(rendered.senderAddress, "contact@madhousegym.online", templateKey);
+    assert.equal(rendered.senderName, "Madhouse Gym", templateKey);
+    assert.deepEqual(rendered.replyTo, { name: "Madhouse Gym", address: "contact@madhousegym.online" }, templateKey);
+  }
+  const schedule = renderNotification({ templateKey: "schedule_update", payload: { organisationName: "Madhouse Rotherham" } });
+  assert.equal(schedule.senderAddress, "contact@madhousegym.online");
+  assert.deepEqual(schedule.replyTo, { name: "Madhouse Gym", address: "contact@madhousegym.online" });
+  const staff = renderNotification({ templateKey: "staff_invitation", payload: { organisationName: "Madhouse Gym" } });
+  assert.equal(staff.senderAddress, "staff@r12.live");
+  assert.equal(staff.replyTo, undefined);
 });
 
 test("schedule updates use the existing member delivery template with member-safe appointment facts", () => {
