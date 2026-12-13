@@ -1,17 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { authAccountHref } from "@/lib/auth-app";
-import { redeemMadhouseMemberInvitationAction } from "@/app/club/members/activation/actions";
+import { useEffect, useState } from "react";
+import { requestMadhouseMemberActivationOtpAction, verifyMadhouseMemberActivationOtpAction } from "@/app/club/members/activation/actions";
 
 const TOKEN = /^[a-f0-9]{64}$/i;
+type AccountType = "existing" | "new";
 
 export function MemberActivationClaim({ invitationId, signedIn, emailVerified }: { invitationId: string; signedIn: boolean; emailVerified: boolean }) {
   const [token, setToken] = useState<string>();
-  const [status, setStatus] = useState<"ready" | "checking" | "linked" | "sign_in_required" | "email_verification_required" | "staff_verification_required" | "not_accepted">("ready");
-  const started = useRef(false);
-  const next = `/member-hub/activate?invitation=${encodeURIComponent(invitationId)}`;
+  const [accountType, setAccountType] = useState<AccountType>("existing");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [requested, setRequested] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [status, setStatus] = useState<"ready" | "linked" | "staff_verification_required" | "not_accepted">("ready");
 
   useEffect(() => {
     const key = `r12-member-activation:${invitationId}`;
@@ -22,38 +26,60 @@ export function MemberActivationClaim({ invitationId, signedIn, emailVerified }:
       if (TOKEN.test(found)) window.sessionStorage.setItem(key, found);
       else found = window.sessionStorage.getItem(key) ?? "";
       if (window.location.hash) window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
-    } catch {
-      found = "";
-    }
+    } catch { found = ""; }
     if (TOKEN.test(found)) {
       const timer = window.setTimeout(() => setToken(found), 0);
       return () => window.clearTimeout(timer);
     }
   }, [invitationId]);
 
-  useEffect(() => {
-    if (!signedIn || !emailVerified || !token || started.current) return;
-    started.current = true;
-    setStatus("checking");
-    void redeemMadhouseMemberInvitationAction({ invitationId, token }).then(result => {
-      if (result.ok) {
-        try { window.sessionStorage.removeItem(`r12-member-activation:${invitationId}`); } catch {}
-        setStatus("linked");
-      } else setStatus(result.state);
-    }).catch(() => setStatus("not_accepted"));
-  }, [emailVerified, invitationId, signedIn, token]);
+  async function sendCode() {
+    if (!token) return;
+    setBusy(true); setMessage("");
+    const result = await requestMadhouseMemberActivationOtpAction({ invitationId, token, accountType, ...(accountType === "new" ? { password } : {}) });
+    setBusy(false);
+    if (!result.ok) { setMessage(result.error); return; }
+    setRequested(true);
+    setMessage("If this invitation is valid, a six-digit code has been sent to the email address on it. Check your inbox and spam folder.");
+  }
+
+  async function verifyCode(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!token) return;
+    setBusy(true); setMessage("");
+    const result = await verifyMadhouseMemberActivationOtpAction({ invitationId, token, accountType, code });
+    setBusy(false);
+    if (result.ok) {
+      try { window.sessionStorage.removeItem(`r12-member-activation:${invitationId}`); } catch {}
+      setStatus("linked");
+    } else if (result.state === "staff_verification_required") setStatus("staff_verification_required");
+    else if (result.state === "account_mismatch") setMessage("You are signed in to a different R12 account. Sign out, reopen this invitation and request a new code.");
+    else if (result.state === "invalid_code") setMessage("That code is invalid or expired. Request a new code and try again.");
+    else { setStatus("not_accepted"); }
+  }
 
   if (status === "linked") return <div role="status"><h2>Your existing membership is connected</h2><p>Your membership and its history have been retained. No payment was requested or taken.</p><Link className="primary" href="/member-hub">Open R12 Member</Link></div>;
-  if (!signedIn) return <div><h2>Activate your existing membership</h2><p>Sign in or create an R12 account using the email address this invitation was sent to. R12 will verify that email before connecting your existing Madhouse membership.</p>
-    <p><Link className="primary" href={authAccountHref("training", "signUp", next)}>Create an R12 account</Link></p>
-    <p><Link className="secondary" href={authAccountHref("training", "signIn", next)}>I already have an R12 account</Link></p>
-    {!token ? <p className="muted">Open this page from the invitation email on the same device and browser used to verify your R12 email.</p> : null}
-  </div>;
-  if (!emailVerified) return <div role="status"><h2>Verify your R12 email first</h2><p>Confirm the email address you used to create your R12 account, then reopen this invitation link. Your membership will not be linked until verification is complete.</p><Link className="secondary" href="/account/verify?app=training">Check verification</Link></div>;
-  if (status === "checking") return <p role="status" aria-live="polite">Checking the invitation and connecting your existing membership…</p>;
   if (status === "staff_verification_required") return <div role="alert"><h2>Madhouse staff need to verify your details</h2><p>We could not safely connect this invitation to one unambiguous member record. Your existing membership has not been changed. Please contact Madhouse staff.</p></div>;
   if (status === "not_accepted") return <div role="alert"><h2>This invitation could not be accepted</h2><p>It may have expired, already been used by another account, or belong to a different verified email. Reopen the original invitation or contact Madhouse staff.</p></div>;
-  if (status === "sign_in_required") return <p role="status">Sign in to continue.</p>;
-  if (status === "email_verification_required") return <p role="status">Verify the email on your R12 account before continuing.</p>;
-  return <div><h2>Secure membership activation</h2><p>The invitation token stays in this browser session and is removed from the address bar. Your verified email must match the invited address exactly.</p>{token ? <p role="status">Invitation link ready. Checking will begin after sign-in and email verification.</p> : <p role="alert">Open the link from the invitation email to continue.</p>}</div>;
+
+  return <div>
+    <h2>Activate your existing membership</h2>
+    <p>We’ll email a six-digit code to the address on this invitation. Verify it to connect your existing membership. This does not create another membership, require payment, change your billing arrangements or ask you to accept new terms.</p>
+    {!token ? <p role="alert">Open this page from the invitation email on the same device and browser to continue.</p> : <>
+      <fieldset disabled={busy || requested}>
+        <legend>Choose your R12 account</legend>
+        <label><input type="radio" name="account" checked={accountType === "existing"} onChange={() => setAccountType("existing")} /> I already have an R12 account</label>
+        <label><input type="radio" name="account" checked={accountType === "new"} onChange={() => setAccountType("new")} /> I need to create an R12 account</label>
+      </fieldset>
+      {accountType === "new" && !requested ? <label>Choose an R12 password<input type="password" autoComplete="new-password" minLength={10} maxLength={128} value={password} onChange={event => setPassword(event.target.value)} /></label> : null}
+      {!requested ? <button className="primary" type="button" disabled={busy || (accountType === "new" && password.length < 10)} onClick={() => void sendCode()}>{busy ? "Sending code…" : "Email me a six-digit code"}</button> : <form onSubmit={verifyCode}>
+        <label htmlFor="activation-code">Six-digit code</label>
+        <input id="activation-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} required />
+        <button className="primary" type="submit" disabled={busy || code.length !== 6}>{busy ? "Verifying…" : "Verify and connect membership"}</button>
+        <button className="secondary" type="button" disabled={busy} onClick={() => { setRequested(false); setCode(""); setMessage(""); }}>{busy ? "Please wait…" : "Request another code"}</button>
+      </form>}
+    </>}
+    {message ? <p role="status" aria-live="polite">{message}</p> : null}
+    {signedIn && !emailVerified ? <p className="muted">Your R12 account also needs a verified email. The invitation code confirms the address on the invitation; R12 will still require the account email to match.</p> : null}
+  </div>;
 }

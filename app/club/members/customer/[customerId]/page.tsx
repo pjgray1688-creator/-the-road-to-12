@@ -8,7 +8,7 @@ import { ClubMemberPersonalEmailVerification } from "@/components/club-member-pe
 import type { GraceExtensionContext } from "@/lib/club-payment-grace";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext, isClubStaffRole } from "@/lib/club-server-context";
-import { clubMembershipIsCurrent, formatClubMemberDisplayName } from "@/lib/club-member-directory";
+import { clubMembershipHasExpiredActiveDates, clubMembershipIsCurrent, formatClubMemberDisplayName } from "@/lib/club-member-directory";
 import { membershipPresentation } from "@/lib/club-membership-presentation";
 import { type EditableCustomerProfile } from "@/components/club-member-profile-editor";
 import { type MembershipManagementDetail } from "@/components/club-membership-manager";
@@ -78,8 +78,7 @@ export default async function ClubCustomerProfilePage({ params, searchParams }: 
   const memberships = customerMemberships.map(item => ({ id: item.id, productId: products.find(product => product.name === item.product_name)?.id ?? "", productName: item.product_name, status: item.status, startsAt: item.starts_at, ...(item.ends_at ? { endsAt: item.ends_at } : {}), source: "migration", holderUserIds: customer.userId ? [customer.userId] : [] }));
   const activeMembership = memberships.find(item => clubMembershipIsCurrent(item.status, item.startsAt, item.endsAt));
   const current = activeMembership ?? memberships.find(item => item.status === "paused");
-  const hasExpiredActiveMembership = memberships.some(item => item.status === "active"
-    && Date.parse(item.startsAt) <= Date.now() && Boolean(item.endsAt && Date.parse(item.endsAt) <= Date.now()));
+  const hasExpiredActiveMembership = memberships.some(item => clubMembershipHasExpiredActiveDates(item.status, item.startsAt, item.endsAt));
   const activeProduct = products.find(product => product.id === activeMembership?.productId);
   const membershipWithinDates = membershipIsWithinCurrentDateWindow(activeMembership);
   const hasCurrentGymAccess = safety?.membershipEligible === true || Boolean(membershipWithinDates && activeProduct?.entitlements?.some(entitlement => entitlement.entitlementKey === "gym_access"));

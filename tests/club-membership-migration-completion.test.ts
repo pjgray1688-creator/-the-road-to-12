@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { clubMembershipStatusMatches, formatClubMemberDisplayName } from "../lib/club-member-directory";
+import { clubMembershipHasExpiredActiveDates, clubMembershipStatusMatches, formatClubMemberDisplayName } from "../lib/club-member-directory";
 import { membershipManagementGroups } from "../lib/club-membership-categories";
 import type { ClubProduct } from "../lib/club";
 
@@ -11,10 +11,18 @@ const membershipsPage = readFileSync("app/club/memberships/page.tsx", "utf8");
 test("member directory views separate active, lapsed, former, pending review and all", () => {
   assert.equal(clubMembershipStatusMatches("active", "active"), true);
   assert.equal(clubMembershipStatusMatches("expired", "lapsed"), true);
-  assert.equal(clubMembershipStatusMatches("cancelled", "former"), true);
+  assert.equal(clubMembershipStatusMatches("cancelled", "former"), false);
+  assert.equal(clubMembershipStatusMatches("cancelled", "cancelled"), true);
   assert.equal(clubMembershipStatusMatches(undefined, "pending_review"), true);
   assert.equal(clubMembershipStatusMatches("active", "all"), true);
   assert.equal(clubMembershipStatusMatches("active", "lapsed"), false);
+});
+
+test("expired active membership detection uses a request-stable time value and excludes future starts", () => {
+  const now = Date.parse("2026-12-13T12:00:00Z");
+  assert.equal(clubMembershipHasExpiredActiveDates("active", "2026-01-01", "2026-12-01", now), true);
+  assert.equal(clubMembershipHasExpiredActiveDates("active", "2026-12-14", "2026-12-31", now), false);
+  assert.equal(clubMembershipHasExpiredActiveDates("cancelled", "2026-01-01", "2026-12-01", now), false);
 });
 
 test("display-name cleanup preserves genuine spelling, diacritics and case", () => {

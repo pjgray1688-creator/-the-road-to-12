@@ -7,8 +7,7 @@ import { AppShell, EmptyState, PageHeader, Surface } from "@/components/ui";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext, isClubStaffRole } from "@/lib/club-server-context";
 import { membershipPresentation } from "@/lib/club-membership-presentation";
-import { formatClubMemberDisplayName } from "@/lib/club-member-directory";
-import { clubMembershipIsCurrent } from "@/lib/club-member-directory";
+import { clubMembershipHasExpiredActiveDates, clubMembershipIsCurrent, formatClubMemberDisplayName } from "@/lib/club-member-directory";
 import type { GraceExtensionContext } from "@/lib/club-payment-grace";
 import { type EditableCustomerProfile } from "@/components/club-member-profile-editor";
 import { type MembershipManagementDetail } from "@/components/club-membership-manager";
@@ -68,8 +67,7 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
     const emergency = emergencyResult.data && typeof emergencyResult.data === "object" ? emergencyResult.data as { name?: string | null; phone?: string | null } : undefined;
     const current = profile.memberships.find(item => clubMembershipIsCurrent(item.status, item.startsAt, item.endsAt))
       ?? profile.memberships.find(item => item.status === "paused");
-    const hasExpiredActiveMembership = profile.memberships.some(item => item.status === "active"
-      && Date.parse(item.startsAt) <= Date.now() && Boolean(item.endsAt && Date.parse(item.endsAt) <= Date.now()));
+    const hasExpiredActiveMembership = profile.memberships.some(item => clubMembershipHasExpiredActiveDates(item.status, item.startsAt, item.endsAt));
     const currentPresentation = current ? membershipPresentation(current.productName, products.some(product => product.id === current.productId && product.isLifetime)) : undefined;
     const [safetyResult, householdResult] = customer ? await Promise.all([
       supabase.rpc("club_get_member_access_safety", { p_organisation_id: context.organisation.id, p_customer_id: customer.id, p_location_id: null }),

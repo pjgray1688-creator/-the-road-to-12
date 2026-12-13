@@ -197,7 +197,7 @@ test("membership stays one cross-site Madhouse plan; home gym is optional prefer
   assert.match(joinForm, /Home gym.*optional/s);
   assert.match(joinForm, /every Madhouse membership includes Rotherham and Carlton/i);
   assert.match(joinForm, /Madhouse membership plan/i);
-  assert.match(joinAction, /p_home_location_id: input\.locationId \?\? null/);
+  assert.match(joinAction, /p_home_location_id: input\.locationId \|\| null/);
   assert.match(migration, /club_start_membership_joining_optional_home_location/);
   assert.match(migration, /p\.duration_days>=365/);
   assert.match(migration, /Annual Madhouse joining fee is not configured/);

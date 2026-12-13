@@ -27,6 +27,13 @@ export type ClubDirectoryFilters = {
   arrearsUserIds: ReadonlySet<string>;
 };
 
+export function clubMembershipHasExpiredActiveDates(status: string | undefined, startsAt: string | undefined, endsAt: string | undefined, nowMs = Date.now()) {
+  if (status !== "active" || !startsAt || !endsAt) return false;
+  const start = Date.parse(startsAt);
+  const end = Date.parse(endsAt);
+  return Number.isFinite(start) && Number.isFinite(end) && start <= nowMs && end <= nowMs;
+}
+
 export function clubMembershipStatusMatches(status: string | undefined, filter: string, userId?: string, arrearsUserIds: ReadonlySet<string> = new Set()) {
   if (filter === "all") return true;
   if (filter === "arrears") return Boolean(userId && arrearsUserIds.has(userId));
