@@ -7,17 +7,20 @@ import { resolveClubOperationalContext } from "@/lib/club-server-context";
 import { validInvitationSecret } from "@/lib/madhouse-member-invitation-token";
 import { madhouseCustomerEmailAvailable } from "@/lib/notification-provider";
 import { serverSupabase } from "@/lib/supabase-server";
-
-const MADHOUSE_ORGANISATION_ID = "fa44592a-1593-4ad3-a621-63a4a4bcbceb";
+import { madhouseInvitationOrganisationId } from "@/lib/madhouse-invitation-tenant";
 
 export default async function MadhouseMemberActivationPage({ searchParams }: { searchParams?: Promise<{ org?: string }> }) {
   const params = await searchParams;
-  const organisationId = params?.org ?? MADHOUSE_ORGANISATION_ID;
+  const tenantOrganisationId = madhouseInvitationOrganisationId();
+  if (!tenantOrganisationId || (params?.org && params.org !== tenantOrganisationId)) {
+    return <AppShell className="module-page club-page"><PageHeader eyebrow="R12 CLUB · MEMBERS" title="Member activation" /><Surface><EmptyState title="Management access required">Member activation is unavailable for this organisation in the current environment.</EmptyState><AppNav /></Surface></AppShell>;
+  }
+  const organisationId = tenantOrganisationId;
   const supabase = await serverSupabase();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect(`/account?app=club&mode=signIn&next=${encodeURIComponent(`/club/members/activation?org=${MADHOUSE_ORGANISATION_ID}`)}`);
+  if (!user) redirect(`/account?app=club&mode=signIn&next=${encodeURIComponent(`/club/members/activation?org=${tenantOrganisationId}`)}`);
   const context = await resolveClubOperationalContext(supabase, user.id, organisationId);
-  if (!context || context.organisation.id !== MADHOUSE_ORGANISATION_ID || !["owner", "gym_admin"].includes(context.role)
+  if (!context || context.organisation.id !== tenantOrganisationId || !["owner", "gym_admin"].includes(context.role)
     || !(await context.repository.hasCapability(context.organisation.id, user.id, "members.link_account"))) {
     return <AppShell className="module-page club-page"><PageHeader eyebrow="R12 CLUB · MEMBERS" title="Member activation" /><Surface><EmptyState title="Management access required">Only authorised Madhouse management can preview or send existing-member activation invitations.</EmptyState></Surface><AppNav /></AppShell>;
   }

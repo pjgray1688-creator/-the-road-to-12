@@ -9,18 +9,19 @@ import { deliverNotification, madhouseCustomerEmailAvailable } from "@/lib/notif
 import { nudgeNotificationWorker } from "@/lib/notification-nudge";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { serverSupabase } from "@/lib/supabase-server";
+import { madhouseInvitationOrganisationId } from "@/lib/madhouse-invitation-tenant";
 
-const MADHOUSE_ORGANISATION_ID = "fa44592a-1593-4ad3-a621-63a4a4bcbceb";
 const INVITATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const OTP = /^\d{6}$/;
 
 async function currentInvitation(invitationId: string, token: string) {
   const secret = process.env.R12_MADHOUSE_MEMBER_INVITATION_TOKEN_SECRET;
-  if (!INVITATION_ID.test(invitationId) || !/^[a-f0-9]{64}$/i.test(token) || !validInvitationSecret(secret)) return null;
+  const tenantOrganisationId = madhouseInvitationOrganisationId();
+  if (!tenantOrganisationId || !INVITATION_ID.test(invitationId) || !/^[a-f0-9]{64}$/i.test(token) || !validInvitationSecret(secret)) return null;
   const admin = adminSupabase();
   const { data, error } = await admin.from("club_madhouse_member_activation_invitations")
     .select("id,organisation_id,invited_email,token_hash,status,expires_at")
-    .eq("id", invitationId).eq("organisation_id", MADHOUSE_ORGANISATION_ID).maybeSingle();
+    .eq("id", invitationId).eq("organisation_id", tenantOrganisationId).maybeSingle();
   if (error || !data || !["queued", "sent"].includes(data.status) || Date.parse(data.expires_at) <= Date.now()
     || !verifyMemberInvitationToken(invitationId, secret, data.token_hash)) return null;
   const email = typeof data.invited_email === "string" ? data.invited_email.trim().toLowerCase() : "";
@@ -89,11 +90,13 @@ export async function verifyMadhouseMemberActivationOtpAction(input: { invitatio
   } catch { return { ok: false as const, state: "not_accepted" as const }; }
 }
 async function authorised(organisationId: string) {
+  const tenantOrganisationId = madhouseInvitationOrganisationId();
+  if (!tenantOrganisationId || organisationId !== tenantOrganisationId) return { error: "The Madhouse organisation is not available in this environment." } as const;
   const client = await serverSupabase();
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { error: "Sign in with an authorised management account." } as const;
-  const context = await resolveClubOperationalContext(client, user.id, organisationId);
-  if (!context || context.organisation.id !== MADHOUSE_ORGANISATION_ID
+  const context = await resolveClubOperationalContext(client, user.id, tenantOrganisationId);
+  if (!context || context.organisation.id !== tenantOrganisationId
     || !["owner", "gym_admin"].includes(context.role)
     || !(await context.repository.hasCapability(context.organisation.id, user.id, "members.link_account"))) {
     return { error: "Only authorised Madhouse management can manage member invitations." } as const;
@@ -127,7 +130,7 @@ export async function sendMadhouseMemberInvitationsAction(input: { organisationI
       const token = deriveMemberInvitationToken(invitationId, secret);
       return { customerId, invitationId, tokenHash: hashMemberInvitationToken(token) };
     });
-    const { data, error } = await access.client.rpc("club_queue_madhouse_member_activation_invitations", { p_organisation_id: MADHOUSE_ORGANISATION_ID, p_entries: entries });
+    const { data, error } = await access.client.rpc("club_queue_madhouse_member_activation_invitations", { p_organisation_id: access.context.organisation.id, p_entries: entries });
     if (error || !data || typeof data !== "object") return { ok: false as const, error: error?.code === "54000" ? "The daily invitation limit has been reached. No new invitations were queued." : "The invitation batch could not be queued. Refresh the preview and try again." };
     const summary = data as { queued?: number; skipped?: number };
     if (Number(summary.queued ?? 0) > 0) nudgeNotificationWorker();

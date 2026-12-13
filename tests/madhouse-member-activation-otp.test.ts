@@ -11,7 +11,8 @@ test("activation OTP request revalidates the single-use Madhouse invitation befo
   const end = actions.indexOf("export async function verifyMadhouseMemberActivationOtpAction", start);
   const request = actions.slice(start, end);
   assert.match(request, /currentInvitation\(input\.invitationId, input\.token\)/);
-  assert.match(actions, /\.eq\("organisation_id", MADHOUSE_ORGANISATION_ID\)/);
+  assert.match(actions, /madhouseInvitationOrganisationId\(\)/);
+  assert.match(actions, /\.eq\("organisation_id", tenantOrganisationId\)/);
   assert.match(actions, /\["queued", "sent"\]\.includes\(data\.status\)/);
   assert.match(actions, /Date\.parse\(data\.expires_at\) <= Date\.now\(\)/);
   assert.match(actions, /verifyMemberInvitationToken\(invitationId, secret, data\.token_hash\)/);
