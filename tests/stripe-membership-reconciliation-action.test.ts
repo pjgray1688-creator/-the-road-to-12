@@ -6,6 +6,8 @@ const action = readFileSync("app/club/payments/stripe-reconciliation/actions.ts"
 const panel = readFileSync("components/stripe-membership-reconciliation-panel.tsx", "utf8");
 const page = readFileSync("app/club/payments/stripe-reconciliation/page.tsx", "utf8");
 const diagnostic = readFileSync("supabase/diagnostics/2026-12-03-stripe-identity-link-rpc-read-diagnostic.sql", "utf8");
+const membershipPayments = readFileSync("supabase/diagnostics/2026-12-13-madhouse-stripe-membership-payment-reconciliation-readonly.sql", "utf8");
+const bulkPrerequisites = readFileSync("supabase/diagnostics/2026-12-13-stripe-bulk-approval-prerequisites-readonly.sql", "utf8");
 
 test("Stripe membership read requires authorised Madhouse management and exact provider references", () => {
   assert.match(action, /\["owner", "gym_admin"\]\.includes\(context\.role\)/);
@@ -84,4 +86,27 @@ test("Stripe approval diagnostic is read-only and covers RPC, audit, grants, con
   assert.match(diagnostic, /provider_account_key/);
   assert.match(diagnostic, /conflicting_allocated_transactions/);
   assert.doesNotMatch(diagnostic, /\b(insert|update|delete|grant|revoke)\s+(into|set|on|all|select)/i);
+});
+
+test("historical payment candidates accept standalone legacy evidence without treating generic success as membership", () => {
+  assert.match(membershipPayments, /provider_account_key in \('madhouse_franchise','madhouse_products_services'\)/);
+  assert.match(membershipPayments, /source_membership_reference/);
+  assert.match(membershipPayments, /stripe_description/);
+  assert.match(membershipPayments, /legacy membership reference in Stripe description or metadata/);
+  assert.match(membershipPayments, /explicit membership description names the verified imported member/);
+  assert.match(membershipPayments, /verified_recurring_amount_minor/);
+  assert.match(membershipPayments, /related_refund_minor > 0/);
+  assert.match(membershipPayments, /related_dispute_rows > 0 or e\.charge_disputed_flag/);
+  assert.match(membershipPayments, /membership_purpose_evidence is null/);
+  assert.match(membershipPayments, /manual approval required/);
+  assert.doesNotMatch(membershipPayments, /when p\.invoice_reference is null then 'exclude/);
+  assert.doesNotMatch(membershipPayments, /^\s*(update|insert|delete|alter|create|grant)\b/im);
+});
+
+test("bulk approval Production prerequisites are explicitly checkable without assuming repository migrations ran", () => {
+  assert.match(bulkPrerequisites, /club_provider_customer_identity_links/);
+  assert.match(bulkPrerequisites, /club_link_verified_stripe_customer\(uuid,uuid,text,text,uuid,text,text\)/);
+  assert.match(bulkPrerequisites, /service_role_execute/);
+  assert.match(bulkPrerequisites, /pg_get_functiondef/);
+  assert.doesNotMatch(bulkPrerequisites, /^\s*(update|insert|delete|alter|create|grant)\b/im);
 });

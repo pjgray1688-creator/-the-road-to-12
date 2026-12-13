@@ -145,11 +145,13 @@ test("Stripe financial normalization treats Charges as canonical and retains ref
   const snapshot: StripeFinancialSnapshot = {
     account: "madhouse_products_services", customers: empty,
     paymentIntents: { ...empty, data: [
-      { id: "pi_paid", customer: "cus_a", invoice: "in_a", status: "succeeded", amount: 4500, amount_received: 4500, currency: "gbp", created: 100 },
+      { id: "pi_paid", customer: "cus_a", invoice: "in_a", status: "succeeded", amount: 4500, amount_received: 4500, currency: "gbp", created: 100,
+        description: "ClubManager monthly membership CM-123", metadata: { legacy_membership_reference: "CM-123" } },
       { id: "pi_failed", customer: "cus_b", status: "requires_payment_method", amount: 4500, currency: "gbp", created: 200 },
     ] },
     charges: { ...empty, data: [
-      { id: "ch_paid", customer: "cus_a", payment_intent: "pi_paid", amount: 4500, amount_refunded: 1000, currency: "gbp", paid: true, captured: true, created: 100, balance_transaction: "txn_paid" },
+      { id: "ch_paid", customer: "cus_a", payment_intent: "pi_paid", amount: 4500, amount_refunded: 1000, currency: "gbp", paid: true, captured: true, created: 100,
+        balance_transaction: "txn_paid", description: "Monthly membership CM-123", metadata: { member_id: "CM-123" } },
       { id: "ch_failed", customer: "cus_b", payment_intent: "pi_failed", amount: 4500, currency: "gbp", paid: false, failure_code: "card_declined", created: 200 },
     ] },
     refunds: { ...empty, data: [{ id: "re_a", charge: "ch_paid", payment_intent: "pi_paid", amount: 1000, currency: "gbp", status: "succeeded", created: 300, balance_transaction: "txn_refund" }] },
@@ -167,11 +169,33 @@ test("Stripe financial normalization treats Charges as canonical and retains ref
   assert.equal(rows[0].net_minor, 4390);
   assert.equal(rows[0].invoice_reference, "in_a");
   assert.equal(rows[0].payout_reference, "po_a");
+  assert.equal(rows[0].metadata.stripe_description, "Monthly membership CM-123");
+  assert.equal(rows[0].metadata.payment_intent_description, "ClubManager monthly membership CM-123");
+  assert.deepEqual(rows[0].metadata.stripe_metadata, { charge: { member_id: "CM-123" }, payment_intent: { legacy_membership_reference: "CM-123" } });
   assert.equal(rows[1].gross_minor, 0);
   assert.equal(rows[2].gross_minor, -1000);
   assert.equal(rows[2].provider_customer_reference, "cus_a");
   assert.equal(rows[3].event_kind, "dispute");
   assert.ok(!rows.some(row => row.provider_transaction_reference === "pi_paid" || row.provider_transaction_reference === "pi_failed"));
+});
+
+test("Stripe financial import retains bounded description and metadata evidence for membership-purpose review", () => {
+  const empty = { data: [], pages: 0, complete: true };
+  const snapshot: StripeFinancialSnapshot = {
+    account: "madhouse_products_services", customers: empty,
+    paymentIntents: { ...empty, data: [{ id: "pi_legacy", customer: "cus_legacy", status: "succeeded", amount: 2700,
+      amount_received: 2700, currency: "gbp", description: "ClubManager monthly membership CM-778",
+      metadata: { legacy_membership_reference: "CM-778" } }] },
+    charges: { ...empty, data: [{ id: "ch_legacy", customer: "cus_legacy", payment_intent: "pi_legacy", amount: 2700,
+      currency: "gbp", paid: true, captured: true, description: "Monthly membership CM-778", metadata: { member_id: "CM-778" } }] },
+    refunds: empty, disputes: empty, balanceTransactions: empty, payouts: empty, error: null,
+  };
+  const [row] = prepareStripeFinancialImport(snapshot);
+  assert.equal(row.provider_transaction_reference, "ch_legacy");
+  assert.equal(row.invoice_reference, null, "standalone PaymentIntents remain representable without an invoice");
+  assert.equal(row.metadata.stripe_description, "Monthly membership CM-778");
+  assert.equal(row.metadata.payment_intent_description, "ClubManager monthly membership CM-778");
+  assert.deepEqual(row.metadata.stripe_metadata, { charge: { member_id: "CM-778" }, payment_intent: { legacy_membership_reference: "CM-778" } });
 });
 
 test("paid automatic payout settlement reads attach payout evidence to the matching balance transaction", async () => {

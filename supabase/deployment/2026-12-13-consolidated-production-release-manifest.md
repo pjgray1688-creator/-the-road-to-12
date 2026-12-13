@@ -130,6 +130,22 @@ rollback;
 - **Collection handover:** do not enable R12 recurring collection initiation. Club Manager remains authoritative until the separately planned early-January handover and explicit approval.
 - **Doors:** keep all physical doors inactive. Rotherham may be considered only after at least seven full days from actual Member rollout and safety/resilience acceptance; Carlton installation remains out of scope.
 
+## Current integration and post-deployment checks
+
+- The consolidated candidate must include the invitation copy correction `c638dd1e1351791ff9c2e99c96aef4b4c6fa5c02` and the Stripe identity bulk workflow `d9daa60f04cbd510692136df69ff65363078fdd4` (or their descendants). Do not integrate `bc4ea1458914046d6efdb85d3857bb2980d130d1`; its replacement is pending.
+- The independent `r12-payment-acceptance` forward migration and ledger-registration correction is pending integration. Do not invent its filename/checksum, replay registered migrations, or deploy the final candidate until its reviewed replacement is supplied and merged. The bulk approval code and invitation correction can be reviewed independently of that migration.
+- Before first Production use of bulk approval, run `supabase/diagnostics/2026-12-13-stripe-bulk-approval-prerequisites-readonly.sql`. The exact `club_link_verified_stripe_customer(uuid,uuid,text,text,uuid,text,text)` RPC and `club_provider_customer_identity_links` table are runtime prerequisites. If they are absent or the function/grants differ, stop; do not infer installation from the release manifest. No additional SQL is needed if this read-only check confirms them.
+- Bulk customer identity reconciliation is independent of `MADHOUSE_PUBLIC_JOINING_ENABLED`, `R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED`, `R12_MEMBER_ACTIVATION_EMAILS_ENABLED`, `R12_GOCARDLESS_COLLECTIONS_ENABLED`, and the existing-member collection handover. Keep each at its current disabled/unset state. It requires manager authorization, current GET-only reads from both configured Stripe merchant accounts, and the existing audited service-role RPC.
+
+After the reviewed release is deployed (no action here authorizes deployment), use this acceptance order:
+
+1. Confirm the deployed commit and the bulk-approval prerequisite query result; verify each merchant's customer directory is complete and correctly account-bound.
+2. In Club, preview and select eligible Franchise matches, record the manager evidence/reason, approve all selected, and verify batch progress, partial failures/retries, identity links, and transaction customer associations. Repeat for Products & Services. Confirm no membership, subscription, charge, or access record was created by identity linking.
+3. Open the member invitation preview only; verify eligibility, secure activation links, approved subject/sender, and stable `https://app.r12.live` destination. Do not queue or send invitations before Peter approves the exact recipients and content.
+4. Send one fixed-recipient SMTP verification only after explicit approval. Confirm delivery and From/Reply-to identity before changing sender verification state.
+5. Activate one already eligible existing-member account using the normal approved activation flow; verify the existing membership and venue credentials remain intact and no new payment is required. Do not start legacy collection migration.
+6. Treat public joining as a separate, still-gated acceptance after Keenan's approved terms and privacy requirements are published and configured. Test only under the separately authorized Production joining window; do not enable it as part of this rollout.
+
 ## Exact Production configuration for the existing-member rollout
 
 The existing dedicated Madhouse SpaceMail profile is already present in Production Vercel metadata (`MADHOUSE_APPAREL_SMTP_*`); do not create another provider profile. The known non-secret profile values are `MADHOUSE_APPAREL_SMTP_HOST=mail.spacemail.com`, `MADHOUSE_APPAREL_SMTP_PORT=465`, and `MADHOUSE_APPAREL_SMTP_SECURE=true`. Keep its existing username/password secret values in Vercel. The R12 SpaceMail profile (`SMTP_*`) is also already present and should remain unchanged.
