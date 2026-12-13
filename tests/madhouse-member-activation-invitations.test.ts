@@ -91,6 +91,12 @@ test("hash-only tokens are single-invitation bound; outbox has explicit delivery
   assert.match(worker, /R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED/);
   assert.match(worker, /p_include_madhouse_member_invitations: includeMadhouseInvitations/);
   assert.match(worker, /club_get_madhouse_member_activation_delivery_context/);
+  const previewPage = readFileSync("app/club/staff/email-preview/page.tsx", "utf8");
+  const emailActions = readFileSync("app/club/staff/email-actions.ts", "utf8");
+  assert.match(previewPage, /renderNotification\(sample\)/);
+  assert.match(emailActions, /renderNotification\(\{ templateKey: sample\.templateKey/);
+  assert.match(worker, /renderNotification\(\{ templateKey: row\.template_key/);
+  for (const source of [previewPage, emailActions, worker]) assert.match(source, /madhouse_member_invitation/);
 });
 
 test("management sending requires explicit confirmation and worker configuration; member flow keeps Glow verification separate", () => {
@@ -128,10 +134,11 @@ test("management sending requires explicit confirmation and worker configuration
   assert.match(rendered.html, /max-width:600px/);
   assert.match(rendered.html, /madhouse-club-wide\.png/);
   assert.doesNotMatch(rendered.html, /brand\/r12-club-emblem\.png|>\s*\+\s*</);
-  assert.match(rendered.html, /alt="Madhouse Gym × R12"/);
-  assert.match(rendered.html, /<td align="left" style="padding:26px 20px 23px[^>]*>.*Madhouse joins R12/s);
-  assert.match(rendered.html, /Madhouse joins R12/);
-  assert.doesNotMatch(rendered.html, /MADHOUSE JOINS R12/);
+  assert.match(rendered.html, /<td align="center" style="padding:13px 18px 11px;background:#17131f;border-bottom:3px solid #8052d8"><h1[^>]*>MADHOUSE GYM<\/h1><img src="[^"]*madhouse-club-wide\.png" width="190" alt="Combined R12 and Madhouse Gym branding"[^>]*>/);
+  assert.match(rendered.html, /font-family:'Arial Black',Arial,Helvetica,sans-serif/);
+  assert.match(rendered.html, /Rotherham &amp; Carlton/);
+  assert.doesNotMatch(rendered.html, /Madhouse joins R12|MADHOUSE JOINS R12|R12 × MADHOUSE/);
+  assert.match(rendered.text, /^MADHOUSE GYM\nRotherham & Carlton\n\nHi Alex Member/);
   assert.match(rendered.html, /Rotherham &amp; Carlton/);
   assert.match(rendered.text, /Your current membership and payment arrangements remain unchanged\./);
   assert.match(rendered.text, /There is no additional charge to activate your R12 account/);
@@ -150,8 +157,8 @@ test("management sending requires explicit confirmation and worker configuration
   const approvedDoorCopy = "You'll notice a Gym Access section within your new app. Once our members have had time to get set up, we'll be switching on our new digital door access system, making it even easier to access the gym. We'll let you know when it's ready to use at your gym. Until then, continue accessing the gym as normal.";
   assert.ok(rendered.text.includes(approvedDoorCopy));
   assert.ok(rendered.html.replace(/&#39;/g, "'").includes(approvedDoorCopy));
-  assert.equal((rendered.text.match(/Madhouse joins R12/g) ?? []).length, 1);
-  assert.equal((rendered.html.match(/Madhouse joins R12/g) ?? []).length, 1);
+  assert.equal((rendered.text.match(/MADHOUSE GYM/g) ?? []).length, 1);
+  assert.equal((rendered.html.match(/MADHOUSE GYM/g) ?? []).length, 1);
   assert.equal((rendered.text.match(/Welcome to your new member app/g) ?? []).length, 1);
   assert.equal((rendered.html.match(/Welcome to your new member app/g) ?? []).length, 1);
   assert.match(rendered.text, /contact@madhousegym\.online/);
