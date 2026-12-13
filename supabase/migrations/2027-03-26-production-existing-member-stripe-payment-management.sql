@@ -98,8 +98,8 @@ begin
   if flow.state='pending' then update public.club_existing_member_payment_flows set state=next_state,stripe_setup_intent_id=case when p_event_type='setup_intent.canceled' then coalesce(stripe_setup_intent_id,p_provider_object_id) else stripe_setup_intent_id end,updated_at=now() where id=flow.id returning * into flow; end if;
   insert into public.club_existing_member_stripe_events(organisation_id,flow_id,stripe_event_id,event_type)
     values(flow.organisation_id,flow.id,p_stripe_event_id,p_event_type);
-  insert into public.club_audit_events(organisation_id,action,target_type,target_id,metadata)
-    values(flow.organisation_id,'membership_stripe_'||replace(p_event_type,'.','_'),'club_membership',flow.membership_id,
+  insert into public.club_audit_events(organisation_id,actor_user_id,action,target_type,target_id,metadata)
+    values(flow.organisation_id,flow.created_by,'membership_stripe_'||replace(p_event_type,'.','_'),'club_membership',flow.membership_id,
       jsonb_build_object('flow_id',flow.id,'state',flow.state,'access_changed',false,'collection_started',false));
   return jsonb_build_object('duplicate',false,'state',flow.state);
 end; $$;
@@ -251,8 +251,8 @@ begin
     update public.club_existing_member_payment_flows set state='paid',stripe_payment_intent_id=p_payment_intent_id,updated_at=now() where id=flow.id returning * into flow;
   else raise exception 'Stripe event type does not match the staged membership action' using errcode='22023'; end if;
   insert into public.club_existing_member_stripe_events(organisation_id,flow_id,stripe_event_id,event_type) values(flow.organisation_id,flow.id,p_stripe_event_id,p_event_type);
-  insert into public.club_audit_events(organisation_id,action,target_type,target_id,metadata)
-    values(flow.organisation_id,'membership_stripe_'||replace(p_event_type,'.','_'),'club_membership',flow.membership_id,jsonb_build_object('flow_id',flow.id,'action_kind',flow.action_kind,'state',flow.state,'amount_minor',case when flow.action_kind='obligation_payment' then flow.amount_minor else null end,'member_consent',case when flow.action_kind='card_setup' and p_event_type='setup_intent.succeeded' then jsonb_build_object('confirmed',true,'amount_minor',p_consent_amount_minor,'currency',p_consent_currency,'frequency',p_consent_frequency,'next_due_epoch',p_consent_next_due_epoch,'stripe_event_id',p_stripe_event_id) else null end,'access_changed',false));
+  insert into public.club_audit_events(organisation_id,actor_user_id,action,target_type,target_id,metadata)
+    values(flow.organisation_id,flow.created_by,'membership_stripe_'||replace(p_event_type,'.','_'),'club_membership',flow.membership_id,jsonb_build_object('flow_id',flow.id,'action_kind',flow.action_kind,'state',flow.state,'amount_minor',case when flow.action_kind='obligation_payment' then flow.amount_minor else null end,'member_consent',case when flow.action_kind='card_setup' and p_event_type='setup_intent.succeeded' then jsonb_build_object('confirmed',true,'amount_minor',p_consent_amount_minor,'currency',p_consent_currency,'frequency',p_consent_frequency,'next_due_epoch',p_consent_next_due_epoch,'stripe_event_id',p_stripe_event_id) else null end,'access_changed',false));
   return jsonb_build_object('duplicate',false,'state',flow.state,'membership_changed',false,'access_changed',false);
 end; $$;
 revoke all on function public.club_record_existing_member_stripe_event(uuid,text,text,timestamptz,text,text,text,text,text,text,text,text,integer,text,integer,text,text,bigint) from public,anon,authenticated;
@@ -260,6 +260,7 @@ grant execute on function public.club_record_existing_member_stripe_event(uuid,t
 
 
 do $postflight$
+declare expiry_definition text; event_definition text;
 begin
   if to_regprocedure('public.club_list_customer_existing_member_stripe_flows(uuid,uuid)') is null
      or to_regprocedure('public.club_prepare_existing_member_stripe_payment_method_replacement(uuid,uuid)') is null
@@ -275,6 +276,12 @@ begin
      or not has_function_privilege('authenticated','public.club_confirm_existing_member_stripe_payment_method_replacement(uuid,uuid,text)','execute')
      or not has_function_privilege('service_role','public.club_record_existing_member_stripe_event(uuid,text,text,timestamptz,text,text,text,text,text,text,text,text,integer,text,integer,text,text,bigint)','execute') then
     raise exception 'Existing-member Stripe RPC grants failed postflight';
+  end if;
+  expiry_definition:=pg_get_functiondef('public.club_record_existing_member_stripe_setup_expiry(uuid,text,text,text,text)'::regprocedure);
+  event_definition:=pg_get_functiondef('public.club_record_existing_member_stripe_event(uuid,text,text,timestamptz,text,text,text,text,text,text,text,text,integer,text,integer,text,text,bigint)'::regprocedure);
+  if position('actor_user_id' in expiry_definition)=0 or position('flow.created_by' in expiry_definition)=0
+     or position('actor_user_id' in event_definition)=0 or position('flow.created_by' in event_definition)=0 then
+    raise exception 'Existing-member Stripe setup/payment audits must identify the initiating staff actor';
   end if;
 end;
 $postflight$;
