@@ -360,6 +360,10 @@ begin
     'membership_period_revenue_minor',membership_revenue);
 end; $$;
 
+alter function public.club_record_stripe_join_financial_event(uuid,text,text,text) owner to postgres;
+revoke all on function public.club_record_stripe_join_financial_event(uuid,text,text,text) from public,anon,authenticated;
+grant execute on function public.club_record_stripe_join_financial_event(uuid,text,text,text) to service_role;
+
 do $postflight$
 declare v_definition text;
 begin
