@@ -8,6 +8,7 @@ begin
   if to_regclass('public.club_membership_join_requests') is null
      or to_regclass('public.club_organisations') is null
      or to_regclass('public.r12_schema_migrations') is null
+     or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_join_requests' and column_name='terms_accepted_at')
      or to_regprocedure('public.club_start_membership_joining(uuid,uuid,uuid,text,text,text,text,date,text,text,text,text,text,text,boolean,boolean,boolean,text,text)') is null
      or to_regprocedure('public.club_start_membership_joining_optional_home_location(uuid,uuid,uuid,text,text,text,text,date,text,text,text,text,text,text,boolean,boolean,boolean,text,text)') is null
      or to_regprocedure('public.club_record_existing_member_stripe_setup_expiry(uuid,text,text,text,text)') is null
@@ -20,20 +21,46 @@ $preflight$;
 -- Apply missing tenant routing and audit actor corrections without replacing
 -- installed function bodies or touching Stripe financial history imports.
 do $route_and_audit_correction$
-declare fn regprocedure; d text; original text;
+declare fn regprocedure; d text; original text; compact text; route_expr text;
 begin
   fn:=to_regprocedure('public.club_start_membership_joining(uuid,uuid,uuid,text,text,text,text,date,text,text,text,text,text,text,boolean,boolean,boolean,text,text)');
   d:=pg_get_functiondef(fn); original:=d;
   d:=replace(d,
     'when v_checkout=''monthly_recurring'' then ''card''',
     'when v_checkout=''monthly_recurring'' and v_slug=''madhouse-gym'' then ''card'' when v_checkout=''monthly_recurring'' then ''card_and_direct_debit''');
+  -- This replacement applies to both the UPDATE assignment and the INSERT
+  -- value. The directly corrected Production expression is already a no-op.
   d:=replace(d,
-    'recurring_provider=case when v_checkout=''monthly_recurring'' then ''stripe'' end',
-    'recurring_provider=case when v_checkout=''monthly_recurring'' then case when v_slug=''madhouse-gym'' then ''stripe'' else ''gocardless'' end end');
+    'case when v_checkout=''monthly_recurring'' then ''stripe'' end',
+    'case when v_checkout=''monthly_recurring'' and v_slug=''madhouse-gym'' then ''stripe'' when v_checkout=''monthly_recurring'' then ''gocardless'' end');
+  d:=replace(d,
+    'case when v_checkout=''monthly_recurring'' then case when v_slug=''madhouse-gym'' then ''stripe'' else ''gocardless'' end end',
+    'case when v_checkout=''monthly_recurring'' and v_slug=''madhouse-gym'' then ''stripe'' when v_checkout=''monthly_recurring'' then ''gocardless'' end');
+  -- Preserve customer consent on the join request as well as the customer
+  -- record. The acceptance input is validated before these branches execute.
+  d:=replace(d,
+    'location_id=p_location_id,status=v_status',
+    'location_id=p_location_id,terms_accepted_at=coalesce(terms_accepted_at,now()),status=v_status');
+  d:=replace(d,
+    'location_id,status,idempotency_key',
+    'location_id,terms_accepted_at,status,idempotency_key');
+  d:=replace(d,
+    'v_product.id,p_location_id,v_status',
+    'v_product.id,p_location_id,now(),v_status');
   if d not like '%v_slug=''madhouse-gym'' then ''card''%'
      or d not like '%v_checkout=''monthly_recurring'' then ''card_and_direct_debit''%'
-     or d not like '%then ''stripe'' else ''gocardless'' end end%' then
+     or d not like '%when v_checkout=''monthly_recurring'' then ''gocardless'' end%' then
     raise exception 'Could not preserve Madhouse Stripe and non-Madhouse GoCardless routing';
+  end if;
+  if position('terms_accepted_at=coalesce(terms_accepted_at,now())' in d)=0
+     or d not like '%location_id,terms_accepted_at,status,idempotency_key%'
+     or d not like '%p_location_id,now(),v_status%' then
+    raise exception 'Could not safely initialise join-request agreement acceptance on both paths';
+  end if;
+  compact:=regexp_replace(lower(d),'[[:space:]]+','','g');
+  route_expr:='casewhenv_checkout=''monthly_recurring''andv_slug=''madhouse-gym''then''stripe''whenv_checkout=''monthly_recurring''then''gocardless''end';
+  if (length(compact)-length(replace(compact,route_expr,'')))/length(route_expr)<2 then
+    raise exception 'Both UPDATE and INSERT recurring-provider assignments were not corrected';
   end if;
   if d is distinct from original then execute d; end if;
 
@@ -102,79 +129,20 @@ begin
 end;
 $annual_fee_correction$;
 
--- Saved annual requests cannot be repriced on retry. Inspect snapshot JSON
--- recursively without binding to one version-specific snapshot object shape.
-create or replace function public.club_madhouse_annual_offer_snapshot_inconsistent(p_snapshot jsonb,p_first_period_minor integer)
-returns boolean language sql immutable set search_path=pg_catalog,public as $$
-  with recursive nodes(value) as (
-    select coalesce(p_snapshot,'{}'::jsonb)
-    union all
-    select child.value from nodes n cross join lateral (
-      select e.value from jsonb_each(case when jsonb_typeof(n.value)='object' then n.value else '{}'::jsonb end) e
-      union all
-      select a.value from jsonb_array_elements(case when jsonb_typeof(n.value)='array' then n.value else '[]'::jsonb end) a
-    ) child
-  ), fields as (
-    select e.key,e.value from nodes n
-    cross join lateral jsonb_each(case when jsonb_typeof(n.value)='object' then n.value else '{}'::jsonb end) e
-  )
-  select exists(select 1 from fields f where
-    (f.key in ('joining_fee_minor','joiningFeeMinor') and case
-      when f.value::text ~ '^([0-9]+|"[0-9]+")$' then trim(both '"' from f.value::text)::numeric<>0 else true end)
-    or (f.key in ('upfront_amount_minor','upfrontAmountMinor','first_period_minor','firstPeriodMinor') and case
-      when f.value::text ~ '^([0-9]+|"[0-9]+")$'
-        then trim(both '"' from f.value::text)::numeric<>p_first_period_minor else true end));
-$$;
-revoke all on function public.club_madhouse_annual_offer_snapshot_inconsistent(jsonb,integer) from public,anon,authenticated;
-
-create or replace function public.club_guard_madhouse_annual_join_terms()
-returns trigger language plpgsql security definer set search_path=pg_catalog,public as $$
-declare old_row jsonb; new_row jsonb; snapshot_key text; snapshot_value jsonb;
-begin
-  if not exists(select 1 from public.club_organisations o where o.id=new.organisation_id and o.slug='madhouse-gym')
-     then return new; end if;
-  new_row:=to_jsonb(new);
-  if tg_op='UPDATE' and old.checkout_kind='annual_one_off' and old.organisation_id=new.organisation_id then
-    if old.joining_fee_minor is distinct from 0
-       or old.upfront_amount_minor is distinct from old.first_period_minor then
-      raise exception 'Existing Madhouse annual attempt has different saved payment terms; create a reviewed new attempt' using errcode='40001';
-    end if;
-    old_row:=to_jsonb(old);
-    for snapshot_key in select e.key from jsonb_each(new_row) e
-      where e.key ~* '((offer|promotion|promo).*snapshot|snapshot.*(offer|promotion|promo))' loop
-      if old_row->snapshot_key is distinct from new_row->snapshot_key then
-        raise exception 'Existing Madhouse annual offer snapshot cannot be changed during retry' using errcode='40001';
-      end if;
-    end loop;
-  end if;
-  if new.checkout_kind is distinct from 'annual_one_off' then return new; end if;
-  if new.joining_fee_minor is distinct from 0
-     or new.upfront_amount_minor is distinct from new.first_period_minor then
-    raise exception 'Madhouse annual joining must retain the agreed zero joining fee and original upfront amount' using errcode='40001';
-  end if;
-  for snapshot_key,snapshot_value in select e.key,e.value from jsonb_each(new_row) e
-    where e.key ~* '((offer|promotion|promo).*snapshot|snapshot.*(offer|promotion|promo))' loop
-    if public.club_madhouse_annual_offer_snapshot_inconsistent(snapshot_value,new.first_period_minor) then
-      raise exception 'Saved Madhouse annual offer snapshot conflicts with the agreed payment terms' using errcode='40001';
-    end if;
-  end loop;
-  return new;
-end;
-$$;
-revoke all on function public.club_guard_madhouse_annual_join_terms() from public,anon,authenticated;
-drop trigger if exists club_guard_madhouse_annual_join_terms on public.club_membership_join_requests;
-create trigger club_guard_madhouse_annual_join_terms before insert or update on public.club_membership_join_requests
-for each row execute function public.club_guard_madhouse_annual_join_terms();
-
 do $postflight$
-declare d text; compact text;
+declare d text; compact text; request_rpc text;
 begin
   d:=pg_get_functiondef('public.club_start_membership_joining(uuid,uuid,uuid,text,text,text,text,date,text,text,text,text,text,text,boolean,boolean,boolean,text,text)'::regprocedure);
   if position('terms_accepted_at=coalesce(terms_accepted_at,now())' in d)=0
      or position('v_slug=''madhouse-gym'' then ''card''' in d)=0
      or position('v_checkout=''monthly_recurring'' then ''card_and_direct_debit''' in d)=0
-     or position('then ''stripe'' else ''gocardless'' end end' in d)=0 then
+     or position('when v_checkout=''monthly_recurring'' then ''gocardless'' end' in d)=0 then
     raise exception 'Joining timestamp or tenant payment routing verification failed';
+  end if;
+  compact:=regexp_replace(lower(d),'[[:space:]]+','','g');
+  if compact !~ 'updatepublic\.club_membership_join_requestsset[^;]*location_id=p_location_id,terms_accepted_at=coalesce\(terms_accepted_at,now\(\)\),status=v_status'
+     or compact !~ 'insertintopublic\.club_membership_join_requests\([^)]*location_id,terms_accepted_at,status,idempotency_key\)values\([^;]*p_location_id,now\(\),v_status' then
+    raise exception 'Joining request terms acceptance timestamp is missing from UPDATE or INSERT';
   end if;
   d:=pg_get_functiondef('public.club_record_existing_member_stripe_setup_expiry(uuid,text,text,text,text)'::regprocedure);
   if position('actor_user_id' in d)=0 or position('flow.created_by' in d)=0 then
@@ -188,9 +156,13 @@ begin
   compact:=regexp_replace(lower(d),'[[:space:]]+','','g');
   if compact !~ 'v_joining_fee(:=|=)0;v_fee_configured(:=|=)false;'
      or d !~* 'promotion|offer'
-     or not exists(select 1 from pg_trigger where tgrelid='public.club_membership_join_requests'::regclass and tgname='club_guard_madhouse_annual_join_terms' and not tgisinternal)
-     or to_regprocedure('public.club_madhouse_annual_offer_snapshot_inconsistent(jsonb,integer)') is null then
-    raise exception 'Annual joining fee, promotion preservation or saved-term protection verification failed';
+     then
+    raise exception 'Annual joining fee correction or promotion preservation verification failed';
+  end if;
+  request_rpc:=lower(pg_get_functiondef('public.club_start_membership_joining_optional_home_location(uuid,uuid,uuid,text,text,text,text,date,text,text,text,text,text,text,boolean,boolean,boolean,text,text)'::regprocedure));
+  if request_rpc !~ 'joining fee changed after stripe checkout began'
+     or request_rpc !~ 'stripe_checkout_generation[[:space:]]*>[[:space:]]*0' then
+    raise exception 'Targeted existing annual joining-attempt protection is absent';
   end if;
 end;
 $postflight$;

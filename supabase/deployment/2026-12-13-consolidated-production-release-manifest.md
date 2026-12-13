@@ -96,7 +96,7 @@ with expected(migration_name, expected_checksum, release_role) as (values
   ('supabase/migrations/2027-03-03-madhouse-finance-reporting-rpcs.sql','dbfd5fe9103f5acd629379aa3e16fe8b70ad7890b6643bcd027a65e0d140fd23','CANDIDATE'),
   ('supabase/migrations/2027-03-12-existing-member-stripe-payment-workflows.sql','9fec86a8e942094fcb52b78ec02e4808fc5c0348ee16b847741d2500a3c259cc','ROLLOUT'),
   ('supabase/migrations/2027-03-26-production-existing-member-stripe-payment-management.sql','c685e2fe260a0b61192a3944760d233959560cf058747a13a36522dd3679d4fa','ROLLOUT'),
-  ('supabase/migrations/2027-03-28-production-madhouse-annual-terms-integrity.sql','f8b62208fbe8813d98207bdca2ba244a48d9e995903df90d98f8d0a2e6d12b5c','GATED_JOINING'),
+  ('supabase/migrations/2027-03-28-production-madhouse-annual-terms-integrity.sql','395a58c6c864423d7375c14ed7fe148a91b1eaa5f3b32a27735d1eee4ccaf98a','GATED_JOINING'),
   ('supabase/migrations/2027-03-16-club-memberships-manage-role-capability.sql','203e33efe4881b09e908f54b11a4ebeaf7a9edcb37aad775efa078dc5863342e','ROLLOUT'),
   ('supabase/migrations/2027-03-17-membership-management-detail-installed-schema-compat.sql','0ad7bf4a3fad499367b2980ae4b46c8c9e70b77365ed26959e4bf69591f2b916','ROLLOUT'),
   ('supabase/migrations/2027-03-18-customer-profile-details-installed-schema-compat.sql','dcb9af595be9f2cb1c9e8f189e33a9a31bc3f14abfe68183d78a5a8f74d3efa4','ROLLOUT'),
