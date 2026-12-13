@@ -96,7 +96,8 @@ test("hash-only tokens are single-invitation bound; outbox has explicit delivery
 test("management sending requires explicit confirmation and worker configuration; member flow keeps Glow verification separate", () => {
   assert.match(actions, /\["owner", "gym_admin"\]/);
   assert.match(actions, /R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED/);
-  assert.match(actions, /notificationTransportAvailable\(\)/);
+  assert.match(actions, /madhouseCustomerEmailAvailable\(\)/);
+  assert.match(worker, /madhouseCustomerEmailAvailable\(\)/);
   assert.match(actions, /nudgeNotificationWorker\(\)/);
   assert.match(readFileSync("app/club/staff/email-preview/page.tsx", "utf8"), /madhouse_member_invitation/);
   assert.match(readFileSync("components/club-email-preview.tsx", "utf8"), /Madhouse — existing member invitation/);

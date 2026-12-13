@@ -1,6 +1,7 @@
 import { appBaseUrlStatus } from "./site-url";
 import { inspectSmtpConfiguration } from "./smtp-config";
 import { stripeApiKeyMatchesMode } from "./stripe-merchant";
+import { madhouseCustomerEmailAvailable } from "./notification-provider";
 
 export type ReadinessState = "configured" | "missing" | "invalid" | "disabled" | "adapter_unavailable" | "external_verification_required";
 export type ReadinessCheck = { key: string; label: string; state: ReadinessState; detail: string };
@@ -41,6 +42,12 @@ export function launchReadiness(env: NodeJS.ProcessEnv = process.env): Readiness
   const smtp = inspectSmtpConfiguration(env);
   const emailProvider = env.R12_EMAIL_PROVIDER?.trim().toLowerCase();
   const emailState: ReadinessState = emailProvider !== "smtp" ? "missing" : smtp.state === "configured" ? "configured" : smtp.state;
+  const madhouseSmtp = inspectSmtpConfiguration(env, "apparel");
+  const madhouseSenderIdentityValid = env.MADHOUSE_APPAREL_EMAIL_FROM?.trim().toLowerCase() === "contact@madhousegym.online"
+    && env.MADHOUSE_APPAREL_EMAIL_FROM_NAME?.trim() === "Madhouse Gym";
+  const madhouseInvitationEmailState: ReadinessState = emailProvider !== "smtp" || madhouseSmtp.state === "missing" ? "missing"
+    : madhouseSmtp.state === "invalid" || !madhouseSenderIdentityValid ? "invalid"
+      : env.MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED === "true" ? "configured" : "disabled";
   const productionGoCardless = env.NODE_ENV === "production";
   const goCardlessChecks = (["CARLTON", "ROTHERHAM"] as const).flatMap((venue) => {
     const prefix = `GOCARDLESS_${venue}`;
@@ -74,6 +81,7 @@ export function launchReadiness(env: NodeJS.ProcessEnv = process.env): Readiness
     { key: "workerSchedules", label: "Scheduled worker configuration", state: "external_verification_required", detail: "Vercel Cron runs billing daily at 06:00 UTC and notifications daily at 06:15 UTC. Queueing important notifications also nudges the authenticated worker after the app response. Confirm Cron is enabled, CRON_SECRET is set, and the notification batch limits are suitable." },
     ...smtp.checks,
     { key: "emailProvider", label: "SMTP delivery provider", state: emailState, detail: emailProvider !== "smtp" ? "Set R12_EMAIL_PROVIDER=smtp to enable authenticated SMTP; no secrets are displayed here." : emailState === "configured" ? "SMTP settings are present and syntactically valid; provider connectivity and domain authentication are not tested." : `SMTP configuration is ${smtp.state}; see the checks above. Delivery fails closed until complete.` },
+    { key: "madhouseMemberInvitationEmail", label: "Madhouse member invitation sender", state: madhouseInvitationEmailState, detail: madhouseInvitationEmailState === "configured" ? "The verified Madhouse sender and its authenticated SMTP profile are configured; provider connectivity is not tested." : "Invitations require the Madhouse SMTP profile, verified contact@madhousegym.online sender, and display name Madhouse Gym. No invitation is queued until all checks pass." },
     { key: "memberActivationGate", label: "Member activation email release", state: env.R12_MEMBER_ACTIVATION_EMAILS_ENABLED === "true" ? "configured" : "disabled", detail: env.R12_MEMBER_ACTIVATION_EMAILS_ENABLED === "true" ? "Imported member activation intents are eligible for delivery by worker nudges and the daily safety sweep." : "Member activation emails are held in the outbox. Enable only after preview/test and launch approval." },
   ];
 }
