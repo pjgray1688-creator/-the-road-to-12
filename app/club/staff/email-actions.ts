@@ -6,8 +6,8 @@ import { resolveClubOperationalContext } from "@/lib/club-server-context";
 import { deliverNotification } from "@/lib/notification-provider";
 import { renderNotification, type NotificationTemplateKey } from "@/lib/notification-templates";
 import { sendMadhouseApparelVerificationEmail } from "@/lib/smtp-transport";
-import { MADHOUSE_ORGANISATION_ID } from "@/lib/madhouse-website-shop-mappings";
 import { siteUrl } from "@/lib/site-url";
+import { madhouseServerOrganisationId } from "@/lib/madhouse-server-tenant";
 
 const samples: Record<"staff_owner" | "staff_coach" | "member_activation" | "madhouse_member_invitation" | "madhouse_join_welcome", { templateKey: NotificationTemplateKey; payload: Record<string, unknown> }> = {
   staff_owner: { templateKey: "staff_invitation", payload: { name: "Keenan", email: "keenan@example.test", role: "owner", coachEnabled: true, organisationName: "Madhouse", venueNames: ["Rotherham", "Carlton"], expiresAt: "2026-11-14T12:00:00Z", grantId: "example-only" } },
@@ -39,11 +39,12 @@ export async function sendStaffEmailPreviewTest(input: { organisationId: string;
 /** Sends only a fixed-recipient SMTP verification message; it creates no order or outbox record. */
 export async function sendMadhouseApparelEmailVerificationTest(input: { organisationId: string }) {
   try {
-    if (input.organisationId !== MADHOUSE_ORGANISATION_ID) return { ok: false as const, error: "Choose the Madhouse organisation to test Apparel email." };
+    const tenantOrganisationId = madhouseServerOrganisationId();
+    if (!tenantOrganisationId || input.organisationId !== tenantOrganisationId) return { ok: false as const, error: "Choose the Madhouse organisation configured for this environment to test Apparel email." };
     const client = await serverSupabase();
     const { data: { user } } = await client.auth.getUser();
     if (!user) return { ok: false as const, error: "Sign in with authorised staff access." };
-    const context = await resolveClubOperationalContext(client, user.id, input.organisationId);
+    const context = await resolveClubOperationalContext(client, user.id, tenantOrganisationId);
     if (!context || !(await context.repository.hasCapability(context.organisation.id, user.id, "staff.permissions_manage"))) {
       return { ok: false as const, error: "Madhouse Apparel email verification is restricted to authorised staff managers." };
     }
