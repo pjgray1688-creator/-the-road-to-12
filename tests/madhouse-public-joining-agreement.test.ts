@@ -50,5 +50,5 @@ test("agreement acceptance is bound to the exact accepted content and queued wel
   assert.match(actions, /club_record_madhouse_join_agreement_snapshot/);
   assert.match(page, /Read the complete Madhouse membership agreement/);
   assert.match(page, /membershipTerms\.content/);
-  assert.match(consolidated, /2027-03-24-madhouse-join-agreement-email-snapshots\.sql/);
+  assert.match(consolidated, /2027-03-27-production-madhouse-join-agreement-email-snapshots\.sql/);
 });
