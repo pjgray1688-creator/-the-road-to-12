@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { deriveMemberInvitationToken, hashMemberInvitationToken, verifyMemberInvitationToken } from "../lib/madhouse-member-invitation-token";
+import { renderClubStaffEmailPreview } from "../lib/club-staff-email-preview";
 import { renderNotification } from "../lib/notification-templates";
 
 const migration = readFileSync(new URL("../supabase/migrations/2027-02-12-madhouse-member-self-service-activation-invitations.sql", import.meta.url), "utf8");
@@ -93,10 +94,16 @@ test("hash-only tokens are single-invitation bound; outbox has explicit delivery
   assert.match(worker, /club_get_madhouse_member_activation_delivery_context/);
   const previewPage = readFileSync("app/club/staff/email-preview/page.tsx", "utf8");
   const emailActions = readFileSync("app/club/staff/email-actions.ts", "utf8");
-  assert.match(previewPage, /renderNotification\(sample\)/);
-  assert.match(emailActions, /renderNotification\(\{ templateKey: sample\.templateKey/);
+  assert.match(previewPage, /renderClubStaffEmailPreview\(key, context\.organisation\.name\)/);
+  assert.match(emailActions, /renderClubStaffEmailPreview\(input\.sample\)/);
+  assert.match(emailActions, /subject: rendered\.subject, text: rendered\.text, html: rendered\.html/);
+  assert.match(previewPage, /subject: rendered\.subject/);
+  assert.match(previewPage, /html: rendered\.html/);
   assert.match(worker, /renderNotification\(\{ templateKey: row\.template_key/);
-  for (const source of [previewPage, emailActions, worker]) assert.match(source, /madhouse_member_invitation/);
+  assert.match(readFileSync("components/club-email-preview.tsx", "utf8"), /useState<Sample>\("madhouse_member_invitation"\)/);
+  assert.match(previewPage, /madhouse_member_invitation/);
+  assert.match(worker, /madhouse_member_invitation/);
+  assert.match(readFileSync("lib/club-staff-email-preview.ts", "utf8"), /madhouse_member_invitation: \{ templateKey: "madhouse_member_invitation"/);
 });
 
 test("management sending requires explicit confirmation and worker configuration; member flow keeps Glow verification separate", () => {
@@ -107,7 +114,7 @@ test("management sending requires explicit confirmation and worker configuration
   assert.match(actions, /nudgeNotificationWorker\(\)/);
   assert.match(readFileSync("app/club/staff/email-preview/page.tsx", "utf8"), /madhouse_member_invitation/);
   assert.match(readFileSync("components/club-email-preview.tsx", "utf8"), /Madhouse — existing member invitation/);
-  assert.match(readFileSync("app/club/staff/email-actions.ts", "utf8"), /madhouse_member_invitation/);
+  assert.match(readFileSync("app/club/staff/email-actions.ts", "utf8"), /renderClubStaffEmailPreview\(input\.sample\)/);
   const env = process.env as Record<string, string | undefined>;
   const previousFrom = env.MADHOUSE_APPAREL_EMAIL_FROM;
   const environmentKeys = ["NODE_ENV", "VERCEL_ENV", "R12_APP_BASE_URL"] as const;
@@ -116,9 +123,7 @@ test("management sending requires explicit confirmation and worker configuration
   env.VERCEL_ENV = "production";
   env.R12_APP_BASE_URL = "https://app.r12.live";
   env.MADHOUSE_APPAREL_EMAIL_FROM = "contact@madhousegym.online";
-  const rendered = renderNotification({ templateKey: "madhouse_member_invitation", payload: {
-    name: "Alex Member", maskedEmail: "p••••@gmail.com", activationUrl: `https://app.r12.live/member-hub/activate?invitation=${invitationId}#token=${deriveMemberInvitationToken(invitationId, secret)}`,
-  } });
+  const rendered = renderClubStaffEmailPreview("madhouse_member_invitation");
   assert.equal(rendered.cta, "ACTIVATE MY FREE R12 ACCOUNT");
   assert.equal(rendered.sender, "apparel");
   assert.equal(rendered.senderAddress, "contact@madhousegym.online");
@@ -134,12 +139,12 @@ test("management sending requires explicit confirmation and worker configuration
   assert.match(rendered.html, /max-width:600px/);
   assert.match(rendered.html, /madhouse-club-wide\.png/);
   assert.doesNotMatch(rendered.html, /brand\/r12-club-emblem\.png|>\s*\+\s*</);
-  assert.match(rendered.html, /<td align="center" style="padding:13px 18px 11px;background:#17131f;border-bottom:3px solid #8052d8"><h1[^>]*>MADHOUSE GYM<\/h1><img src="[^"]*madhouse-club-wide\.png" width="190" alt="Combined R12 and Madhouse Gym branding"[^>]*>/);
+  assert.equal(rendered.subject, "[TEST] Activate your Madhouse Gym Member App today!");
+  assert.match(rendered.html, /<h1[^>]*>MADHOUSE GYM<\/h1><div[^>]*>ROTHERHAM &amp; CARLTON<\/div><img src="[^"]*madhouse-club-wide\.png" width="164" alt="Combined R12 and Madhouse Gym branding"/);
   assert.match(rendered.html, /font-family:'Arial Black',Arial,Helvetica,sans-serif/);
-  assert.match(rendered.html, /Rotherham &amp; Carlton/);
-  assert.doesNotMatch(rendered.html, /Madhouse joins R12|MADHOUSE JOINS R12|R12 × MADHOUSE/);
-  assert.match(rendered.text, /^MADHOUSE GYM\nRotherham & Carlton\n\nHi Alex Member/);
-  assert.match(rendered.html, /Rotherham &amp; Carlton/);
+  assert.doesNotMatch(rendered.html, /Madhouse joins R12|MADHOUSE JOINS R12|R12 × MADHOUSE|MADHOUSE · ROTHERHAM · CARLTON/);
+  assert.match(rendered.text, /MADHOUSE GYM\nROTHERHAM & CARLTON\n\nHi Alex Member/);
+  assert.match(rendered.html, /Your gym just got an upgrade\.[\s\S]*Welcome to your new member app/);
   assert.match(rendered.text, /Your current membership and payment arrangements remain unchanged\./);
   assert.match(rendered.text, /There is no additional charge to activate your R12 account/);
   assert.match(rendered.text, /Book your classes/);
@@ -165,6 +170,16 @@ test("management sending requires explicit confirmation and worker configuration
   assert.match(rendered.text, /Madhouse Gym, Rotherham · Carlton/);
   assert.match(rendered.html, /madhousegym\.online/);
   assert.doesNotMatch(rendered.text, /Glow Zone identity verification/);
+  const selectedGenericActivation = renderClubStaffEmailPreview("member_activation");
+  assert.equal(selectedGenericActivation.subject, "[TEST] Activate your Madhouse Gym Member App today!");
+  assert.match(selectedGenericActivation.html, /<h1[^>]*>MADHOUSE GYM<\/h1><div[^>]*>ROTHERHAM &amp; CARLTON<\/div><img src="[^"]*madhouse-club-wide\.png" width="164"/);
+  assert.doesNotMatch(selectedGenericActivation.html, /R12 × MADHOUSE|MADHOUSE · ROTHERHAM · CARLTON/);
+  const genuineInvitation = renderNotification({ templateKey: "madhouse_member_invitation", payload: {
+    name: "Alex Member", maskedEmail: "a••••@example.test", activationUrl: `https://app.r12.live/member-hub/activate?invitation=${invitationId}#token=${deriveMemberInvitationToken(invitationId, secret)}`,
+  } });
+  assert.equal(genuineInvitation.subject, "Activate your Madhouse Gym Member App today!");
+  assert.match(genuineInvitation.html, /<h1[^>]*>MADHOUSE GYM<\/h1><div[^>]*>ROTHERHAM &amp; CARLTON<\/div><img src="[^"]*madhouse-club-wide\.png" width="164"/);
+  assert.doesNotMatch(genuineInvitation.html, /\[TEST\]|R12 × MADHOUSE|MADHOUSE · ROTHERHAM · CARLTON/);
   if (previousFrom === undefined) delete env.MADHOUSE_APPAREL_EMAIL_FROM;
   else env.MADHOUSE_APPAREL_EMAIL_FROM = previousFrom;
   for (const key of environmentKeys) {

@@ -4,20 +4,11 @@ import { randomUUID } from "node:crypto";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOperationalContext } from "@/lib/club-server-context";
 import { deliverNotification } from "@/lib/notification-provider";
-import { renderNotification, type NotificationTemplateKey } from "@/lib/notification-templates";
+import { renderClubStaffEmailPreview, type ClubStaffEmailPreviewKey } from "@/lib/club-staff-email-preview";
 import { sendMadhouseApparelVerificationEmail } from "@/lib/smtp-transport";
 import { MADHOUSE_ORGANISATION_ID } from "@/lib/madhouse-website-shop-mappings";
-import { siteUrl } from "@/lib/site-url";
 
-const samples: Record<"staff_owner" | "staff_coach" | "member_activation" | "madhouse_member_invitation" | "madhouse_join_welcome", { templateKey: NotificationTemplateKey; payload: Record<string, unknown> }> = {
-  staff_owner: { templateKey: "staff_invitation", payload: { name: "Keenan", email: "keenan@example.test", role: "owner", coachEnabled: true, organisationName: "Madhouse", venueNames: ["Rotherham", "Carlton"], expiresAt: "2026-11-14T12:00:00Z", grantId: "example-only" } },
-  staff_coach: { templateKey: "staff_invitation", payload: { name: "Luke", email: "luke@example.test", role: "trainer", coachEnabled: true, organisationName: "Madhouse", venueNames: ["Rotherham", "Carlton"], expiresAt: "2026-11-14T12:00:00Z", grantId: "example-only" } },
-  member_activation: { templateKey: "member_activation", payload: { name: "Alex", organisationName: "Madhouse", testMode: true } },
-  madhouse_member_invitation: { templateKey: "madhouse_member_invitation", payload: { name: "Alex Member", maskedEmail: "a••••@example.test", activationUrl: `${siteUrl()}/member-hub/activate?invitation=preview-only#token=preview-only`, testMode: true } },
-  madhouse_join_welcome: { templateKey: "madhouse_join_welcome", payload: { name: "Alex", productName: "Preview membership", amountMinor: 4900, joiningFeeMinor: 2200, firstPeriodMinor: 2700, currency: "GBP", checkoutKind: "monthly_recurring", termsVersion: "Approval pending", termsAcceptedAt: "2026-12-13T12:00:00Z", privacyNoticeUrl: "https://madhousegym.online/privacy", testMode: true } },
-};
-
-export async function sendStaffEmailPreviewTest(input: { organisationId: string; sample: keyof typeof samples; recipient: string }) {
+export async function sendStaffEmailPreviewTest(input: { organisationId: string; sample: ClubStaffEmailPreviewKey; recipient: string }) {
   try {
     const client = await serverSupabase();
     const { data: { user } } = await client.auth.getUser();
@@ -27,9 +18,7 @@ export async function sendStaffEmailPreviewTest(input: { organisationId: string;
     const recipient = input.recipient.trim().toLowerCase();
     const allowlist = (process.env.R12_EMAIL_TEST_RECIPIENTS ?? "").split(",").map(value => value.trim().toLowerCase()).filter(Boolean);
     if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(recipient) || !allowlist.includes(recipient)) return { ok: false as const, error: "Enter an address listed in R12_EMAIL_TEST_RECIPIENTS." };
-    const sample = samples[input.sample];
-    if (!sample) return { ok: false as const, error: "Choose a supported preview message." };
-    const rendered = renderNotification({ templateKey: sample.templateKey, payload: { ...sample.payload, testMode: true } });
+    const rendered = renderClubStaffEmailPreview(input.sample);
     const delivery = await deliverNotification({ id: randomUUID(), recipientEmail: recipient, sender: rendered.sender, senderName: rendered.senderName, senderAddress: rendered.senderAddress, replyTo: rendered.replyTo, subject: rendered.subject, text: rendered.text, html: rendered.html });
     if (!delivery.ok) return { ok: false as const, error: delivery.state === "unavailable" ? "Email provider is not configured; no test email was sent." : "Test email delivery failed. Check the protected worker/provider logs." };
     return { ok: true as const, message: "Clearly marked test email sent.", from: `${rendered.senderName} <${rendered.senderAddress}>`, subject: rendered.subject };
