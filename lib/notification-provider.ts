@@ -1,6 +1,7 @@
 import { siteUrl } from "./site-url";
 import { inspectSmtpConfiguration, type SmtpProfile } from "./smtp-config";
 import { sendSmtpMessage } from "./smtp-transport";
+import { isPreviewEmailRecipientAllowed } from "./preview-email-recipient-guard";
 
 export type NotificationSender = "members" | "billing" | "staff" | "privacy" | "apparel";
 
@@ -62,6 +63,9 @@ export function senderAddress(sender: NotificationSender) {
 
 /** Delivery is deliberately disabled unless a provider is explicitly configured. */
 export async function deliverNotification(_envelope: NotificationEnvelope): Promise<NotificationDelivery> {
+  if (!isPreviewEmailRecipientAllowed(_envelope.recipientEmail)) {
+    return { ok: false, state: "unavailable", code: "preview_recipient_not_authorized", message: "Preview email delivery is restricted to the approved test recipient allowlist.", retryable: false };
+  }
   if (_envelope.sender === "apparel") {
     const from = process.env.MADHOUSE_APPAREL_EMAIL_FROM?.trim() ?? "";
     if (process.env.MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED !== "true" || !/^[^\s@<>]+@madhousegym\.online$/i.test(from)) {
