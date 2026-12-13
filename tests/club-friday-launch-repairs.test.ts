@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { clubDirectoryMembershipStatus } from "../lib/club-member-directory";
+import { clubDirectoryMembershipStatus, clubMembershipIsCurrent, clubMembershipStatusMatches } from "../lib/club-member-directory";
 
 const correction = readFileSync("supabase/migrations/2027-02-10-madhouse-imported-membership-status-correction.sql", "utf8");
 const operations = readFileSync("supabase/migrations/2027-02-09-club-member-profile-membership-cash-operations.sql", "utf8");
@@ -14,8 +14,14 @@ test("directory distinguishes recent lapses from former records after two months
   assert.equal(clubDirectoryMembershipStatus("expired", "2026-09-18T23:00:00Z", now), "former");
   assert.equal(clubDirectoryMembershipStatus("expired", "2026-09-19T23:00:00Z", now), "lapsed");
   assert.equal(clubDirectoryMembershipStatus("expired", "2026-11-19T23:00:00Z", now), "lapsed");
-  assert.equal(clubDirectoryMembershipStatus("cancelled", "2026-11-19T23:00:00Z", now), "former");
-  assert.equal(clubDirectoryMembershipStatus("active", "2025-01-01", now), "active");
+  assert.equal(clubDirectoryMembershipStatus("cancelled", "2026-11-19T23:00:00Z", now), "cancelled");
+  assert.equal(clubDirectoryMembershipStatus("active", "2025-01-01", now), "expired");
+  assert.equal(clubDirectoryMembershipStatus("active", undefined, now, true), "lifetime");
+  assert.equal(clubMembershipStatusMatches("lifetime", "active"), true);
+  assert.equal(clubMembershipStatusMatches("cancelled", "cancelled"), true);
+  assert.equal(clubMembershipStatusMatches("expired", "expired"), true);
+  assert.equal(clubMembershipIsCurrent("active", "2026-01-01", "2025-01-01", now), false);
+  assert.equal(clubMembershipIsCurrent("active", "2026-01-01", "2027-01-01", now), true);
 });
 
 test("Madhouse correction is scoped, date-aware, and excludes blocked or historical rows", () => {
