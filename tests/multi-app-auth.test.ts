@@ -48,7 +48,7 @@ test("Glow Zone setup preserves records and grants no membership or credit", () 
   assert.match(runner, /2027-01-21-glow-customer-self-registration\.sql/);
   assert.match(action, /resolveGlowZoneCustomerContext/);
   assert.match(action, /user\?\.email_confirmed_at/);
-  assert.ok(action.indexOf('context.state === "ready"') < action.indexOf('client.rpc("club_glow_ensure_customer"'));
+  assert.ok(action.indexOf('context.state === "ready"') < action.indexOf('client.rpc("club_glow_ensure_customer_secure"'));
   assert.doesNotMatch(action, /ensureGlowZoneCustomerAction\(organisationId/);
   assert.match(setup, /useEffect/);
   assert.match(setup, /ensureGlowZoneCustomerAction\(\)/);
