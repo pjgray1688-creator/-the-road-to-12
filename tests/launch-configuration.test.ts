@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { appBaseUrlStatus } from "../lib/site-url";
 import { launchReadiness } from "../lib/launch-readiness";
+import { madhouseCustomerEmailAvailable } from "../lib/notification-provider";
 import { inspectSmtpConfiguration } from "../lib/smtp-config";
 import { verifyInternalWorkerAuth } from "../lib/internal-worker-auth";
 
@@ -87,6 +88,31 @@ test("SMTP configuration accepts an authenticated required-STARTTLS relay withou
   assert.equal(readiness.find(check => check.key === "smtpAuth")?.state, "configured");
   assert.equal(readiness.find(check => check.key === "emailProvider")?.state, "configured");
   assert.equal(readiness.find(check => check.key === "memberActivationGate")?.state, "disabled");
+});
+
+test("Madhouse member invitation readiness checks the branded sender and the SMTP profile that actually delivers it", () => {
+  const configured = env({
+    R12_EMAIL_PROVIDER: "smtp",
+    MADHOUSE_APPAREL_SMTP_HOST: "mail.spacemail.com", MADHOUSE_APPAREL_SMTP_PORT: "465", MADHOUSE_APPAREL_SMTP_SECURE: "true",
+    MADHOUSE_APPAREL_SMTP_USERNAME: "secret-user", MADHOUSE_APPAREL_SMTP_PASSWORD: "secret-password",
+    MADHOUSE_APPAREL_EMAIL_FROM: "contact@madhousegym.online", MADHOUSE_APPAREL_EMAIL_FROM_NAME: "Madhouse Gym",
+    MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED: "true",
+  });
+  assert.equal(madhouseCustomerEmailAvailable(configured), true);
+  assert.equal(launchReadiness(configured).find(check => check.key === "madhouseMemberInvitationEmail")?.state, "configured");
+
+  const genericOnly = env({
+    R12_EMAIL_PROVIDER: "smtp", SMTP_HOST: "mail.spacemail.com", SMTP_PORT: "465", SMTP_SECURE: "true",
+    SMTP_USERNAME: "r12-user", SMTP_PASSWORD: "r12-password",
+    MADHOUSE_APPAREL_EMAIL_FROM: "contact@madhousegym.online", MADHOUSE_APPAREL_EMAIL_FROM_NAME: "Madhouse Gym",
+    MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED: "true",
+  });
+  assert.equal(madhouseCustomerEmailAvailable(genericOnly), false);
+  assert.equal(launchReadiness(genericOnly).find(check => check.key === "madhouseMemberInvitationEmail")?.state, "missing");
+
+  assert.equal(madhouseCustomerEmailAvailable({ ...configured, MADHOUSE_APPAREL_EMAIL_FROM_NAME: "Madhouse Apparel" } as NodeJS.ProcessEnv), false);
+  assert.equal(madhouseCustomerEmailAvailable({ ...configured, MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED: "false" } as NodeJS.ProcessEnv), false);
+  assert.doesNotMatch(JSON.stringify(launchReadiness(configured)), /secret-user|secret-password/);
 });
 
 test("SMTP readiness distinguishes missing required config and malformed host, port, and TLS mode", () => {

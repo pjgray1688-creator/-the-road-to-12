@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { resolveClubOperationalContext } from "@/lib/club-server-context";
 import { hashMemberInvitationToken, deriveMemberInvitationToken, validInvitationSecret } from "@/lib/madhouse-member-invitation-token";
-import { notificationTransportAvailable } from "@/lib/notification-provider";
+import { madhouseCustomerEmailAvailable } from "@/lib/notification-provider";
 import { nudgeNotificationWorker } from "@/lib/notification-nudge";
 import { serverSupabase } from "@/lib/supabase-server";
 
@@ -26,7 +26,7 @@ function invitationDeliveryReady(secret: string | undefined) {
   return process.env.R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED === "true"
     && validInvitationSecret(secret)
     && Boolean(process.env.R12_NOTIFICATION_WORKER_SECRET?.trim() || process.env.CRON_SECRET?.trim())
-    && notificationTransportAvailable();
+    && madhouseCustomerEmailAvailable();
 }
 
 export async function sendMadhouseMemberInvitationsAction(input: { organisationId: string; customerIds: string[] }) {
