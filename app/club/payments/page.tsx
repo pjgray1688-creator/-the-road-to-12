@@ -14,6 +14,55 @@ import { ClubProviderTransactionHistory } from "@/components/club-provider-trans
 import { goCardlessFinancePeriodDate } from "@/lib/club-provider-finance";
 import type { ProviderFinanceTransaction } from "@/lib/club-provider-finance";
 import { categoryNetSales, financeTransactionsCsv, moneyMinor, sumGbpRefunds, summarizeCommercePayments, type FinanceExportRecord } from "@/lib/club-finance-dashboard";
+import { mapCommerceProduct } from "@/lib/supabase-club-repository";
+import { calculateStockValuation } from "@/lib/club-stock-valuation";
+
+async function loadPhysicalStockValuation(client: Awaited<ReturnType<typeof serverSupabase>>, organisationId: string, locationId?: string | null) {
+  const products: Array<ReturnType<typeof mapCommerceProduct> & { costExVatVerified: boolean }> = [];
+  const movements: Array<{ productId: string; quantity: number }> = [];
+  const pageSize = 1000;
+  for (let offset = 0; ; offset += pageSize) {
+    let query = client.from("club_commerce_products").select("*").eq("organisation_id", organisationId).order("id").range(offset, offset + pageSize - 1);
+    const { data, error } = await query;
+    if (error) throw error;
+    const page = data ?? [];
+    products.push(...page.map(item => {
+      const product = mapCommerceProduct(item);
+      const source = typeof product.media?.costSource === "string" ? product.media.costSource : "";
+      const costExVatVerified = product.supplierReference?.startsWith("supplier_product:") === true || /cost.{0,24}ex\s*vat|ex\s*vat.{0,24}cost/i.test(source);
+      return { ...product, costExVatVerified };
+    }));
+    if (page.length < pageSize) break;
+  }
+  for (let offset = 0; ; offset += pageSize) {
+    let query = client.from("club_stock_movements").select("location_id,product_id,quantity_delta").eq("organisation_id", organisationId).order("id").range(offset, offset + pageSize - 1);
+    if (locationId) query = query.eq("location_id", locationId);
+    const { data, error } = await query;
+    if (error) throw error;
+    const page = data ?? [];
+    movements.push(...page.map(item => ({ productId: item.product_id, quantity: item.quantity_delta })));
+    if (page.length < pageSize) break;
+  }
+  const quantities = new Map<string, number>();
+  for (const movement of movements) quantities.set(movement.productId, (quantities.get(movement.productId) ?? 0) + movement.quantity);
+  return calculateStockValuation(products, [...quantities].map(([productId, onHand]) => ({ productId, onHand })));
+}
+
+function StockValuationCard({ value, error }: { value?: ReturnType<typeof calculateStockValuation>; error: boolean }) {
+  const currency = (minor: number) => `£${(minor / 100).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return <Surface>
+    <div className="section-heading"><h2>Stock valuation</h2><span className="muted">Physical stock on hand · excludes supplier-held stock</span></div>
+    {error || !value ? <p role="alert">Physical stock valuation is unavailable. No values are inferred.</p> : <>
+      <div className="club-detail-row"><span>Stock value at cost<small>Verified catalogue costs, excluding VAT</small></span><strong>{value.missingCostProducts || value.unverifiedCostBasisProducts ? `Partial · ${currency(value.costValueMinor)}` : currency(value.costValueMinor)}</strong></div>
+      <div className="club-detail-row"><span>Potential retail value<small>VAT-exclusive; potential value only, not realised income</small></span><strong>{value.unknownVatProducts || value.incompleteRetailPriceProducts ? `Partial · ${currency(value.retailValueExVatMinor)}` : currency(value.retailValueExVatMinor)}</strong></div>
+      <div className="club-detail-row"><span>Potential gross profit</span><strong>{value.potentialGrossProfitMinor === undefined ? "Incomplete" : currency(value.potentialGrossProfitMinor)}</strong></div>
+      <div className="club-detail-row"><span>Potential gross margin</span><strong>{value.potentialGrossMarginPercent === undefined ? "Incomplete" : `${value.potentialGrossMarginPercent.toFixed(1)}%`}</strong></div>
+      {value.missingCostProducts || value.unverifiedCostBasisProducts || value.unknownVatProducts || value.negativeStockProducts || value.incompleteStockRecords || value.incompleteRetailPriceProducts
+        ? <p role="status" className="club-finance-warning">Valuation incomplete: {value.missingCostProducts ? `${value.missingCostProducts} stocked products have no cost price. ` : ""}{value.unverifiedCostBasisProducts ? `${value.unverifiedCostBasisProducts} cost prices have no verified VAT basis. ` : ""}{value.unknownVatProducts ? `${value.unknownVatProducts} stocked products have no explicitly supported VAT code; retail value is partial. ` : ""}{value.negativeStockProducts ? `${value.negativeStockProducts} products have negative recorded physical stock. ` : ""}{value.incompleteStockRecords ? `${value.incompleteStockRecords} stock records could not be matched to a catalogue product. ` : ""}{value.incompleteRetailPriceProducts ? `${value.incompleteRetailPriceProducts} products have an invalid retail price. ` : ""}Gross profit and margin are withheld when any required cost, VAT or stock data is unresolved.</p>
+        : <p className="muted">Values use variant-level physical movement balances, catalogue costs excluding VAT, and VAT-exclusive retail prices. Reserved quantities remain physical stock.</p>}
+    </>}
+  </Surface>;
+}
 
 export default async function ClubPaymentsPage({ searchParams }: { searchParams?: Promise<{ org?: string; from?: string; to?: string; location?: string; view?: string }> }) {
   const client = await serverSupabase();
@@ -165,9 +214,16 @@ export default async function ClubPaymentsPage({ searchParams }: { searchParams?
   const csv = financeTransactionsCsv(financeExportRows);
   const salesRows = transactionOrders.map(order => { const related = payments.filter(payment => payment.order_id === order.id); const routes = [...new Set(related.filter(payment => payment.method === "card").map(payment => merchantLabels[payment.stripe_merchant_entity ?? ""] ?? "Legacy/unverified Stripe route"))]; return { id: order.id, description: orderItems(order), createdAt: order.created_at, status: order.status, totalMinor: order.total_minor, paymentRoute: routes.join(", ") || undefined, canVoid: ["pending_payment", "draft"].includes(order.status) && order.channel === "staff_checkout" }; });
   const attemptRows = checkoutAttempts.map(order => { const related = payments.filter(payment => payment.order_id === order.id); const status = related.some(payment => payment.status === "failed") ? "Payment failed" : related.some(payment => payment.status === "pending") ? "Payment processing" : order.status; return { id: order.id, description: orderItems(order), createdAt: order.created_at, status, totalMinor: order.total_minor, canVoid: ["pending_payment", "draft"].includes(order.status) && order.channel === "staff_checkout" }; });
+  let stockValuation: ReturnType<typeof calculateStockValuation> | undefined;
+  let stockValuationError = false;
+  if (!attemptsOnly) {
+    try { stockValuation = await loadPhysicalStockValuation(client, context.organisation.id, locationId); }
+    catch (error) { stockValuationError = true; console.error("R12_STOCK_VALUATION_READ_FAILED", { code: error && typeof error === "object" && "code" in error ? String(error.code) : "UNKNOWN" }); }
+  }
   return <AppShell className="module-page club-page"><PageHeader title={attemptsOnly ? "Checkout attempts" : "Finance & sales"} /><ClubSectionNav organisation={context.organisation} role={context.role} contexts={context.availableContexts} />
     {!attemptsOnly && context.navigation.finance ? <Surface className="club-finance-reconcile-actions"><div><strong>Reconciliation</strong><span className="muted">Review provider evidence and exceptions directly.</span></div><a className="secondary" href={`/club/payments/stripe-reconciliation?org=${encodeURIComponent(context.organisation.id)}`}>Stripe reconciliation</a><a className="secondary" href={`/club/payments/gocardless-reconciliation?org=${encodeURIComponent(context.organisation.id)}`}>GoCardless reconciliation</a></Surface> : null}
     <Surface><form className="club-detail-row club-finance-filters" method="get"><input type="hidden" name="org" value={context.organisation.id}/>{attemptsOnly ? <input type="hidden" name="view" value="attempts"/> : null}<label>From<input type="date" name="from" defaultValue={from.slice(0,10)}/></label><label>To<input type="date" name="to" defaultValue={to.slice(0,10)}/></label><label>Location<select name="location" defaultValue={location ?? ""}><option value="">All locations</option>{locations.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label><button className="secondary" type="submit">Apply</button></form></Surface>
+    {!attemptsOnly ? <StockValuationCard value={stockValuation} error={stockValuationError}/> : null}
     {financeDataUnavailable ? <EmptyState title="Finance data unavailable">Commerce transaction history is unavailable. Other available reports remain visible below; check the reporting service status before relying on a combined total.</EmptyState> : null}
     {!attemptsOnly ? <><div className="club-profile-grid club-finance-kpis">{cards.map(card=><Surface key={card.title}><span className="eyebrow">{card.title}</span><h2>{card.value}</h2><details className="club-finance-metric-detail"><summary>Basis and limitations</summary><small className="club-finance-kpi-definition">{card.detail}</small>{card.title === "Products & Services net sales" ? <small className="club-finance-kpi-definition">{pAndSComparison ? `Previous equivalent period £${(previousPAndSSales!/100).toFixed(2)} · ${pAndSComparison.difference >= 0 ? "+" : "−"}£${(Math.abs(pAndSComparison.difference)/100).toFixed(2)}${pAndSComparison.percentage === undefined ? " · percentage unavailable (zero baseline)" : ` · ${pAndSComparison.percentage >= 0 ? "+" : ""}${pAndSComparison.percentage.toFixed(1)}%`}` : "Period comparison unavailable."}</small> : null}{card.title === "Glow Zone sales" ? <small className="club-finance-kpi-definition">{glowSalesComparison ? `Previous equivalent period £${(previousGlowSales!.amountMinor/100).toFixed(2)} · ${glowSalesComparison.difference >= 0 ? "+" : "−"}£${(Math.abs(glowSalesComparison.difference)/100).toFixed(2)}${glowSalesComparison.percentage === undefined ? " · percentage unavailable (zero baseline)" : ` · ${glowSalesComparison.percentage >= 0 ? "+" : ""}${glowSalesComparison.percentage.toFixed(1)}%`}` : "Period comparison unavailable."}</small> : null}</details></Surface>)}</div><div className="club-profile-grid club-finance-kpis club-finance-breakdowns">
       <Surface><span className="eyebrow">PRODUCTS &amp; SERVICES BREAKDOWN</span><p className="muted">Sales are classified from order origin and order-line or product evidence. A missing detailed retail category is included in Other products &amp; services. Merchant routing alone does not assign a shop category.</p>{pAndSCategoryRows?pAndSCategoryRows.length?pAndSCategoryRows.map(row=><div className="club-detail-row" key={row.category}><span>{({pt_transformation:"PT & Transformation",apparel:"Apparel",supplements:"Supplements",food_drink_consumables:"Food, drinks & consumables",classes:"Classes",other_products_services:"Other products & services",uncategorized:"Other products & services"} as Record<string,string>)[row.category??""]??"Other products & services"}<small>Sales less line refunds in selected period</small></span><strong>£{(Number(row.net_minor??0)/100).toFixed(2)}</strong></div>):<p className="muted">No order sales or refunds in this period.</p>:<p role="alert">Category reporting is unavailable. Category figures are not included.</p>}<small className="muted">{categoryPayload?.basis??"Period basis unavailable."}</small>{categoryPayload&&(Number(categoryPayload.unallocated_refunds_minor??0)>0||Number(categoryPayload.excluded_non_gbp_orders??0)>0)?<p role="status" className="club-finance-warning">Known exceptions: {Number(categoryPayload.unallocated_refunds_minor??0)>0?`£${(Number(categoryPayload.unallocated_refunds_minor)/100).toFixed(2)} of refunds lack line allocation. `:""}{Number(categoryPayload.excluded_non_gbp_orders??0)>0?`${categoryPayload.excluded_non_gbp_orders} non-GBP orders are shown separately.`:""}</p>:null}</Surface>
