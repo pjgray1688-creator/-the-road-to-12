@@ -513,7 +513,7 @@ test("Active Sports uses the direct weekly catalogue synchroniser", async () => 
   assert.match(action, /club_import_supplier_catalogue_v2/);
   assert.doesNotMatch(action, /club_enqueue_supplier_import_job/);
   assert.doesNotMatch(action, /runQueuedSupplierImportWorker/);
-  assert.doesNotMatch(action, /club_reconcile_active_sports/);
+  assert.match(action, /club_reconcile_active_sports_stock_exceptions/);
 });
 
 test("worker failure response preserves the original error value", () => {
