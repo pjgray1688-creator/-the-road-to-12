@@ -109,3 +109,42 @@ export function createStripeCommerceCheckoutSession(input: {
     return session;
   })();
 }
+
+/** Fixed approved one-off price-match checkout. Its amount is read from the
+ * server-owned request/order records; no client supplied amount is accepted. */
+export function createStripePriceMatchCheckoutSession(input: {
+  attemptId: string; orderId: string; requestId: string; userId: string; customerEmail: string;
+  productName: string; amountMinor: number; currency: string; successUrl: string; cancelUrl: string;
+}, fetcher?: typeof fetch) {
+  if (!input.attemptId || !input.orderId || !input.requestId || !input.userId || !input.customerEmail.includes("@")
+    || !input.productName.trim() || !Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0
+    || input.currency !== "GBP") throw new Error("Approved price-match checkout is invalid");
+  return (async () => {
+    const entity = "madhouse_products_services" as const;
+    const config = readStripeMerchantConfig(entity);
+    assertStripeLiveCheckoutEnabled(entity, config.mode);
+    await verifyStripeMerchantAccount(entity, fetcher);
+    const body = new URLSearchParams({
+      mode: "payment", success_url: input.successUrl, cancel_url: input.cancelUrl,
+      customer_creation: "always", customer_email: input.customerEmail, client_reference_id: input.attemptId,
+      "payment_method_types[0]": "card",
+      "line_items[0][price_data][currency]": "gbp",
+      "line_items[0][price_data][unit_amount]": String(input.amountMinor),
+      "line_items[0][price_data][product_data][name]": input.productName.slice(0, 250),
+      "line_items[0][quantity]": "1",
+      "metadata[merchant_entity]": entity, "metadata[payment_attempt_id]": input.attemptId,
+      "metadata[order_id]": input.orderId, "metadata[user_id]": input.userId,
+      "metadata[price_match_request_id]": input.requestId,
+      "payment_intent_data[metadata][merchant_entity]": entity,
+      "payment_intent_data[metadata][payment_attempt_id]": input.attemptId,
+      "payment_intent_data[metadata][order_id]": input.orderId,
+      "payment_intent_data[metadata][user_id]": input.userId,
+      "payment_intent_data[metadata][price_match_request_id]": input.requestId,
+    });
+    const session = await stripeMerchantRequest<StripeCommerceSession>(entity, "/checkout/sessions", {
+      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `r12-price-match-${input.attemptId}` }, body,
+    }, fetcher);
+    if (session.mode !== "payment" || !session.id || !session.url || session.amount_total !== input.amountMinor) throw new Error("Stripe returned a price-match session with an unexpected amount");
+    return session;
+  })();
+}

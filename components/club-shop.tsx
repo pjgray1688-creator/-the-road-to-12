@@ -18,6 +18,7 @@ import { ClubProductMedia } from "./club-product-media";
 import { canonicalMemberBrandName, filterMemberShopProducts, memberShopBrandOptions, MEMBER_SHOP_CATEGORIES, sortMemberShopProducts } from "@/lib/club-product-taxonomy";
 import { memberAvailabilityLabel, resolveMemberProductAvailability, supplierOrderable, type MemberAvailabilityState } from "@/lib/club-member-availability";
 import { applyPromotionRules, type PromotionLine, type PromotionRule } from "@/lib/club-promotions";
+import { ClubPriceMatchRequest } from "./club-price-match-request";
 
 const money = (minor: number) => `£${(minor / 100).toFixed(2)}`;
 const retailMoney = (minor: number) => minor > 0 ? `£${(minor / 100).toFixed(2)}` : "Price not set";
@@ -79,6 +80,7 @@ function ClubShopBase({ organisationId, userId, products, families = [], locatio
     const selectedBrand = canonicalMemberBrandName(brand);
     return <div className={`${styles.shop} ${styles.memberShop}`} style={{ "--club-accent": accent } as React.CSSProperties}>
       <div className={styles.memberShopTop}><div><span className="eyebrow">MEMBER SHOP</span><h2>Find something for your training</h2></div><button type="button" className={styles.cartButton} aria-label={`Open basket${basketQuantity ? `, ${basketQuantity} item${basketQuantity === 1 ? "" : "s"}` : ""}`} onClick={() => setCartOpen(true)}><ShoppingCartIcon />{basketQuantity ? <b>{basketQuantity}</b> : null}</button></div>
+      {!demoMode ? <ClubPriceMatchRequest organisationId={organisationId} products={products} locationId={locationId} /> : null}
       <section aria-label="Find products" className={styles.discovery}>
         <div className={styles.searchWithScan}><input aria-label="Search products" placeholder="Search products" value={query} onChange={event => setQuery(event.target.value)} /><button type="button" className={styles.scanButton} aria-label="Product barcode" onClick={() => void startCameraScan()} disabled={scanning}>{scanning ? "…" : <BarcodeScanIcon />}</button></div>
         <label className={styles.memberBrandSelect}>Brand<select aria-label="Filter products by brand" value={brand} onChange={event => setBrand(event.target.value)}><option value="">All brands</option>{selectableBrandOptions.map(option => <option value={option} key={option}>{option}</option>)}</select></label>
