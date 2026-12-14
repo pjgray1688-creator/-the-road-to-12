@@ -467,18 +467,20 @@ test("staff invitation previews use branded human role labels, access summary, e
   assert.equal(owner.sender, "staff"); assert.equal(owner.senderName, "R12 · Madhouse Staff"); assert.equal(owner.senderAddress, "staff@r12.live");
 });
 
-test("member activation uses the approved reassuring R12 × Madhouse copy in HTML and plain text", () => {
+test("Madhouse member activation uses the current gym-first branding and approved reassuring copy", () => {
   const member = renderNotification({ templateKey: "member_activation", payload: { name: "Alex", organisationName: "Madhouse", testMode: true } });
-  assert.equal(member.subject, "[TEST] Activate your R12 membership account");
+  assert.equal(member.subject, "[TEST] Activate your Madhouse Gym Member App today!");
   assert.match(member.text, /Your gym just got an upgrade\./);
   assert.match(member.text, /Your Madhouse membership is now on R12\./);
   assert.match(member.text, /You’re already a member — you’re not joining or paying again\./);
   assert.match(member.text, /ACTIVATE MY R12 ACCOUNT/);
   assert.match(member.text, /Already use R12\? Sign in\. New to R12\? Create an account with the same email address linked to your membership\./);
   assert.match(member.text, /Once you’re signed in, link your existing Madhouse membership\./);
-  assert.match(member.text, /Same gym\. Much smarter\./); assert.match(member.text, /Your club\. Your progress\./);
+  assert.match(member.text, /Same gym\. Much smarter\./);
   assert.match(member.destination, /\/member-hub\/link$/); assert.equal(member.destinationType, "R12 membership account link page");
-  assert.match(member.html, /ACTIVATE MY R12 ACCOUNT/); assert.match(member.html, /R12 × MADHOUSE/);
+  assert.match(member.html, /ACTIVATE MY R12 ACCOUNT/);
+  assert.match(member.html, /<h1[^>]*>MADHOUSE GYM<\/h1><div[^>]*>ROTHERHAM &amp; CARLTON<\/div><img src="[^"]*madhouse-club-wide\.png" width="164"/);
+  assert.doesNotMatch(member.html, /R12 × MADHOUSE|MADHOUSE · ROTHERHAM · CARLTON/);
   assert.doesNotMatch(member.text, /join now|buy now|subscription|membership id|phone|date of birth/i);
   assert.equal(member.sender, "apparel"); assert.equal(member.senderName, "Madhouse Gym"); assert.equal(member.senderAddress, "contact@madhousegym.online");
   assert.deepEqual(member.replyTo, { name: "Madhouse Gym", address: "contact@madhousegym.online" });
