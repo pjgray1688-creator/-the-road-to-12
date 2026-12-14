@@ -34,8 +34,31 @@ export async function syncActiveSportsCatalogueAction(input: { organisationId: s
   if (error) return { ok: false as const, error: "Import failed", diagnostic: { operation: "club_import_supplier_catalogue_v2", sqlState: error.code, message: error.message, ...(error.details ? { detail: error.details } : {}), ...(error.hint ? { hint: error.hint } : {}) } };
   const { data: linked, error: linkError } = await client.rpc("club_link_supplier_catalogue_to_commerce", { p_organisation_id: input.organisationId, p_supplier_name: "Active Sports" });
   if (linkError) return { ok: false as const, error: "Import failed", diagnostic: { operation: "club_link_supplier_catalogue_to_commerce", sqlState: linkError.code, message: linkError.message, ...(linkError.details ? { detail: linkError.details } : {}), ...(linkError.hint ? { hint: linkError.hint } : {}) } };
+  const stockActions = await client.rpc("club_reconcile_active_sports_stock_exceptions", { p_organisation_id: input.organisationId });
   const result = (data ?? {}) as Record<string, unknown>;
-  return { ok: true as const, updated: Number(linked?.updated ?? result.updated ?? 0), created: Number(linked?.created ?? result.created ?? 0), discontinued: Number(result.discontinued ?? 0), skipped: Number(result.invalid ?? 0), durationMs: Date.now() - started };
+  for (const path of ["/club", "/club/supplier-exceptions", "/club/shop", "/club/shop/supplier-catalogue", "/member-hub/shop"]) revalidatePath(path);
+  return { ok: true as const, updated: Number(linked?.updated ?? result.updated ?? 0), created: Number(linked?.created ?? result.created ?? 0), discontinued: Number(result.discontinued ?? 0), skipped: Number(result.invalid ?? 0), stockActionsCreated: !stockActions.error && stockActions.data && typeof stockActions.data === "object" ? Number((stockActions.data as Record<string,unknown>).created ?? 0) : null, durationMs: Date.now() - started };
+}
+
+export async function reconcileActiveSportsStockActions(input: { organisationId: string }) {
+  const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser();
+  if (!user) return { ok: false as const, error: "Sign in required." };
+  const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
+  if (!context || !(await resolveMadhouseSystemAdministratorContext(client,user,input.organisationId))) return { ok: false as const, error: "System Administration access required." };
+  const { data, error } = await client.rpc("club_reconcile_active_sports_stock_exceptions", { p_organisation_id: input.organisationId });
+  if (error) return { ok: false as const, error: "Current supplier stock could not be compared with open orders." };
+  revalidatePath("/club"); revalidatePath("/club/supplier-exceptions");
+  return { ok: true as const, created: Number((data as Record<string,unknown>)?.created ?? 0), windowStart: String((data as Record<string,unknown>)?.window_start ?? ""), windowEnd: String((data as Record<string,unknown>)?.window_end ?? "") };
+}
+
+export async function updateActiveSportsStockActionForm(formData: FormData) {
+  const organisationId=String(formData.get("organisationId") ?? ""); const actionId=String(formData.get("actionId") ?? "");
+  const note=String(formData.get("note") ?? ""); const alternative=String(formData.get("alternative") ?? ""); const resolve=formData.get("resolve")==="on";
+  const client=await serverSupabase(); const {data:{user}}=await client.auth.getUser(); if(!user) throw new Error("Sign in required.");
+  const context=await resolveClubOrganisationContext(client,user.id,organisationId); if(!context||!(await resolveMadhouseSystemAdministratorContext(client,user,organisationId))) throw new Error("System Administration access required.");
+  const {error}=await client.rpc("club_update_active_sports_stock_action",{p_action_id:actionId,p_note:note,p_alternative:alternative,p_resolve:resolve});
+  if(error) throw new Error("Stock exception action could not be saved.");
+  revalidatePath("/club"); revalidatePath("/club/supplier-exceptions");
 }
 
 export async function reconcileActiveSportsAction(input: { organisationId: string; csv: string; fileName: string; revision?: string; confirm?: boolean; duplicateChoices?: Record<string, number> }) {
@@ -55,8 +78,9 @@ export async function reconcileActiveSportsAction(input: { organisationId: strin
     const importRows = rows.map(row => ({ ...row, parentImageUrl: row.parentImageReference, variantImageUrl: row.variantImageReference, availabilityStatus: row.supplierStock, availabilityCheckedAt: row.availabilityCheckedAt, tradeCostExVatMinor: row.currentBoldTradeCostExVatMinor, suppliedVatRate: row.purchaseVatRate }));
     const { data, error } = await client.rpc("club_import_supplier_catalogue_v2", { p_organisation_id: input.organisationId, p_supplier_name: "Active Sports", p_file_name: input.fileName.slice(0, 200), p_rows: importRows, p_reconcile: false });
     if (error) return { ok: false as const, error: "Active Sports catalogue could not be imported." };
+    const stockActions = await client.rpc("club_reconcile_active_sports_stock_exceptions", { p_organisation_id: input.organisationId });
     for (const path of ["/club/products", "/club/shop", "/club/shop/supplier-catalogue", "/member-hub/shop"]) revalidatePath(path);
-    return { ok: true as const, summary: parsed.summary, duplicateGroups: parsed.duplicateGroups, comparison: { ...(data as Record<string, unknown>), applied: true, queued: false } as Record<string, unknown> };
+    return { ok: true as const, summary: parsed.summary, duplicateGroups: parsed.duplicateGroups, comparison: { ...(data as Record<string, unknown>), applied: true, queued: false, stockActionsCreated: !stockActions.error && stockActions.data && typeof stockActions.data === "object" ? Number((stockActions.data as Record<string,unknown>).created ?? 0) : null } as Record<string, unknown> };
   }
   return { ok: true as const, summary: parsed.summary, duplicateGroups: parsed.duplicateGroups, comparison: { applied: false, queued: false } as Record<string, number | string | boolean> };
 }

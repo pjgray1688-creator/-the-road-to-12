@@ -1,6 +1,8 @@
 {
   "crons": [
     { "path": "/api/internal/membership-billing-worker", "schedule": "0 6 * * *" },
-    { "path": "/api/internal/notification-worker", "schedule": "15 6 * * *" }
+    { "path": "/api/internal/notification-worker", "schedule": "15 6 * * *" },
+    { "path": "/api/internal/active-sports-cycle-worker", "schedule": "0 11,12 * * 2" },
+    { "path": "/api/internal/active-sports-stock-worker", "schedule": "0 7,8 * * 6" }
   ]
 }

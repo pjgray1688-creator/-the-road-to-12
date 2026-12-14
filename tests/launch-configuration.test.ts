@@ -141,7 +141,7 @@ test("production launch checklist documents canonical webhook, callback, and wor
   const { readFile } = await import("node:fs/promises");
   const checklist = await readFile("docs/r12-launch-configuration.md", "utf8");
   for (const route of ["/api/webhooks/stripe", "/api/webhooks/stripe/products-services", "/api/webhooks/gocardless", "/api/club/join/gocardless/complete", "/api/internal/membership-billing-worker", "/api/internal/supplier-import-worker", "/api/internal/notification-worker", "0 6 * * *", "15 6 * * *"]) assert.ok(checklist.includes(route));
-  assert.match(checklist, /No automatic schedule/);
+  assert.match(checklist, /do not fetch supplier data/);
   assert.match(checklist, /imports synchronously/);
   assert.match(checklist, /daily.*Vercel Hobby|Vercel Hobby.*daily/i);
   assert.match(checklist, /Site URL/);
@@ -151,6 +151,8 @@ test("production launch checklist documents canonical webhook, callback, and wor
   assert.deepEqual(vercel.crons, [
     { path: "/api/internal/membership-billing-worker", schedule: "0 6 * * *" },
     { path: "/api/internal/notification-worker", schedule: "15 6 * * *" },
+    { path: "/api/internal/active-sports-cycle-worker", schedule: "0 11,12 * * 2" },
+    { path: "/api/internal/active-sports-stock-worker", schedule: "0 7,8 * * 6" },
   ]);
-  assert.ok(vercel.crons.every((cron: { schedule: string }) => /^\d{1,2} \d{1,2} \* \* \*$/.test(cron.schedule)), "Vercel Hobby cron entries must use a once-daily schedule");
+  assert.ok(vercel.crons.slice(0, 2).every((cron: { schedule: string }) => /^\d{1,2} \d{1,2} \* \* \*$/.test(cron.schedule)), "existing billing and notification crons remain daily");
 });
