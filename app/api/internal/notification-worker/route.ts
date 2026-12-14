@@ -30,8 +30,6 @@ export async function GET(request: NextRequest) {
   let operation = "database_configuration";
   try {
     const client = admin();
-    const { error: healthRetentionError } = await client.rpc("club_purge_madhouse_health_screenings");
-    if (healthRetentionError) throw healthRetentionError;
     if (!r12TransportReady && !apparelSenderReady) {
       return NextResponse.json({ error: "Notification delivery is unavailable; no intents were claimed." }, { status: 503 });
     }
@@ -140,7 +138,7 @@ export async function GET(request: NextRequest) {
                 declarationTitle: String(declarationVersion?.title ?? "Health and Safety Declaration"), declarationVersion: String(declarationVersion?.version ?? ""), declarationBody: String(declarationVersion?.body ?? ""),
                 termsVersion: version, termsContent: content, termsAcceptedAt: new Date(acceptedAt).toISOString() }, deriveMadhouseHealthPdfPassword(userId, String(record.id)));
               attachments = pdfs.map(pdf => ({ filename: pdf.filename, contentType: "application/pdf" as const, content: pdf.content }));
-              const logs = pdfs.map(pdf => ({ organisation_id: orgId, user_id: userId, screening_record_id: record.id, document_kind: pdf.filename.startsWith("Completed PAR-Q") ? "parq" : pdf.filename.startsWith("Health and") ? "health_declaration" : "membership_terms", action: "email_attachment" }));
+              const logs = pdfs.map(pdf => ({ organisation_id: orgId, user_id: userId, screening_record_id: record.id, document_kind: pdf.filename.startsWith("Completed Exercise Readiness") ? "parq" : pdf.filename.startsWith("Health and") ? "health_declaration" : "membership_terms", action: "email_attachment" }));
               const { error: auditError } = await client.from("club_madhouse_health_document_access_log").insert(logs);
               if (auditError) throw auditError;
             } catch {

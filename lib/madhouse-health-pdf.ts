@@ -55,7 +55,7 @@ export async function createMadhouseHealthPdfs(context: HealthPdfContext, answer
   const advice = context.answers && Object.values(context.answers).some(answer => answer === "yes" || answer === "unsure")
     ? "Your answers indicated that you should seek appropriate medical advice before exercising. This screening is not a diagnosis or medical clearance."
     : "This screening is not medical clearance. Exercise within your abilities and seek advice if your health or circumstances change.";
-  const parq = await documentBuffer("Madhouse Gym Exercise Readiness Screening", [
+  const parq = await documentBuffer("Madhouse Gym Exercise Readiness Questionnaire", [
     { body: `Member: ${name}\nEmail: ${safeName(context.email)}\nCompleted: ${completed}\nScreening: ${context.screeningVersion}` },
     ...(!context.answers ? [{ heading: "Privacy", body: "This screening was completed privately. Your answers were not saved, so this copy cannot reproduce them." }] : []),
     ...answerSections,
@@ -70,7 +70,7 @@ export async function createMadhouseHealthPdfs(context: HealthPdfContext, answer
     { body: context.termsContent },
   ]);
   return [
-    { filename: "Completed PAR-Q.pdf", content: parq, encrypted: Boolean(answerPdfPassword) },
+    { filename: "Completed Exercise Readiness Questionnaire.pdf", content: parq, encrypted: Boolean(answerPdfPassword) },
     { filename: "Health and Safety Declaration.pdf", content: declaration, encrypted: false },
     { filename: "Membership Terms and Conditions.pdf", content: terms, encrypted: false },
   ];

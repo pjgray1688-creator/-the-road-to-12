@@ -26,7 +26,7 @@ test("health answers encrypt with user/version binding and fail closed on tamper
   assert.equal(validReadinessAnswers({ ...answers, unknown: "yes" }), false);
 });
 
-test("personalised PDFs contain the approved filenames and the PAR-Q attachment is encrypted", async () => {
+test("personalised PDFs use the original exercise-readiness name and encrypt the screening attachment", async () => {
   const docs = await createMadhouseHealthPdfs({
     name: "Test Member", email: "member@example.test", completedAt: "2026-12-14T12:00:00.000Z",
     screeningTitle: "Madhouse readiness screening", screeningVersion: "v1",
@@ -34,12 +34,13 @@ test("personalised PDFs contain the approved filenames and the PAR-Q attachment 
     declarationTitle: "Health, Safety and Exercise Declaration", declarationVersion: "v1", declarationBody: MADHOUSE_HEALTH_DECLARATION,
     termsVersion: "terms-v1", termsContent: "Approved terms content", termsAcceptedAt: "2026-12-14T12:00:00.000Z",
   }, "Strong-test-password-9284");
-  assert.deepEqual(docs.map(doc => doc.filename), ["Completed PAR-Q.pdf", "Health and Safety Declaration.pdf", "Membership Terms and Conditions.pdf"]);
+  assert.deepEqual(docs.map(doc => doc.filename), ["Completed Exercise Readiness Questionnaire.pdf", "Health and Safety Declaration.pdf", "Membership Terms and Conditions.pdf"]);
   assert.ok(docs.every(doc => doc.content.subarray(0, 5).toString() === "%PDF-"));
   assert.match(docs[0].content.toString("latin1"), /\/Encrypt/);
   assert.equal(docs[0].encrypted, true);
   assert.equal(docs[1].encrypted, false);
   assert.equal(docs[2].encrypted, false);
+  assert.doesNotMatch(docs[0].content.toString("latin1"), /PAR-Q\+/);
 });
 
 test("private screening copy does not imply that declined answers were retained", async () => {
@@ -98,4 +99,31 @@ test("health migration keeps answer storage and email attachment delivery off un
   assert.match(worker, /R12_MADHOUSE_HEALTH_DOCUMENT_EMAIL_ENABLED === "true"/);
   assert.match(worker, /policy\?\.encrypted_email_delivery_enabled === true/);
   assert.match(worker, /deriveMadhouseHealthPdfPassword/);
+  assert.doesNotMatch(migration, /join public\.club_madhouse_health_processing_policy policy on policy\.organisation_id=v\.organisation_id and policy\.health_collection_enabled/);
+  assert.match(migration, /if p_answers_stored and \(not v_policy\.health_collection_enabled or not v_policy\.encrypted_answer_storage_enabled/);
+  assert.match(migration, /club_withdraw_madhouse_health_answer_storage/);
+  assert.match(migration, /health\.superseded_answers_deleted/);
+  assert.match(worker, /Completed Exercise Readiness/);
+  assert.doesNotMatch(worker, /club_purge_madhouse_health_screenings/);
+  const cron = JSON.parse(readFileSync("vercel.json", "utf8")) as { crons: Array<{ path: string }> };
+  assert.ok(cron.crons.some(item => item.path === "/api/internal/health-retention-worker"));
+  const retentionWorker = readFileSync("app/api/internal/health-retention-worker/route.ts", "utf8");
+  assert.match(retentionWorker, /verifyInternalWorkerAuth/);
+  assert.match(retentionWorker, /club_purge_madhouse_health_screenings/);
+});
+
+test("Member Shop card split uses the payment attempt hold/capture pipeline and canonical Products and Services route", async () => {
+  const { readFileSync } = await import("node:fs");
+  const action = readFileSync("app/club/shop/actions.ts", "utf8");
+  const migration = readFileSync("supabase/migrations/2026-12-15-madhouse-balance-card-split.sql", "utf8");
+  const webhook = readFileSync("supabase/migrations/2026-09-27-club-payment-attempts-split-tender.sql", "utf8");
+  const ui = readFileSync("components/club-shop.tsx", "utf8");
+  assert.match(action, /club_begin_stripe_commerce_split_attempt/);
+  assert.match(action, /external_amount_minor/);
+  assert.match(migration, /club_create_payment_attempt\(p_organisation_id,o\.id,p_balance_amount_minor,'card',o\.total_minor-p_balance_amount_minor/);
+  assert.match(migration, /stripe_merchant_entity='madhouse_products_services'/);
+  assert.match(webhook, /update public\.club_balance_holds set status='released'/);
+  assert.match(webhook, /status='captured'/);
+  assert.match(ui, /Balance \+ card/);
+  assert.match(ui, /hold is captured only after Stripe confirms/);
 });
