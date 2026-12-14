@@ -2,6 +2,8 @@
 -- administration to the two verified named system administrators.
 -- Existing capability behaviour remains the authority for every other
 -- organisation and every other operation.
+begin;
+
 create or replace function public.club_madhouse_system_administrator_allowed(
   p_organisation_id uuid,
   p_user_id uuid
@@ -159,3 +161,5 @@ begin
   end if;
 end;
 $$;
+
+commit;

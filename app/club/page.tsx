@@ -46,6 +46,7 @@ export default async function ClubPage({ searchParams }: { searchParams?: Promis
     const context = orgId ? contexts.find(item => item.organisation.id === orgId) : contexts.length === 1 ? contexts[0] : undefined;
     if (!context) return <AppShell className="module-page club-page"><PageHeader eyebrow="R12 CLUB" title="Choose your organisation" description="Select the gym workspace you want to use." />{contexts.length ? <Surface><div className={styles.quickGrid}>{contexts.map(item => <Link key={item.organisation.id} href={`/club?org=${encodeURIComponent(item.organisation.id)}`}><strong>{item.organisation.name}</strong><small>{roleLabel(item.role)} · Open workspace</small></Link>)}</div></Surface> : <EmptyState title="Club access required">Your account is not linked to an active Club organisation.</EmptyState>}</AppShell>;
     const systemAdminContext = await resolveMadhouseSystemAdministratorContext(supabase, user, context.organisation.id);
+    const systemAdministrator = Boolean(systemAdminContext);
     const theme = resolveOrganisationTheme(context.organisation);
     const role = context.role;
     const showMyAccess = context.organisation.id === MADHOUSE_PRODUCTION_ORGANISATION_ID;

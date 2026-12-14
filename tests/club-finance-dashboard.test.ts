@@ -80,7 +80,7 @@ test("Finance keeps headline evidence compact and exposes reconciliation before 
   assert.match(page, /GoCardless reconciliation/);
   assert.match(page, /Stripe reconciliation/);
   assert.match(page, /Pending payments/);
-  assert.match(page, /Failed payments/);
+  assert.match(page, /Failed payment attempts/);
   assert.match(page, /Recorded refunds/);
   assert.match(page, /club-provider-history/);
   assert.match(page, /Transaction history/);

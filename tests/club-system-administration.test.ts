@@ -14,9 +14,9 @@ test("named admins receive Management navigation while other gym roles do not in
   const nav = readFileSync("components/club-shell.tsx", "utf8");
   const home = readFileSync("app/club/page.tsx", "utf8");
   const management = readFileSync("app/club/more/page.tsx", "utf8");
-  assert.match(nav, /admin \|\| systemAdministrator/);
-  assert.match(home, /systemAdministrator=\{systemAdministrator\}/);
-  assert.match(management, /!admin && !systemAdminContext/);
+  assert.match(nav, /\(navigation\?\.management \?\? false\) \|\| systemAdministrator/);
+  assert.match(home, /systemAdministrator=\{Boolean\(systemAdminContext\)\}/);
+  assert.match(management, /!context\.navigation\.management && !systemAdminContext/);
   assert.match(management, /systemAdministrator=\{Boolean\(systemAdminContext\)\}/);
   assert.match(readFileSync("lib/club-system-administration.ts", "utf8"), /\["owner", "gym_admin", "gym_staff", "trainer"\]\.includes\(context\.role\)/);
 });
