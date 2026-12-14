@@ -34,12 +34,11 @@ export function AuthCallbackClient({ app, next, oauth = false, providerError }: 
         const lastName = String(metadata.last_name ?? metadata.family_name ?? "").trim();
         const fullName = String(metadata.full_name ?? metadata.name ?? [firstName, lastName].filter(Boolean).join(" ")).trim();
         if ((!metadata.first_name && firstName) || (!metadata.last_name && lastName) || (!metadata.display_name && fullName)) {
-          await supabase.auth.updateUser({ data: {
-            ...metadata,
-            ...(metadata.first_name || !firstName ? {} : { first_name: firstName }),
-            ...(metadata.last_name || !lastName ? {} : { last_name: lastName }),
-            ...(metadata.display_name || !fullName ? {} : { display_name: fullName }),
-          } }).catch(() => undefined);
+          const profileMetadata: Record<string, string> = {};
+          if (!metadata.first_name && firstName) profileMetadata.first_name = firstName.slice(0, 80);
+          if (!metadata.last_name && lastName) profileMetadata.last_name = lastName.slice(0, 80);
+          if (!metadata.display_name && fullName) profileMetadata.display_name = fullName.slice(0, 80);
+          await supabase.auth.updateUser({ data: profileMetadata }).catch(() => undefined);
         }
       }
       try { window.sessionStorage.removeItem("r12.pending-auth-email"); } catch {}
