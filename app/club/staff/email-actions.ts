@@ -5,6 +5,7 @@ import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOperationalContext } from "@/lib/club-server-context";
 import { deliverNotification } from "@/lib/notification-provider";
 import { renderNotification, type NotificationTemplateKey } from "@/lib/notification-templates";
+import { resolveMadhouseSystemAdministratorContext } from "@/lib/club-system-administration";
 
 const samples: Record<"staff_owner" | "staff_coach" | "member_activation", { templateKey: NotificationTemplateKey; payload: Record<string, unknown> }> = {
   staff_owner: { templateKey: "staff_invitation", payload: { name: "Keenan", email: "keenan@example.test", role: "owner", coachEnabled: true, organisationName: "Madhouse", venueNames: ["Rotherham", "Carlton"], expiresAt: "2026-11-14T12:00:00Z", grantId: "example-only" } },
@@ -18,7 +19,7 @@ export async function sendStaffEmailPreviewTest(input: { organisationId: string;
     const { data: { user } } = await client.auth.getUser();
     if (!user) return { ok: false as const, error: "Sign in with authorised staff access." };
     const context = await resolveClubOperationalContext(client, user.id, input.organisationId);
-    if (!context || !(await context.repository.hasCapability(context.organisation.id, user.id, "staff.permissions_manage"))) return { ok: false as const, error: "Staff email preview is restricted to authorised staff managers." };
+    if (!context || !(await resolveMadhouseSystemAdministratorContext(client,user,context.organisation.id))) return { ok: false as const, error: "Staff email preview is restricted to Peter Gray and Keenan Freer." };
     const recipient = input.recipient.trim().toLowerCase();
     const allowlist = (process.env.R12_EMAIL_TEST_RECIPIENTS ?? "").split(",").map(value => value.trim().toLowerCase()).filter(Boolean);
     if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(recipient) || !allowlist.includes(recipient)) return { ok: false as const, error: "Enter an address listed in R12_EMAIL_TEST_RECIPIENTS." };

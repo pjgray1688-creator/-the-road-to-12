@@ -91,18 +91,18 @@ test("Club venue context is explicit, role-aware and preserved in navigation", (
 
 test("owner Club navigation exposes the consolidated operational sections", () => {
   const shell = read("components/club-shell.tsx");
-  for (const label of ["Daily checks", "Inductions", "Members", "Shop", "GLOW ZONE", "Classes", "Finance", "My Work"]) {
+  for (const label of ["Operations", "Members", "Shop", "GLOW ZONE", "Classes", "Finance", "Management", "My Work"]) {
     assert.match(shell, new RegExp(`\\[\\"${label}\\"`));
   }
   assert.doesNotMatch(shell, /\[\"Payments\"/);
   assert.doesNotMatch(shell, /\[\"Locations\"/);
   assert.doesNotMatch(shell, /\[\"Staff\"/);
-  assert.doesNotMatch(shell, /club\/more/);
+  assert.match(shell, /club\/more/);
 });
 
 test("Club navigation maps lifecycle and administration routes to one primary section", () => {
   const shell = read("components/club-shell.tsx");
-  assert.ok(shell.includes('pathname.startsWith("/club/induction")') && shell.includes('? "Inductions"'));
+  assert.ok(shell.includes('pathname.startsWith("/club/induction")') && shell.includes('? "Operations"'));
   assert.doesNotMatch(shell, /pathname.startsWith\("\/club\/(locations|staff)\"\)/);
   assert.ok(shell.includes('pathname.startsWith("/club/payments")') && shell.includes('? "Finance"'));
   assert.ok(shell.includes("Boolean(link && link[0] === activeSection)"));
@@ -113,8 +113,8 @@ test("More and Members expose lower-frequency and lifecycle destinations", () =>
   const members = read("app/club/members/page.tsx");
   assert.ok(more.includes("/club/locations"));
   assert.ok(more.includes("/club/staff"));
-  assert.ok(more.includes("Manage venues and operational location settings"));
-  assert.ok(more.includes("Manage staff access and Club roles"));
+  assert.ok(more.includes("Manage venue and everyday operating details"));
+  assert.ok(more.includes("Manage staff access, invitations and roles"));
   assert.ok(members.includes("redirect"));
 });
 

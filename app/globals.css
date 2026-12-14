@@ -340,3 +340,4 @@
   .club-page .club-profile-grid h2{font-size:18px}
   .glow-hours>div>p{gap:7px;font-size:11px}
 }
+.club-classes-page{max-width:1080px;margin:0 auto;padding:calc(24px + env(safe-area-inset-top)) clamp(18px,4vw,38px) calc(34px + env(safe-area-inset-bottom))}

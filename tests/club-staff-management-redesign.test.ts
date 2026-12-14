@@ -57,11 +57,11 @@ test("pending invitations preserve resend and cancel actions with human delivery
   assert.doesNotMatch(page, /failure_code\)\}`/);
 });
 
-test("add staff, email preview, own permissions and owner controls are progressively disclosed", () => {
+test("staff invitations remain operational while email tests stay out of everyday staff tools", () => {
   assert.match(form, /<details className="staff-add">/);
   assert.match(form, /Send staff invite/);
   assert.match(form, /nextRole === "trainer"\) setCoachRequested\(true\)/);
-  assert.match(page, /Email preview \/ test/);
+  assert.doesNotMatch(page, /Email preview \/ test/);
   assert.match(page, /<details className="staff-own-permissions">/);
   assert.match(page, /context\.role === "owner" \? <details className="staff-owner-control">/);
   assert.match(page, /<ClubOwnerTransfer/);

@@ -7,13 +7,14 @@ import { ClubEmailPreview } from "@/components/club-email-preview";
 import { resolveClubOperationalContext } from "@/lib/club-server-context";
 import { serverSupabase } from "@/lib/supabase-server";
 import { renderNotification } from "@/lib/notification-templates";
+import { resolveMadhouseSystemAdministratorContext } from "@/lib/club-system-administration";
 
 export default async function ClubEmailPreviewPage({ searchParams }: { searchParams?: Promise<{ org?: string }> }) {
   const supabase = await serverSupabase();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/account?mode=signIn&next=%2Fclub%2Fstaff%2Femail-preview");
   const context = await resolveClubOperationalContext(supabase, user.id, (await searchParams)?.org);
-  if (!context || !(await context.repository.hasCapability(context.organisation.id, user.id, "staff.permissions_manage"))) return <AppShell className="module-page club-page"><PageHeader title="Email preview"/><EmptyState title="Management access required">Only authorised staff managers may preview or send allowlisted test emails.</EmptyState><AppNav /></AppShell>;
+  if (!context || !(await resolveMadhouseSystemAdministratorContext(supabase,user,context.organisation.id))) return <AppShell className="module-page club-page"><PageHeader title="System Administration"/><EmptyState title="Access restricted">Only Peter Gray and Keenan Freer can preview or send allowlisted test emails.</EmptyState><AppNav /></AppShell>;
   const samples = {
     staff_owner: { templateKey: "staff_invitation" as const, payload: { name: "Keenan", email: "keenan@example.test", role: "owner", coachEnabled: true, organisationName: context.organisation.name, venueNames: ["Rotherham", "Carlton"], expiresAt: "2026-11-14T12:00:00Z", grantId: "example-only", testMode: true } },
     staff_coach: { templateKey: "staff_invitation" as const, payload: { name: "Luke", email: "luke@example.test", role: "trainer", coachEnabled: true, organisationName: context.organisation.name, venueNames: ["Rotherham", "Carlton"], expiresAt: "2026-11-14T12:00:00Z", grantId: "example-only", testMode: true } },

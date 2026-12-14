@@ -80,7 +80,7 @@ export default async function ClubStaffPage({ searchParams }: { searchParams?: P
   return <AppShell className="module-page club-page staff-management-page">
     <PageHeader title="Staff" description="Manage staff access, roles and permissions." />
     <ClubSectionNav organisation={context.organisation} role={context.role} contexts={context.availableContexts} />
-    <div className="staff-page-actions"><ClubStaffAccessForm organisationId={context.organisation.id} locations={locations} /><Link className="secondary staff-email-link" href={`/club/staff/email-preview?org=${encodeURIComponent(context.organisation.id)}`}>Email preview / test</Link></div>
+    <div className="staff-page-actions"><ClubStaffAccessForm organisationId={context.organisation.id} locations={locations} /></div>
 
     <Surface>
       <div className="staff-section-heading"><div><span className="eyebrow">TEAM</span><h2>Active staff</h2></div><span className="staff-count">{activeStaff.length} active</span></div>

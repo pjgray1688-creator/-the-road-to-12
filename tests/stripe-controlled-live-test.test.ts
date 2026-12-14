@@ -80,8 +80,8 @@ test("amount and destination labels are fixed server values for only the two app
   assert.match(actions, /subscription \|\| session\.customer/);
   assert.match(page, /Authorised admin: create £1 \{merchant\.title\} hosted Checkout/);
   assert.match(page, /hasPlayReviewerEntitlement/);
-  assert.match(page, /\["owner", "gym_admin"\]\.includes\(context\.role\)/);
-  assert.match(actions, /\["owner", "gym_admin"\]\.includes\(context\.role\)/);
+  assert.match(page, /resolveMadhouseSystemAdministratorContext\(client, user,/);
+  assert.match(actions, /resolveMadhouseSystemAdministratorContext\(client, user,/);
   assert.match(actions, /LIVE_ENABLED === "true"/);
 });
 
@@ -142,8 +142,8 @@ test("webhooks reconcile the controlled test before normal fulfilment and keep c
   assert.ok(migrationManifest.indexOf("2027-01-18-controlled-stripe-live-tests.sql") < migrationManifest.indexOf("2027-01-19-controlled-stripe-live-test-admins.sql"));
 });
 
-test("only active Madhouse owner or gym admin roles can initiate/read results; ordinary staff and reviewers stay excluded", () => {
-  assert.match(actions, /resolveClubOrganisationContext\(client, user\.id, MADHOUSE_ORGANISATION_ID\)/);
+test("only the named active Madhouse system administrators can initiate/read results; other staff and reviewers stay excluded", () => {
+  assert.match(actions, /resolveMadhouseSystemAdministratorContext\(client, user, MADHOUSE_ORGANISATION_ID\)/);
   assert.match(actions, /context\.organisation\.id !== MADHOUSE_ORGANISATION_ID/);
   assert.match(actions, /hasPlayReviewerEntitlement\(user\)/);
   assert.match(adminMigration, /member\.active and member\.role in \('owner','gym_admin'\)/i);

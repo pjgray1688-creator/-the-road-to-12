@@ -13,7 +13,7 @@ test("stock and retail product lists use ten-row pagination", () => {
 test("shop sub-pages have Back to Shop and Promotions belongs to Finance", () => {
   assert.match(read("app/club/shop/balance/page.tsx"), /Back to Shop/);
   assert.match(read("app/club/shop/collections/page.tsx"), /Back to Shop/);
-  assert.match(read("app/club/shop/supplier-catalogue/page.tsx"), /Back to Shop/);
+  assert.match(read("app/club/shop/supplier-catalogue/page.tsx"), /Back to System Administration/);
   assert.doesNotMatch(read("components/club-shop-tabs.tsx"), />Promotions</);
   assert.match(read("app/club/payments/page.tsx"), /club\/promotions/);
   assert.match(read("app/club/payments/page.tsx"), /canManagePromotions/);

@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { hasPlayReviewerEntitlement } from "@/lib/play-reviewer";
-import { resolveClubOrganisationContext } from "@/lib/club-server-context";
+import { resolveMadhouseSystemAdministratorContext } from "@/lib/club-system-administration";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { serverSupabase } from "@/lib/supabase-server";
 import { siteUrl } from "@/lib/site-url";
@@ -16,8 +16,8 @@ async function startOwnerTest(entity: StripeMerchantEntity) {
   const client = await serverSupabase();
   const { data: { user } } = await client.auth.getUser();
   if (!user || hasPlayReviewerEntitlement(user)) redirect("/account?mode=signIn");
-  const context = await resolveClubOrganisationContext(client, user.id, MADHOUSE_ORGANISATION_ID);
-  if (!context || !["owner", "gym_admin"].includes(context.role) || context.organisation.id !== MADHOUSE_ORGANISATION_ID) redirect(failPath);
+  const context = await resolveMadhouseSystemAdministratorContext(client, user, MADHOUSE_ORGANISATION_ID);
+  if (!context || context.organisation.id !== MADHOUSE_ORGANISATION_ID) redirect(failPath);
 
   let checkoutUrl: string | undefined;
   let runId: string | undefined;

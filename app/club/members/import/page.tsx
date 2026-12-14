@@ -7,10 +7,12 @@ import { ClubPaymentReconciliationPreview } from "@/components/club-payment-reco
 import { ClubMemberActivationReadiness } from "@/components/club-member-activation-readiness";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext } from "@/lib/club-server-context";
+import { resolveMadhouseSystemAdministratorContext } from "@/lib/club-system-administration";
 
 export default async function ClubMemberImportPage({ searchParams }: { searchParams?: Promise<{ org?: string }> }) {
   const supabase=await serverSupabase(); const {data:{user}}=await supabase.auth.getUser(); if(!user) redirect("/account?mode=signIn"); const context=await resolveClubOrganisationContext(supabase,user.id,(await searchParams)?.org);
-  if(!context || !(await context.repository.hasCapability(context.organisation.id,user.id,"members.import"))) return <AppShell className="module-page club-page"><PageHeader title="Member import" description="Owner-authorised ClubManager migration." /><EmptyState title="Import access required">Only authorised owners or managers can stage a member migration.</EmptyState><AppNav/></AppShell>;
+  const systemAdmin = context ? await resolveMadhouseSystemAdministratorContext(supabase, user, context.organisation.id) : undefined;
+  if(!context || !systemAdmin || !(await context.repository.hasCapability(context.organisation.id,user.id,"members.import"))) return <AppShell className="module-page club-page"><PageHeader title="System Administration" description="Legacy membership migration is restricted." /><EmptyState title="Access restricted">Only Peter Gray and Keenan Freer can use this technical tool.</EmptyState><AppNav/></AppShell>;
   const products = await context.repository.listProducts(context.organisation.id, true);
   const membershipProducts = products.filter(product => product.kind === "membership" && !product.archivedAt).map(product => ({ id: product.id, name: product.name, isLifetime: product.isLifetime === true }));
   const readinessResult = await supabase.rpc("club_get_member_activation_readiness", { p_organisation_id: context.organisation.id });
