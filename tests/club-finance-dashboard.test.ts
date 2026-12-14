@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { categoryNetSales, financeTransactionsCsv, moneyMinor, providerStatusTotal, summarizeCommercePayments, sumGbpRefunds } from "../lib/club-finance-dashboard";
 
-test("category totals use integer net sales and can leave unclassified sales out", () => {
+test("category totals keep unclassified ordinary shop income and exclude only explicit categories", () => {
   const rows = [
     { category: "classes", sales_minor: 10_000, refund_minor: 1_250, net_minor: 8_750 },
     { category: "uncategorized", sales_minor: 2_000, refund_minor: 0, net_minor: 2_000 },
   ];
   assert.equal(categoryNetSales(rows), 10_750);
   assert.equal(categoryNetSales(rows, ["uncategorized"]), 8_750);
+  assert.equal(categoryNetSales(rows, ["membership"]), 10_750);
   assert.equal(categoryNetSales([{ ...rows[0], net_minor: 8_749 }]), undefined);
   assert.equal(categoryNetSales(undefined), undefined);
 });
@@ -19,6 +20,7 @@ test("provider received values include only provider-paid-out GBP records", () =
     { status: "paid_out", count: 1476, amount_minor: 3_948_644, currency: "GBP" },
     { status: "confirmed", count: 8, amount_minor: 24_700, currency: "GBP" },
     { status: "paid_out", count: 2, amount_minor: 9_999, currency: "USD" },
+    { status: "paid_out", count: 3, amount_minor: 50_000, currency: "GBP", r12_duplicate: true },
   ];
   assert.equal(providerStatusTotal(rows, "paid_out"), 3_948_644);
   assert.equal(providerStatusTotal(rows, "confirmed"), 24_700);
@@ -52,7 +54,7 @@ test("R12 receipts exclude wallet redemptions and non-GBP events from fresh cash
     {amount_minor:300,currency:"GBP",method:"card",status:"cancelled"},
     {amount_minor:800,currency:"USD",method:"card",status:"paid"},
   ]);
-  assert.deepEqual(result,{receivedMinor:5000,balanceRedemptionsMinor:2500,processingMinor:1000,failedMinor:700,cancelledMinor:300,otherCurrencyCount:1});
+  assert.deepEqual(result,{receivedMinor:5000,paidCashMinor:0,paidStripeMinor:5000,paidOtherMinor:0,balanceRedemptionsMinor:2500,processingMinor:1000,failedMinor:700,cancelledMinor:300,otherCurrencyCount:1});
   assert.equal(summarizeCommercePayments(undefined),undefined);
   assert.equal(sumGbpRefunds([{amount_minor:300,currency:"GBP"},{amount_minor:100,currency:"USD"}])?.amountMinor,300);
   assert.equal(sumGbpRefunds([{amount_minor:300}]),undefined);
@@ -60,12 +62,13 @@ test("R12 receipts exclude wallet redemptions and non-GBP events from fresh cash
 
 test("Finance reads the imported Stripe provider ledger through a finance-gated RPC", () => {
   const page=readFileSync("app/club/payments/page.tsx","utf8");
-  const migration=readFileSync("supabase/migrations/2027-03-03-madhouse-finance-reporting-rpcs.sql","utf8");
   assert.match(page,/rpc\("club_list_stripe_finance_transactions"/);
   assert.match(page,/STRIPE PROVIDER FINANCIAL HISTORY/);
-  assert.match(page,/Combined income is incomplete/);
-  assert.match(migration,/club_capability_allowed\(p_organisation_id,auth\.uid\(\),'finance\.view'\)/);
-  assert.match(migration,/t\.provider_type='stripe'/);
-  assert.match(migration,/t\.r12_duplicate/);
-  assert.match(migration,/revoke all on function public\.club_list_stripe_finance_transactions[^;]+ from public,anon,authenticated/);
+  assert.match(page,/Verified business income/);
+  assert.match(page,/unclassified amounts|Unresolved and excluded amounts/);
+  const correction=readFileSync("supabase/migrations/2026-12-14-madhouse-finance-classification-acceptance.sql","utf8");
+  assert.match(correction,/club_capability_allowed\(p_organisation_id,auth\.uid\(\),'finance\.view'\)/);
+  assert.match(correction,/t\.provider_type='stripe'/);
+  assert.match(correction,/source_duplicate/);
+  assert.match(correction,/revoke all on function public\.club_list_stripe_finance_transactions[^;]+ from public,anon,authenticated/);
 });
