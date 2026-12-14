@@ -224,7 +224,7 @@ returns jsonb language plpgsql security definer set search_path=pg_catalog,publi
 declare v_record public.club_madhouse_health_screening_records%rowtype; v_screen public.club_madhouse_health_screening_versions%rowtype;
   v_declaration public.club_join_health_declaration_versions%rowtype; v_terms public.club_madhouse_join_agreement_snapshots%rowtype; v_policy public.club_madhouse_health_processing_policy%rowtype;
 begin
-  if p_action not in ('view','download') then raise exception 'Invalid document access action' using errcode='22023'; end if;
+  if p_action is null or p_action not in ('view','download') then raise exception 'Invalid document access action' using errcode='22023'; end if;
   if auth.uid() is null or not exists(select 1 from auth.users where id=auth.uid() and email_confirmed_at is not null)
      or not exists(select 1 from public.club_membership_holders h join public.club_memberships m on m.id=h.membership_id
        join public.club_organisations o on o.id=m.organisation_id where h.user_id=auth.uid() and m.organisation_id=p_organisation_id
@@ -294,7 +294,9 @@ create or replace function public.club_withdraw_madhouse_health_answer_storage(p
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 declare r public.club_madhouse_health_screening_records%rowtype; changed integer:=0;
 begin
-  if auth.uid() is null or not exists(select 1 from public.club_madhouse_health_screening_records x where x.organisation_id=p_organisation_id and x.user_id=auth.uid()) then
+  if auth.uid() is null
+     or not exists(select 1 from public.club_organisations where id=p_organisation_id and slug='madhouse-gym' and active)
+     or not exists(select 1 from public.club_madhouse_health_screening_records x where x.organisation_id=p_organisation_id and x.user_id=auth.uid()) then
     raise exception 'Health screening record is unavailable' using errcode='42501';
   end if;
   update public.club_madhouse_health_screening_records set answers_stored=false,storage_consent_at=null,

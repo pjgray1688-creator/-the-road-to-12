@@ -17,7 +17,7 @@ $preflight$;
 create or replace function public.club_begin_stripe_commerce_split_attempt(
   p_organisation_id uuid,p_location_id uuid,p_items jsonb,p_balance_amount_minor integer,p_idempotency_key text
 ) returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
-declare order_result jsonb; o public.club_orders%rowtype; a jsonb; attempt public.club_payment_attempts%rowtype; item record; expected integer:=0;
+declare order_result jsonb; o public.club_orders%rowtype; a jsonb; attempt public.club_payment_attempts%rowtype; prior public.club_payment_attempts%rowtype; item record; expected integer:=0;
 begin
   if auth.uid() is null or nullif(btrim(p_idempotency_key),'') is null or length(p_idempotency_key)>160
      or p_balance_amount_minor is null or p_balance_amount_minor<0
@@ -26,6 +26,10 @@ begin
   end if;
   if not exists(select 1 from public.club_organisations where id=p_organisation_id and active and slug='madhouse-gym') then
     raise exception 'Madhouse shop is unavailable' using errcode='42501';
+  end if;
+  if exists(select 1 from public.club_customers c where c.organisation_id=p_organisation_id and c.user_id=auth.uid()
+      and coalesce((to_jsonb(c)->>'acceptance_test')::boolean,false)) then
+    raise exception 'Synthetic acceptance accounts cannot start paid purchases' using errcode='42501';
   end if;
   for item in select (value->>'product_id')::uuid product_id,(value->>'quantity')::integer quantity from jsonb_array_elements(p_items) loop
     if item.quantity is null or item.quantity<1 or item.quantity>50 or not exists(select 1 from public.club_commerce_products p
@@ -37,6 +41,26 @@ begin
     select expected+(p.sell_price_minor*item.quantity) into expected from public.club_commerce_products p
       where p.id=item.product_id and p.organisation_id=p_organisation_id;
   end loop;
+  select * into prior from public.club_payment_attempts
+    where organisation_id=p_organisation_id and idempotency_key=btrim(p_idempotency_key)||':stripe' for update;
+  if found then
+    select * into o from public.club_orders where id=prior.order_id and organisation_id=p_organisation_id for update;
+    if o.id is null or o.user_id is distinct from auth.uid()
+       or o.total_minor is distinct from prior.total_minor
+       or prior.balance_amount_minor is distinct from p_balance_amount_minor
+       or p_balance_amount_minor>=o.total_minor
+       or (select coalesce(jsonb_agg(jsonb_build_object('product_id',i.product_id,'quantity',i.quantity) order by i.product_id),'[]'::jsonb)
+           from public.club_order_items i where i.order_id=o.id)
+          is distinct from
+          (select coalesce(jsonb_agg(jsonb_build_object('product_id',(x->>'product_id')::uuid,'quantity',(x->>'quantity')::integer) order by (x->>'product_id')::uuid),'[]'::jsonb)
+           from jsonb_array_elements(p_items) x) then
+      raise exception 'Balance split idempotency key does not match its saved order' using errcode='23505';
+    end if;
+    return jsonb_build_object('order',to_jsonb(o),'attempt',to_jsonb(prior),
+      'lines',(select coalesce(jsonb_agg(jsonb_build_object('product_id',p.id,'stripe_product_id',p.stripe_product_id,
+        'stripe_price_id',p.stripe_price_id,'quantity',i.quantity,'unit_price_minor',i.unit_price_minor,'currency',o.currency) order by i.id),'[]'::jsonb)
+        from public.club_order_items i join public.club_commerce_products p on p.id=i.product_id and p.organisation_id=i.organisation_id where i.order_id=o.id));
+  end if;
   order_result:=public.club_create_commerce_order(p_organisation_id,p_location_id,null,'member_app','GBP',p_items,p_idempotency_key);
   select * into o from public.club_orders where id=(order_result->'order'->>'id')::uuid for update;
   if o.id is null or o.user_id is distinct from auth.uid() or o.status<>'pending_payment'

@@ -10,7 +10,8 @@ const shopAction=readFileSync("app/club/shop/actions.ts","utf8");
 const webhook=readFileSync("app/api/webhooks/stripe/products-services/route.ts","utf8");
 const shopPage=readFileSync("app/member-hub/shop/page.tsx","utf8");
 const passUi=readFileSync("components/madhouse-repeat-pass-purchase.tsx","utf8");
-const registration=readFileSync("supabase/deployment/2026-12-16-madhouse-repeat-pass-balance-ledger-registration.sql","utf8");
+const registration=readFileSync("supabase/deployment/2026-12-17-madhouse-integrated-launch-ledger-registration.sql","utf8");
+const memberSplitMigration=readFileSync("supabase/migrations/2026-12-15-madhouse-balance-card-split.sql","utf8");
 
 test("repeat pass entry is history-gated, exact-price, private-health-screened and hidden for active full memberships",()=>{
   assert.match(migration,/club_list_my_madhouse_repeat_pass_options/);
@@ -70,6 +71,37 @@ test("staff card split is authorised, reserves Balance, routes the card leg to P
   assert.match(migration,/v_credit>0/);
   assert.match(migration,/status in \('pending','paid','failed','expired','refunded','disputed','reversal_due'\)/);
   assert.match(migration,/status='reversal_due'/);
+});
+
+test("repeat-pass eligibility SQL compiles as a writable function and retries are checked before pending-state rejection",()=>{
+  const eligibility=migration.slice(migration.indexOf("create or replace function public.club_list_my_madhouse_repeat_pass_options"),migration.indexOf("create or replace function public.club_prepare_madhouse_repeat_pass"));
+  const prepare=migration.slice(migration.indexOf("create or replace function public.club_prepare_madhouse_repeat_pass"),migration.indexOf("create table if not exists public.club_balance_card_topup_attempts"));
+  assert.doesNotMatch(eligibility,/\bstable\b/i);
+  assert.doesNotMatch(eligibility,/\bfor\s+(update|share)\b/i);
+  assert.match(eligibility,/h\.customer_id=v_customer\)/);
+  assert.ok(prepare.indexOf("idempotency_key=btrim(p_idempotency_key) for update") < prepare.indexOf("v_check:=public.club_list_my_madhouse_repeat_pass_options"));
+  assert.match(migration,/v_customer\.user_id is null/);
+  assert.match(migration,/v_customer\.user_id is distinct from v_user/);
+  assert.match(migration,/acceptance_test/);
+});
+
+test("member and staff split checkout reuses the matching saved attempt before pending-attempt rejection",()=>{
+  const memberSplit=memberSplitMigration.slice(memberSplitMigration.indexOf("create or replace function public.club_begin_stripe_commerce_split_attempt"),memberSplitMigration.indexOf("revoke all on function public.club_begin_stripe_commerce_split_attempt"));
+  const staffSplit=migration.slice(migration.indexOf("create or replace function public.club_begin_staff_stripe_commerce_split_attempt"),migration.indexOf("revoke all on function public.club_list_my_madhouse_repeat_pass_options"));
+  assert.ok(memberSplit.indexOf("idempotency_key=btrim(p_idempotency_key)||':stripe' for update") < memberSplit.indexOf("club_create_commerce_order("));
+  assert.ok(staffSplit.indexOf("idempotency_key=btrim(p_idempotency_key) for update") < staffSplit.indexOf("club_create_commerce_order("));
+  assert.match(migration,/Staff card checkout idempotency key does not match its saved order/);
+  assert.match(memberSplitMigration,/Balance split idempotency key does not match its saved order/);
+});
+
+test("card top-up reversals preserve promotional credits and record any unrecovered customer-funded amount",()=>{
+  assert.match(migration,/v_customer_funded_available/);
+  assert.match(migration,/entry_type in \('top_up','refund'\) and amount_delta_minor>0/);
+  assert.doesNotMatch(migration,/entry_type in \('top_up','promotional_credit'\) and amount_delta_minor>0/);
+  assert.match(migration,/v_recoverable:=least\(v_reversal,v_balance,v_customer_funded_available\)/);
+  assert.match(migration,/reversal_due_minor=reversal_due_minor\+\(v_reversal-v_recoverable\)/);
+  assert.match(memberSplitMigration,/acceptance_test/);
+  assert.match(registration,/ACCEPTANCE_TEST/);
 });
 
 test("forward migration checksum and ledger registration are complete-path and checksum guarded",()=>{

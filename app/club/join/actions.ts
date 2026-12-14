@@ -7,6 +7,7 @@ import { assertGoCardlessConfiguration, createGoCardlessRedirectFlow, retrieveGo
 import { siteUrl } from "@/lib/site-url";
 import { createStripeCheckoutSession, retrieveStripeCheckoutSession } from "@/lib/stripe-join-provider";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
+import { assertMadhouseStripeEnvironment } from "@/lib/madhouse-payment-safety";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { serverSupabase } from "@/lib/supabase-server";
 import { MADHOUSE_PRODUCTION_ORGANISATION_ID, MADHOUSE_PUBLIC_JOINING_TEST_ORGANISATION_ID, isMadhousePublicJoiningTestRecipient, madhousePublicJoiningEnabled, madhousePublicJoiningMode, madhousePublicJoiningOrganisationId, madhousePublicJoiningRequested } from "@/lib/madhouse-public-joining";
@@ -223,6 +224,8 @@ export async function startMadhouseRepeatPassAction(input: { organisationId:stri
       const products=Array.isArray(data?.products)?data.products as Array<Record<string,unknown>>:[];
       if(options.error||data?.eligible!==true||!products.some(product=>product.id===input.productId)) return {ok:false,error:"This account is not eligible to buy that Madhouse pass."};
     }
+    const franchiseConfig=input.renewalOnly?undefined:readStripeMerchantConfig("madhouse_franchise");
+    if(franchiseConfig) assertMadhouseStripeEnvironment(input.organisationId,"madhouse_franchise",franchiseConfig.mode);
     const screening=await getCurrentMadhouseHealthScreening(input.organisationId);
     if(!screening) return {ok:false,error:"The current Madhouse screening is unavailable."};
     if(input.renewalOnly){
@@ -247,8 +250,8 @@ export async function startMadhouseRepeatPassAction(input: { organisationId:stri
     const request=prepared.data&&typeof prepared.data==="object"?((prepared.data as Record<string,unknown>).request as Record<string,unknown>|undefined):undefined;
     const requestId=String(request?.id??"");
     if(prepared.error||!requestId) return {ok:false,error:"This account is not eligible to buy that pass, or a previous purchase is still active."};
-    let provider=await prepareProvider(requestId,"stripe"); const config=readStripeMerchantConfig("madhouse_franchise");
-    if(config.mode==="test"&&process.env.VERCEL_ENV!=="preview"&&process.env.NODE_ENV==="production") throw new Error("Stripe test mode is restricted to Preview");
+    let provider=await prepareProvider(requestId,"stripe"); const config=franchiseConfig;
+    if(!config) throw new Error("Madhouse Franchise Stripe configuration is unavailable");
     if(provider.stripe_account_id&&provider.stripe_account_id!==config.accountId) throw new Error("Stripe account does not match the saved pass attempt");
     if(provider.stripe_checkout_session_id){
       const prior=await retrieveStripeCheckoutSession(provider.stripe_checkout_session_id);

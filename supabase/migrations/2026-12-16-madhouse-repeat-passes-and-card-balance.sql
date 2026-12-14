@@ -95,16 +95,20 @@ begin
 end; $$;
 
 create or replace function public.club_list_my_madhouse_repeat_pass_options(p_organisation_id uuid)
-returns jsonb language plpgsql stable security definer set search_path=pg_catalog,public as $$
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 declare v_user uuid:=auth.uid(); v_customer uuid; v_eligible boolean:=false; v_reason text;
 begin
   if v_user is null or not exists(select 1 from auth.users where id=v_user and email_confirmed_at is not null)
     or not exists(select 1 from public.club_organisations where id=p_organisation_id and active and lower(slug)='madhouse-gym') then
     return jsonb_build_object('eligible',false,'reason','account');
   end if;
-  select c.id into v_customer from public.club_customers c where c.organisation_id=p_organisation_id and c.user_id=v_user for share;
-  if v_customer is null or not exists(select 1 from public.club_membership_holders h where h.organisation_id=p_organisation_id and (h.user_id=v_user or h.customer_id=v_customer.id))
+  select c.id into v_customer from public.club_customers c where c.organisation_id=p_organisation_id and c.user_id=v_user;
+  if v_customer is null or not exists(select 1 from public.club_membership_holders h where h.organisation_id=p_organisation_id and (h.user_id=v_user or h.customer_id=v_customer))
     then return jsonb_build_object('eligible',false,'reason','history'); end if;
+  if exists(select 1 from public.club_customers c where c.id=v_customer and c.organisation_id=p_organisation_id
+      and coalesce((to_jsonb(c)->>'acceptance_test')::boolean,false)) then
+    return jsonb_build_object('eligible',false,'reason','synthetic_acceptance_test');
+  end if;
   if exists(select 1 from public.club_membership_holders h join public.club_memberships m on m.id=h.membership_id and m.organisation_id=h.organisation_id
       join public.club_products p on p.id=m.product_id and p.organisation_id=m.organisation_id
       where h.organisation_id=p_organisation_id and (h.user_id=v_user or exists(select 1 from public.club_customers c where c.id=h.customer_id and c.organisation_id=h.organisation_id and c.user_id=v_user)) and m.status='active'
@@ -151,9 +155,46 @@ declare v_user uuid:=auth.uid(); v_customer public.club_customers%rowtype; v_pro
 begin
   if v_user is null or nullif(btrim(p_idempotency_key),'') is null or length(p_idempotency_key)>160 then raise exception 'Pass purchase is unavailable' using errcode='22023'; end if;
   perform pg_advisory_xact_lock(hashtextextended(p_organisation_id::text||':'||v_user::text,0));
+  select * into v_request from public.club_membership_join_requests
+    where organisation_id=p_organisation_id and user_id=v_user and idempotency_key=btrim(p_idempotency_key) for update;
+  if found then
+    if not v_request.madhouse_repeat_pass or v_request.product_id is distinct from p_product_id then
+      raise exception 'Pass retry key does not match the purchase' using errcode='23505';
+    end if;
+    select * into v_customer from public.club_customers
+      where id=v_request.customer_id and organisation_id=p_organisation_id and user_id=v_user;
+    select * into v_product from public.club_products
+      where id=v_request.product_id and organisation_id=p_organisation_id;
+    if v_customer.id is null or v_product.id is null then
+      raise exception 'Saved pass purchase is incomplete' using errcode='23514';
+    end if;
+    return jsonb_build_object('request',to_jsonb(v_request),'product',to_jsonb(v_product),'customer',to_jsonb(v_customer));
+  end if;
+  select * into v_request from public.club_membership_join_requests
+    where organisation_id=p_organisation_id and user_id=v_user and madhouse_repeat_pass
+      and idempotency_key<>btrim(p_idempotency_key)
+      and status not in ('completed','cancelled','active')
+      and upfront_payment_state not in ('failed','cancelled','refunded')
+    order by created_at desc limit 1 for update;
+  if found then
+    if v_request.product_id is distinct from p_product_id then
+      raise exception 'Finish the existing Madhouse pass checkout before choosing another pass' using errcode='40001';
+    end if;
+    select * into v_customer from public.club_customers
+      where id=v_request.customer_id and organisation_id=p_organisation_id and user_id=v_user;
+    select * into v_product from public.club_products
+      where id=v_request.product_id and organisation_id=p_organisation_id;
+    if v_customer.id is null or v_product.id is null then
+      raise exception 'Saved pass purchase is incomplete' using errcode='23514';
+    end if;
+    return jsonb_build_object('request',to_jsonb(v_request),'product',to_jsonb(v_product),'customer',to_jsonb(v_customer));
+  end if;
   v_check:=public.club_list_my_madhouse_repeat_pass_options(p_organisation_id);
   if v_check->>'eligible'<>'true' or v_check->>'customer_id' is null then raise exception 'This account is not eligible to buy a Madhouse pass' using errcode='42501'; end if;
   select * into v_customer from public.club_customers where id=(v_check->>'customer_id')::uuid and organisation_id=p_organisation_id and user_id=v_user for update;
+  if coalesce((to_jsonb(v_customer)->>'acceptance_test')::boolean,false) then
+    raise exception 'Synthetic acceptance accounts cannot start paid purchases' using errcode='42501';
+  end if;
   select * into v_product from public.club_products p where p.id=p_product_id and p.organisation_id=p_organisation_id and p.kind='membership'
     and p.sellable and p.archived_at is null and p.billing<>'recurring' and p.duration_days in (1,7)
     and p.price_minor=case when p.duration_days=1 then 500 else 1200 end
@@ -164,11 +205,6 @@ begin
   if not found then raise exception 'The selected Madhouse pass is not currently available at its approved price' using errcode='22023'; end if;
   if not exists(select 1 from public.club_madhouse_health_screening_records r where r.organisation_id=p_organisation_id and r.user_id=v_user and r.completed_at>=now()-interval '365 days' and r.consent_withdrawn_at is null) then
     raise exception 'Complete the current exercise readiness screening before purchasing another pass' using errcode='42501'; end if;
-  select * into v_request from public.club_membership_join_requests where organisation_id=p_organisation_id and user_id=v_user and idempotency_key=btrim(p_idempotency_key) for update;
-  if found then
-    if not v_request.madhouse_repeat_pass or v_request.product_id<>p_product_id then raise exception 'Pass retry key does not match the purchase' using errcode='23505'; end if;
-    return jsonb_build_object('request',to_jsonb(v_request),'product',to_jsonb(v_product),'customer',to_jsonb(v_customer));
-  end if;
   select email into v_email from auth.users where id=v_user and email_confirmed_at is not null;
   if v_email is null then raise exception 'Confirm your account email before buying a pass' using errcode='42501'; end if;
   insert into public.club_membership_join_requests(organisation_id,user_id,customer_id,product_id,status,idempotency_key,
@@ -215,15 +251,27 @@ declare v_user uuid:=auth.uid(); v_customer public.club_customers%rowtype; v_acc
 begin
   if v_user is null or p_amount_minor not in (500,1000,2000,5000,10000) or nullif(btrim(p_idempotency_key),'') is null or length(p_idempotency_key)>160
     or not exists(select 1 from public.club_organisations where id=p_organisation_id and active and lower(slug)='madhouse-gym') then raise exception 'Balance top-up is unavailable' using errcode='22023'; end if;
-  v_staff:=public.club_capability_allowed(p_organisation_id,v_user,'payments.record_cash');
+  v_staff:=coalesce(public.club_capability_allowed(p_organisation_id,v_user,'payments.record_cash'),false);
   select * into v_customer from public.club_customers where id=p_customer_id and organisation_id=p_organisation_id for update;
-  if not found or (not v_staff and (v_customer.user_id<>v_user or not exists(select 1 from auth.users where id=v_user and email_confirmed_at is not null))) then raise exception 'Balance owner could not be verified' using errcode='42501'; end if;
+  if not found or v_customer.user_id is null
+    or (not v_staff and v_customer.user_id is distinct from v_user)
+    or coalesce((to_jsonb(v_customer)->>'acceptance_test')::boolean,false)
+    or not exists(select 1 from auth.users where id=v_customer.user_id and email_confirmed_at is not null) then
+    raise exception 'Balance owner could not be verified' using errcode='42501';
+  end if;
   select * into v_account from public.club_balance_accounts where organisation_id=p_organisation_id and customer_id=p_customer_id for update;
   if not found then insert into public.club_balance_accounts(organisation_id,customer_id,user_id,currency) values(p_organisation_id,p_customer_id,v_customer.user_id,'GBP') returning * into v_account; end if;
   if v_account.status<>'active' or v_account.currency<>'GBP' then raise exception 'Balance account is not available' using errcode='42501'; end if;
   select * into v_attempt from public.club_balance_card_topup_attempts where organisation_id=p_organisation_id and idempotency_key=btrim(p_idempotency_key) for update;
   if found then if v_attempt.customer_id<>p_customer_id or v_attempt.amount_minor<>p_amount_minor then raise exception 'Top-up retry does not match the saved request' using errcode='23505'; end if; return to_jsonb(v_attempt); end if;
-  if exists(select 1 from public.club_balance_card_topup_attempts where account_id=v_account.id and status='pending') then raise exception 'Finish or cancel the pending card top-up before starting another' using errcode='40001'; end if;
+ select * into v_attempt from public.club_balance_card_topup_attempts
+   where account_id=v_account.id and status='pending' order by created_at desc limit 1 for update;
+ if found then
+   if v_attempt.amount_minor is distinct from p_amount_minor then
+     raise exception 'Finish or cancel the pending card top-up before changing its amount' using errcode='40001';
+   end if;
+   return to_jsonb(v_attempt);
+ end if;
   insert into public.club_balance_card_topup_attempts(organisation_id,account_id,customer_id,user_id,amount_minor,idempotency_key,created_by)
     values(p_organisation_id,v_account.id,p_customer_id,v_customer.user_id,p_amount_minor,btrim(p_idempotency_key),v_user) returning * into v_attempt;
   insert into public.club_audit_events(organisation_id,actor_user_id,actor_role,action,target_type,target_id,metadata) values(p_organisation_id,v_user,case when v_staff then 'staff' else 'member' end,'balance.card_topup_started','balance_card_topup',v_attempt.id,jsonb_build_object('amount_minor',p_amount_minor,'customer_id',p_customer_id,'staff_started',v_staff));
@@ -244,13 +292,14 @@ end; $$;
 
 create or replace function public.club_record_madhouse_balance_card_topup_event(p_attempt_id uuid,p_event_id text,p_event_type text,p_account_id text,p_session_id text,p_payment_intent_id text,p_amount_minor integer,p_refunded_minor integer,p_currency text)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
-declare r public.club_balance_card_topup_attempts%rowtype; a public.club_balance_accounts%rowtype; v_balance integer; v_reversal integer:=0; v_credit integer:=0; v_credit_exists boolean:=false; v_entry public.club_balance_entries%rowtype;
+declare r public.club_balance_card_topup_attempts%rowtype; a public.club_balance_accounts%rowtype; v_balance integer; v_customer_funded_available integer; v_recoverable integer; v_reversal integer:=0; v_credit integer:=0; v_credit_exists boolean:=false; v_entry public.club_balance_entries%rowtype;
 begin
  if auth.role()<>'service_role' or p_event_id !~ '^evt_[A-Za-z0-9]+$' or p_account_id !~ '^acct_[A-Za-z0-9]+$'
   or p_event_type not in ('pending','paid','failed','expired','refunded','dispute_opened','dispute_won','dispute_lost') then raise exception 'Stripe top-up event invalid' using errcode='42501'; end if;
  select * into r from public.club_balance_card_topup_attempts where id=p_attempt_id for update;
  if not found or r.stripe_account_id is distinct from p_account_id or r.checkout_session_id is distinct from p_session_id
-    or (r.payment_intent_id is not null and p_payment_intent_id is distinct from r.payment_intent_id) or p_currency<>'GBP' then raise exception 'Stripe top-up event does not match its payment attempt' using errcode='42501'; end if;
+    or (r.payment_intent_id is not null and p_payment_intent_id is distinct from r.payment_intent_id)
+    or p_currency is distinct from 'GBP' then raise exception 'Stripe top-up event does not match its payment attempt' using errcode='42501'; end if;
  if exists(select 1 from public.club_balance_card_topup_events where stripe_account_id=p_account_id and provider_event_key=p_event_id) then return jsonb_build_object('duplicate',true,'attempt_id',r.id); end if;
  if p_event_type in ('paid','failed','refunded','dispute_opened','dispute_won','dispute_lost') and p_amount_minor is distinct from r.amount_minor then raise exception 'Stripe top-up event amount does not match the saved attempt' using errcode='23514'; end if;
  if p_event_type='refunded' and (p_refunded_minor is null or p_refunded_minor<0 or p_refunded_minor>r.amount_minor) then raise exception 'Stripe top-up refunded amount is invalid' using errcode='23514'; end if;
@@ -274,17 +323,22 @@ begin
    if v_reversal>0 and v_credit_exists then
      select * into a from public.club_balance_accounts where id=r.account_id for update;
      v_balance:=coalesce((select sum(amount_delta_minor) from public.club_balance_entries where account_id=a.id),0);
-     if v_balance>=v_reversal then
-       insert into public.club_balance_entries(account_id,organisation_id,entry_type,amount_delta_minor,balance_after_minor,actor_user_id,reason,idempotency_key)
-        values(a.id,r.organisation_id,'adjustment',-v_reversal,v_balance-v_reversal,r.created_by,'Stripe Balance top-up refund or chargeback','stripe-balance-reversal:'||p_event_id);
-       update public.club_balance_card_topup_attempts set reversed_minor=reversed_minor+v_reversal where id=r.id returning * into r;
-     else
-       if v_balance>0 then
+     select greatest(0,coalesce(sum(case
+       when entry_type in ('top_up','refund') and amount_delta_minor>0 then amount_delta_minor
+       when entry_type in ('purchase','manual_debit','adjustment','expiry') and amount_delta_minor<0 then amount_delta_minor
+       else 0 end),0))::integer
+       into v_customer_funded_available
+       from public.club_balance_entries where account_id=a.id;
+     v_recoverable:=least(v_reversal,v_balance,v_customer_funded_available);
+     if v_recoverable>0 then
          insert into public.club_balance_entries(account_id,organisation_id,entry_type,amount_delta_minor,balance_after_minor,actor_user_id,reason,idempotency_key)
-          values(a.id,r.organisation_id,'adjustment',-v_balance,0,r.created_by,'Stripe Balance top-up reversal; unspent credit recovered','stripe-balance-reversal:'||p_event_id);
-       end if;
+          values(a.id,r.organisation_id,'adjustment',-v_recoverable,v_balance-v_recoverable,r.created_by,'Stripe Balance top-up refund or chargeback','stripe-balance-reversal:'||p_event_id);
+     end if;
+     if v_recoverable<v_reversal then
        update public.club_balance_accounts set status='suspended',updated_at=now() where id=a.id;
-       update public.club_balance_card_topup_attempts set reversal_due_minor=reversal_due_minor+(v_reversal-v_balance),reversed_minor=reversed_minor+v_reversal,status='reversal_due',updated_at=now() where id=r.id returning * into r;
+       update public.club_balance_card_topup_attempts set reversal_due_minor=reversal_due_minor+(v_reversal-v_recoverable),reversed_minor=reversed_minor+v_reversal,status='reversal_due',updated_at=now() where id=r.id returning * into r;
+     else
+       update public.club_balance_card_topup_attempts set reversed_minor=reversed_minor+v_reversal where id=r.id returning * into r;
      end if;
    elsif v_reversal>0 then
      -- Reversal arrived before the paid event. Record the cumulative reversal,
@@ -315,20 +369,41 @@ create or replace function public.club_begin_staff_stripe_commerce_split_attempt
  p_organisation_id uuid,p_location_id uuid,p_customer_id uuid,p_items jsonb,p_balance_minor integer,p_idempotency_key text
 ) returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 declare v_order_json jsonb; v_order public.club_orders%rowtype; v_customer public.club_customers%rowtype; v_account public.club_balance_accounts%rowtype;
- v_attempt public.club_payment_attempts%rowtype; v_total integer:=0; v_available integer; v_line record;
+ v_attempt public.club_payment_attempts%rowtype; v_existing_attempt public.club_payment_attempts%rowtype;
+ v_total integer:=0; v_available integer; v_line record;
 begin
  if auth.uid() is null or nullif(btrim(p_idempotency_key),'') is null or length(p_idempotency_key)>160
   or p_balance_minor is null or p_balance_minor<0 or jsonb_typeof(p_items)<>'array' or jsonb_array_length(p_items)=0 or jsonb_array_length(p_items)>30
-  or not public.club_capability_allowed(p_organisation_id,auth.uid(),'payments.record_cash')
+  or public.club_capability_allowed(p_organisation_id,auth.uid(),'payments.record_cash') is not true
   or not exists(select 1 from public.club_organisations where id=p_organisation_id and active and lower(slug)='madhouse-gym')
-  or not public.club_location_authorized(p_organisation_id,p_location_id) then raise exception 'Staff card checkout is not permitted' using errcode='42501'; end if;
+  or public.club_location_authorized(p_organisation_id,p_location_id) is not true then raise exception 'Staff card checkout is not permitted' using errcode='42501'; end if;
  select * into v_customer from public.club_customers where id=p_customer_id and organisation_id=p_organisation_id and user_id is not null for update;
- if not found or not exists(select 1 from auth.users where id=v_customer.user_id and email_confirmed_at is not null) then raise exception 'Choose a linked member with a confirmed account' using errcode='42501'; end if;
+ if not found or coalesce((to_jsonb(v_customer)->>'acceptance_test')::boolean,false)
+   or not exists(select 1 from auth.users where id=v_customer.user_id and email_confirmed_at is not null) then raise exception 'Choose a linked member with a confirmed account' using errcode='42501'; end if;
  for v_line in select (x->>'product_id')::uuid product_id,(x->>'quantity')::integer quantity from jsonb_array_elements(p_items) x loop
    if v_line.quantity is null or v_line.quantity not between 1 and 50 or not exists(select 1 from public.club_commerce_products p where p.id=v_line.product_id and p.organisation_id=p_organisation_id and p.active and p.stripe_merchant_entity='madhouse_products_services' and p.stripe_product_id is not null and p.stripe_price_id is not null and 'online'=any(p.sales_channels)) then
      raise exception 'Every staff checkout item must have an active Products and Services route' using errcode='22023'; end if;
    select v_total+(p.sell_price_minor*v_line.quantity) into v_total from public.club_commerce_products p where p.id=v_line.product_id and p.organisation_id=p_organisation_id;
  end loop;
+ select * into v_existing_attempt from public.club_payment_attempts
+  where organisation_id=p_organisation_id and idempotency_key=btrim(p_idempotency_key) for update;
+ if found then
+   select * into v_order from public.club_orders where id=v_existing_attempt.order_id and organisation_id=p_organisation_id for update;
+   if v_order.id is null or v_order.customer_id is distinct from p_customer_id
+      or v_order.total_minor is distinct from v_existing_attempt.total_minor
+      or v_existing_attempt.balance_amount_minor is distinct from p_balance_minor
+      or p_balance_minor>=v_order.total_minor
+      or (select coalesce(jsonb_agg(jsonb_build_object('product_id',i.product_id,'quantity',i.quantity) order by i.product_id),'[]'::jsonb)
+          from public.club_order_items i where i.order_id=v_order.id)
+         is distinct from
+         (select coalesce(jsonb_agg(jsonb_build_object('product_id',(x->>'product_id')::uuid,'quantity',(x->>'quantity')::integer) order by (x->>'product_id')::uuid),'[]'::jsonb)
+          from jsonb_array_elements(p_items) x) then
+     raise exception 'Staff card checkout idempotency key does not match its saved order' using errcode='23505';
+   end if;
+   return jsonb_build_object('order',to_jsonb(v_order),'attempt',to_jsonb(v_existing_attempt),
+     'lines',(select coalesce(jsonb_agg(jsonb_build_object('product_id',p.id,'stripe_product_id',p.stripe_product_id,'stripe_price_id',p.stripe_price_id,'quantity',i.quantity,'unit_price_minor',i.unit_price_minor,'currency',v_order.currency) order by i.id),'[]'::jsonb)
+       from public.club_order_items i join public.club_commerce_products p on p.id=i.product_id and p.organisation_id=i.organisation_id where i.order_id=v_order.id));
+ end if;
  v_order_json:=public.club_create_commerce_order(p_organisation_id,p_location_id,p_customer_id,'staff_checkout','GBP',p_items,p_idempotency_key);
  select * into v_order from public.club_orders where id=(v_order_json->'order'->>'id')::uuid for update;
  if v_order.id is null or v_order.customer_id<>p_customer_id or v_order.total_minor<>v_total or v_order.status<>'pending_payment' or p_balance_minor>=v_total then raise exception 'Staff card split differs from the authoritative order' using errcode='22023'; end if;
