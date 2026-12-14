@@ -13,11 +13,18 @@ export type ProviderFinanceTransaction = {
   arrangement_id?: string | null;
   customer_id?: string | null;
   member_name?: string | null;
+  r12_duplicate?: boolean;
+  settlement_status?: string | null;
+  settlement_created_at?: string | null;
+  payout_reference?: string | null;
+  gross_minor?: number | null;
+  fee_minor?: number | null;
+  net_minor?: number | null;
 };
 
 export function goCardlessFinancePeriodDate(row: Pick<ProviderFinanceTransaction, "provider_status" | "charge_date" | "provider_status_updated_at" | "provider_created_at">) {
-  if (row.provider_status === "paid_out") return row.provider_status_updated_at?.slice(0, 10) ?? null;
-  return row.charge_date ?? row.provider_created_at?.slice(0, 10) ?? null;
+  if (row.provider_status === "paid_out") return row.provider_status_updated_at?.slice(0, 10) ?? row.charge_date ?? null;
+  return row.charge_date ?? null;
 }
 
 export function filterProviderFinanceTransactions(

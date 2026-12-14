@@ -14,23 +14,29 @@ export function categoryNetSales(rows: readonly FinanceCategoryRow[] | undefined
   return rows.filter(row => !omitted.has(row.category)).reduce((sum, row) => sum + row.net_minor, 0);
 }
 
-export type ProviderStatusTotal = { status: string; count: number; amount_minor: number; currency: string };
+export type ProviderStatusTotal = { status: string; count: number; amount_minor: number; currency: string; r12_duplicate?: boolean };
 
 export function providerStatusTotal(rows: readonly ProviderStatusTotal[] | undefined, status: string, currency = "GBP") {
   if (!rows || rows.some(row => !Number.isSafeInteger(row.count) || row.count < 0
     || !Number.isSafeInteger(row.amount_minor) || row.amount_minor < 0)) return undefined;
-  return rows.filter(row => row.status === status && row.currency === currency)
+  return rows.filter(row => row.status === status && row.currency === currency && row.r12_duplicate !== true)
     .reduce((sum, row) => sum + row.amount_minor, 0);
 }
 
-export type CommercePaymentFact = { amount_minor: number; currency?: string; method: string; status: string };
+export type CommercePaymentFact = { amount_minor: number; currency?: string; method: string; status: string; stripe_merchant_entity?: string | null };
 export function summarizeCommercePayments(rows: readonly CommercePaymentFact[] | undefined) {
   if (!rows || rows.some(row => !Number.isSafeInteger(row.amount_minor) || row.amount_minor < 0
     || !/^[A-Z]{3}$/.test(row.currency ?? "") || !row.method || !row.status)) return undefined;
   const gbp = rows.filter(row => row.currency === "GBP");
   const amountFor = (predicate: (row: CommercePaymentFact) => boolean) => gbp.filter(predicate).reduce((sum,row)=>sum+row.amount_minor,0);
+  const paidCashMinor=amountFor(row=>row.status==="paid"&&row.method==="cash");
+  const paidStripeMinor=amountFor(row=>row.status==="paid"&&row.method==="card");
+  const paidOtherMinor=amountFor(row=>row.status==="paid"&&!['balance','wallet','cash','card'].includes(row.method));
   return {
     receivedMinor: amountFor(row=>row.status==="paid"&&!['balance','wallet'].includes(row.method)),
+    paidCashMinor,
+    paidStripeMinor,
+    paidOtherMinor,
     balanceRedemptionsMinor: amountFor(row=>row.status==="paid"&&['balance','wallet'].includes(row.method)),
     processingMinor: amountFor(row=>row.status==="pending"),
     failedMinor: amountFor(row=>row.status==="failed"),

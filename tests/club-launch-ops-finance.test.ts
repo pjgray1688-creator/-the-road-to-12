@@ -23,13 +23,13 @@ test("Glow Zone finance reporting uses an organisation and capability guarded pr
   assert.ok(manifest.indexOf("club-glow-management-report-rpc.sql") < manifest.indexOf("club-glow-finance-report-rpc.sql"));
 });
 
-test("finance warning identifies incomplete consolidated sales without suppressing diagnostics", async () => {
+test("finance headline shows the known verified subtotal and retains diagnostics", async () => {
   const page = await read("app/club/payments/page.tsx");
   assert.match(page, /R12_FINANCE_READ_FAILED/);
-  assert.match(page, /Total business income/);
-  assert.match(page, /Franchise \/ membership income/);
-  assert.match(page, /Total business income\", value: \"Incomplete\"/);
-  assert.match(page, /Combined income is incomplete/);
+  assert.match(page, /Verified business income/);
+  assert.match(page, /Franchise income/);
+  assert.match(page, /known verified subtotal/);
+  assert.match(page, /Unresolved and excluded amounts/);
   assert.match(page, /title: "Glow Zone sales"/);
   assert.match(page, /Joining fees/);
   assert.match(page, /Day and week passes/);
@@ -41,11 +41,11 @@ test("Glow Zone is a headline KPI and is excluded from commerce income without a
   const [page, styles] = await Promise.all([read("app/club/payments/page.tsx"), read("app/globals.css")]);
   assert.match(page, /title: "Glow Zone sales", value: glowSalesUnavailable \? "Unavailable" : `£\$\{\(glowSalesMinor \/ 100\)\.toFixed\(2\)\}`/);
   assert.match(page, /Products & Services net sales/);
-  assert.match(page, /GoCardless reports £.*paid out/);
+  assert.match(page, /R12\/GoCardless membership receipts/);
   assert.match(page, /Unclassified provider payment/);
-  assert.doesNotMatch(page, /goCardlessPaidOutMinor\s*\+/);
+  assert.match(page, /goCardlessUnclassifiedMinor/);
   assert.doesNotMatch(page, /Glow Zone sales · Products &amp; Services/);
-  assert.match(page, /title: "Total business income", value: "Incomplete"/);
+  assert.match(page, /title: "Verified business income"/);
   assert.match(page, /\{!attemptsOnly \? <>.*club-profile-grid club-finance-kpis.*cards\.map\(card=>/s);
   assert.doesNotMatch(page, /Glow Zone sales are unavailable because their secure report did not load/);
   assert.match(styles, /\.club-finance-kpis>section\{min-width:0\}/);
