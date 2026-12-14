@@ -1,10 +1,11 @@
 -- Read-only Production preview. No rows are written or locked.
 -- Provisional GoCardless estimates require one continuing monthly candidate,
 -- at least three successful same-amount payments, regular intervals, and no
--- later unresolved failure. Each payment must also align within 7 days before
--- or 10 days after a monthly boundary anchored to membership starts_at. This is
--- a review heuristic, not an automatic contractual determination. Stripe
--- requires explicit membership evidence.
+-- later unresolved failure. For the configured Madhouse products whose billing
+-- value is 'recurring', repeated successful GoCardless dates establish a
+-- provisional observed collection schedule. This is for review only; imported
+-- starts_at is not treated as a billing-anniversary source. Stripe requires
+-- explicit membership evidence.
 with
 cfg as (
   select 'fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid organisation_id
@@ -65,8 +66,7 @@ cfg as (
     a.id arrangement_id,a.frequency arrangement_frequency,a.amount_minor arrangement_amount,
     r.review_state,r.person_identity_state,r.billing_evidence_state,r.billing_interval,r.verified_recurring_amount_minor,
     period.coverage_end_at as contractual_coverage_end_at,
-    period.due_boundary as contractual_due_boundary,
-    period.payment_offset_days as contractual_due_offset_days,
+    period.observed_collection_date,
     case when a.id is not null
       and ((p.provider_type='gocardless' and a.provider_type='gocardless'
         and a.provider_account_key=p.provider_account_key
@@ -126,7 +126,7 @@ cfg as (
       from payments history
       where history.provider_type=p.provider_type and history.provider_account_key=p.provider_account_key
         and history.customer_id=p.customer_id and history.amount_minor=p.amount_minor
-        and history.currency=p.currency and history.paid_at>=m.starts_at and history.paid_at<=p.paid_at
+        and history.currency=p.currency and history.paid_at<=p.paid_at
         and not exists (
           select 1 from public.club_membership_holders h2
           join public.club_memberships m2 on m2.id=h2.membership_id and m2.organisation_id=h2.organisation_id
@@ -152,37 +152,21 @@ cfg as (
     ) scoped_history
   ) pat on true
   left join lateral (
-    select b.next_boundary as coverage_end_at,b.due_boundary,
-      extract(epoch from (p.paid_at-b.due_boundary))/86400.0 as payment_offset_days
-    from (
-      select (extract(year from p.paid_at at time zone 'Europe/London')::integer
-            -extract(year from m.starts_at at time zone 'Europe/London')::integer)*12
-            +extract(month from p.paid_at at time zone 'Europe/London')::integer
-            -extract(month from m.starts_at at time zone 'Europe/London')::integer as month_index
-    ) ix
-    cross join lateral generate_series(greatest(0,ix.month_index-1),ix.month_index+1) n(n_month)
-    cross join lateral (
-      select
-        ((date_trunc('month',m.starts_at at time zone 'Europe/London')+(n.n_month||' months')::interval)::date
-          + least(extract(day from m.starts_at at time zone 'Europe/London')::integer,
-              extract(day from (date_trunc('month',m.starts_at at time zone 'Europe/London')
-                +(n.n_month||' months')::interval+interval '1 month - 1 day'))::integer)-1
-          + (m.starts_at at time zone 'Europe/London')::time) at time zone 'Europe/London' due_boundary,
-        ((date_trunc('month',m.starts_at at time zone 'Europe/London')+((n.n_month+1)||' months')::interval)::date
-          + least(extract(day from m.starts_at at time zone 'Europe/London')::integer,
-              extract(day from (date_trunc('month',m.starts_at at time zone 'Europe/London')
-                +((n.n_month+1)||' months')::interval+interval '1 month - 1 day'))::integer)-1
-          + (m.starts_at at time zone 'Europe/London')::time) at time zone 'Europe/London' next_boundary
-    ) b
-    where coalesce(a.frequency,r.billing_interval,
-        case when lower(m.product_billing) like '%month%' then 'monthly' end)='monthly'
-      and p.paid_at between b.due_boundary-interval '7 days' and b.due_boundary+interval '10 days'
-    order by abs(extract(epoch from (p.paid_at-b.due_boundary)))
-    limit 1
+    select public.club_next_membership_billing_due(p.paid_at,'monthly') as coverage_end_at,
+      p.paid_at as observed_collection_date
+    where p.provider_type='gocardless'
+      and lower(m.product_billing)='recurring'
+      and lower(m.product_name) in ('standard monthly','concession monthly','couples membership','family membership','off peak')
+      and pat.payment_count>=3 and pat.interval_count>=2
+      and pat.min_gap_days between 25 and 38 and pat.max_gap_days between 25 and 38
   ) period on true
   left join payment_states ps on ps.provider_type=p.provider_type and ps.provider_account_key=p.provider_account_key
     and ps.customer_id=p.customer_id and ps.amount_minor=p.amount_minor
-  where m.starts_at<=p.paid_at
+  where (m.starts_at<=p.paid_at or (p.provider_type='gocardless'
+      and lower(m.product_billing)='recurring'
+      and lower(m.product_name) in ('standard monthly','concession monthly','couples membership','family membership','off peak')
+      and pat.payment_count>=3 and pat.interval_count>=2
+      and pat.min_gap_days between 25 and 38 and pat.max_gap_days between 25 and 38))
     and not (m.product_kind in ('day_pass','week_pass','pass'))
     -- Treat a later same-product membership as the continuing term for payments
     -- after its start. Preserve the older candidate when it has its own exact
@@ -213,6 +197,7 @@ cfg as (
     (cc.exact_reference_candidate_count=0 or r.exact_provider_reference) as selected_candidate,
     coalesce(r.arrangement_frequency,r.billing_interval,
       case when lower(r.product_billing) like '%month%' then 'monthly'
+           when lower(r.product_billing)='recurring' and lower(r.product_name) in ('standard monthly','concession monthly','couples membership','family membership','off peak') and r.provider_type='gocardless' and r.payment_count>=3 and r.interval_count>=2 and r.min_gap_days between 25 and 38 and r.max_gap_days between 25 and 38 then 'monthly'
            when lower(r.product_billing) like '%week%' then 'weekly'
            when lower(r.product_billing) like '%quarter%' then 'quarterly'
            when lower(r.product_billing) like '%annual%' or lower(r.product_billing) like '%year%' then 'annual' end) frequency,
@@ -223,9 +208,10 @@ cfg as (
       when r.blocked or r.membership_status in ('paused','suspended','frozen') then 'manual review: suspension or freeze'
       when r.latest_failure_or_reversal_at>r.latest_success_at then 'manual review: unresolved later failure, refund or chargeback'
       when r.exact_provider_reference and not r.exact_ref_and_amount then 'manual review: exact provider reference conflicts with recorded amount'
-      when r.exact_ref_and_amount then 'high: exact account/customer/mandate or subscription reference and contracted amount'
+      when r.exact_ref_and_amount and r.contractual_coverage_end_at is not null then 'high: exact provider identity, contracted amount and observed coverage boundary'
+      when r.exact_ref_and_amount then 'reviewable: exact provider identity and amount, but recurring coverage boundary is not established'
       when r.provider_type='gocardless' and r.product_kind='membership'
-        and coalesce(r.arrangement_frequency,r.billing_interval,case when lower(r.product_billing) like '%month%' then 'monthly' end)='monthly'
+        and coalesce(r.arrangement_frequency,r.billing_interval,case when lower(r.product_billing) like '%month%' then 'monthly' when lower(r.product_billing)='recurring' and lower(r.product_name) in ('standard monthly','concession monthly','couples membership','family membership','off peak') then 'monthly' end)='monthly'
         and r.payment_count>=3 and r.interval_count>=2
         and r.min_gap_days between 25 and 38 and r.max_gap_days between 25 and 38
         and r.contractual_coverage_end_at is not null
@@ -238,6 +224,35 @@ cfg as (
       else 'manual review: customer identity alone or payment pattern does not establish membership purpose'
     end confidence
   from raw_candidates r join candidate_counts cc using(provider_type,provider_account_key,provider_transaction_reference)
+), classified_with_reason as (
+  select c.*,
+    case
+      when not c.selected_candidate then 'Superseded same-product membership candidate; retained only as contextual history'
+      when c.candidate_count>1 then 'Ambiguous: payment matches multiple continuing membership candidates'
+      when c.membership_status in ('cancelled','ended','former','inactive') then 'Inactive/cancelled membership; payment history must not reactivate it'
+      when c.blocked or c.membership_status in ('paused','suspended','frozen') then 'Active freeze or access suspension requires manual review'
+      when c.latest_failure_or_reversal_at>c.latest_success_at then 'Later failed, reversed, refunded or charged-back evidence follows the latest success'
+      when c.exact_provider_reference and not c.exact_ref_and_amount then 'Exact provider reference found but payment amount conflicts with the recorded arrangement'
+      when c.confidence like 'high:%' or c.confidence like 'provisional:%' then null
+      when c.provider_type='stripe' and c.confidence like 'reviewable:%' then 'Stripe membership-purpose reference exists, but coverage still requires manual verification'
+      when c.exact_ref_and_amount then 'Provider payment is linked to the membership, but historical cadence does not establish its coverage boundary'
+      when c.provider_type='gocardless' and c.product_kind='membership'
+        and lower(c.product_billing)='recurring'
+        and lower(c.product_name) in ('standard monthly','concession monthly','couples membership','family membership','off peak')
+        and (c.payment_count<3 or c.interval_count<2) then 'Insufficient successful same-amount GoCardless history to establish a recurring monthly schedule'
+      when c.provider_type='gocardless' and c.product_kind='membership'
+        and lower(c.product_billing)='recurring'
+        and lower(c.product_name) in ('standard monthly','concession monthly','couples membership','family membership','off peak')
+        and (c.min_gap_days not between 25 and 38 or c.max_gap_days not between 25 and 38)
+        then 'Irregular collection intervals indicate interruption, arrears or retries; no provisional coverage estimate'
+      when c.provider_type='gocardless' and c.product_kind='membership'
+        and lower(c.product_billing)='recurring'
+        and lower(c.product_name) in ('standard monthly','concession monthly','couples membership','family membership','off peak')
+        and c.contractual_coverage_end_at is null then 'No consistent monthly collection schedule supports a provisional period boundary'
+      when c.provider_type='stripe' then 'Stripe customer payment lacks sufficient membership-purpose evidence'
+      else 'Product billing frequency or historical membership terms are not established'
+    end as payment_failure_reason
+  from classified c
 ), latest_by_membership as (
   select membership_id,max(paid_at) filter(where selected_candidate and candidate_count=1 and confidence like 'high:%') high_paid_at,
     max(paid_at) filter(where selected_candidate and candidate_count=1 and confidence like 'provisional:%') provisional_gc_paid_at,
@@ -251,18 +266,24 @@ cfg as (
     max(confidence) filter(where selected_candidate and candidate_count=1 and confidence like 'reviewable:%') reviewable_confidence,
     max(latest_failure_or_reversal_at) latest_failure_or_reversal_at,
     max(latest_success_at) latest_success_at,
+    array_agg(distinct payment_failure_reason) filter(where selected_candidate and payment_failure_reason is not null) payment_failure_reasons,
     jsonb_agg(jsonb_build_object('provider',provider_type,'account',provider_account_key,
       'reference',provider_transaction_reference,'customer_id',customer_id,'amount_minor',amount_minor,
       'paid_at',paid_at,'frequency',frequency,'candidate_count',candidate_count,'confidence',confidence,
       'selected_candidate',selected_candidate,'exact_provider_reference',exact_provider_reference,
       'contractual_coverage_end_at',contractual_coverage_end_at,
-      'contractual_due_boundary',contractual_due_boundary,'contractual_due_offset_days',contractual_due_offset_days,
+      'observed_collection_date',observed_collection_date,
+      'coverage_basis',case when confidence like 'provisional:%'
+        then 'monthly observed GoCardless schedule, start date taken from collection series'
+        when confidence like 'high:%' then 'exact provider reference, contracted amount and observed collection cadence'
+        else 'not sufficient for automatic coverage determination' end,
+      'payment_failure_reason',payment_failure_reason,
       'mandate_reference',provider_mandate_reference,'subscription_reference',provider_subscription_reference,
       'payment_intent_reference',payment_intent_reference,'invoice_reference',invoice_reference,
       'payment_count_same_amount',payment_count,'interval_count',interval_count,
       'min_gap_days',min_gap_days,'max_gap_days',max_gap_days)
       order by paid_at desc) evidence
-  from classified group by membership_id
+  from classified_with_reason group by membership_id
 ), entitlement_rows as (
   select g.membership_id,
     case when bool_or(g.ends_at is null) filter(where g.entitlement_key='gym_access') then null
@@ -305,12 +326,50 @@ cfg as (
          when p.proposed_expiry is null then p.current_expiry>now()
          else greatest(p.current_expiry,p.proposed_expiry)>now() end as valid_after
   from membership_preview p
-), unmatched as (
-  select p.provider_type,p.provider_account_key,count(*) payment_count,sum(p.amount_minor)::bigint amount_minor
+), unmatched_reasoned as (
+  select p.provider_type,p.provider_account_key,p.provider_transaction_reference,p.amount_minor,
+    case
+      when exists(select 1 from public.club_customers c
+        join public.club_membership_holders h on h.organisation_id=c.organisation_id
+          and (h.customer_id=c.id or (c.user_id is not null and h.user_id=c.user_id))
+        join public.club_memberships m on m.id=h.membership_id and m.organisation_id=h.organisation_id
+        join public.club_products product on product.id=m.product_id and product.organisation_id=m.organisation_id
+        where c.id=p.customer_id and c.organisation_id=p.organisation_id
+          and product.kind in ('day_pass','week_pass','pass'))
+        then 'Fixed-term day/week pass history; not a recurring membership renewal'
+      when exists(select 1 from public.club_customers c
+        join public.club_membership_holders h on h.organisation_id=c.organisation_id
+          and (h.customer_id=c.id or (c.user_id is not null and h.user_id=c.user_id))
+        join public.club_memberships m on m.id=h.membership_id and m.organisation_id=h.organisation_id
+        join public.club_products product on product.id=m.product_id and product.organisation_id=m.organisation_id
+        where c.id=p.customer_id and c.organisation_id=p.organisation_id
+          and not exists(select 1 from public.club_product_entitlements pe
+            where pe.product_id=product.id and pe.organisation_id=product.organisation_id and pe.entitlement_key='gym_access'))
+        then 'Only historical/non-gym-access membership products are linked; no automatic reactivation'
+      when exists(select 1 from public.club_membership_holders h
+        join public.club_memberships m on m.id=h.membership_id and m.organisation_id=h.organisation_id
+        where h.organisation_id=p.organisation_id and m.starts_at>p.paid_at
+          and (h.customer_id=p.customer_id or exists(select 1 from public.club_customers c
+            where c.id=p.customer_id and c.user_id is not null and h.user_id=c.user_id)))
+        then 'Payment predates recorded membership start; imported start-date evidence requires review'
+      else 'No holder or reconciled shared-payer membership match'
+    end as failure_reason
   from payments p
   where not exists(select 1 from raw_candidates r where r.provider_type=p.provider_type
     and r.provider_account_key=p.provider_account_key and r.provider_transaction_reference=p.provider_transaction_reference)
-  group by p.provider_type,p.provider_account_key
+), unmatched as (
+  select provider_type,provider_account_key,failure_reason,count(*) payment_count,
+    sum(amount_minor)::bigint amount_minor
+  from unmatched_reasoned group by provider_type,provider_account_key,failure_reason
+), candidate_failures as (
+  select provider_type,provider_account_key,payment_failure_reason failure_reason,
+    count(*) payment_count,sum(amount_minor)::bigint amount_minor
+  from (
+    select distinct provider_type,provider_account_key,provider_transaction_reference,
+      amount_minor,payment_failure_reason
+    from classified_with_reason
+    where selected_candidate and payment_failure_reason is not null
+  ) f group by provider_type,provider_account_key,payment_failure_reason
 )
 select
   'membership'::text as record_type,
@@ -330,8 +389,8 @@ select
     when f.status in ('cancelled','ended','former','inactive') then 'excluded: cancelled or ended; payment history does not reactivate'
     when f.status in ('paused','suspended','frozen') or f.blocked then 'manual review: freeze or access suspension'
     when f.latest_failure_or_reversal_at>f.latest_success_at then 'manual review: latest provider evidence includes unresolved failure/reversal'
-    when f.high_paid_at is null and f.provisional_gc_paid_at is null then 'manual review: no accepted payment match'
-    when f.proposed_expiry is null then 'manual review: no contractual period boundary matched'
+    when f.payment_failure_reasons is not null then array_to_string(f.payment_failure_reasons,'; ')
+    when f.proposed_expiry is null then 'manual review: no observed collection boundary supports coverage'
     when f.proposed_expiry<=now() then 'matched payments do not establish current paid coverage'
     else 'preview only: verify arrears, retries, interruption, reversals and contract terms before any write'
   end as unresolved_exception
@@ -349,10 +408,7 @@ select
     'customer_reference',p.provider_customer_reference,'mandate_reference',p.provider_mandate_reference,
     'subscription_reference',p.provider_subscription_reference,'payment_intent_reference',p.payment_intent_reference,
     'invoice_reference',p.invoice_reference,'amount_minor',p.amount_minor,'currency',p.currency,
-    'paid_at',p.paid_at,'provider_status',p.provider_status)),
-  'manual review: customer-linked payment has no holder membership candidate'
-from payments p
-where not exists(select 1 from raw_candidates r where r.provider_type=p.provider_type
-  and r.provider_account_key=p.provider_account_key
-  and r.provider_transaction_reference=p.provider_transaction_reference)
+    'paid_at',p.paid_at,'provider_status',p.provider_status,'failure_reason',u.failure_reason)),
+  u.failure_reason
+from unmatched_reasoned u join payments p using(provider_type,provider_account_key,provider_transaction_reference)
 order by 1,4 nulls last,2 nulls last;
