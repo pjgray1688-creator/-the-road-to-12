@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { serverSupabase } from "@/lib/supabase-server";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { CLUB_STATION_COOKIE, CLUB_STATION_USER_COOKIE } from "@/lib/club-station";
+import { resolveMadhouseSystemAdministratorContext } from "@/lib/club-system-administration";
+import { resolveClubOrganisationContext } from "@/lib/club-server-context";
 export async function POST(request: Request) {
   if (!process.env.R12_CLUB_STATION_SESSION_SECRET || Buffer.byteLength(process.env.R12_CLUB_STATION_SESSION_SECRET) < 32) return NextResponse.json({ error: "Shared stations are not configured securely yet." }, { status: 503 });
   const supabase = await serverSupabase(); const { data: { user } } = await supabase.auth.getUser();
@@ -11,6 +13,8 @@ export async function POST(request: Request) {
   if (!origin || origin !== new URL(request.url).origin) return NextResponse.json({ error: "This request could not be verified." }, { status: 403 });
   const body = await request.json().catch(() => ({}));
   const organisationId = typeof body.organisationId === "string" ? body.organisationId : "";
+  const context = await resolveClubOrganisationContext(supabase,user.id,organisationId);
+  if (!context || !(await resolveMadhouseSystemAdministratorContext(supabase,user,organisationId))) return NextResponse.json({ error: "System administration access is required." }, { status: 403 });
   const locationId = typeof body.locationId === "string" ? body.locationId : "";
   const stationName = typeof body.stationName === "string" ? body.stationName.trim() : "";
   const token = randomBytes(32).toString("base64url");

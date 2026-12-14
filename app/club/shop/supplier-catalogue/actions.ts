@@ -3,11 +3,12 @@ import { revalidatePath } from "next/cache";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext } from "@/lib/club-server-context";
 import { gsnCommerceProductInsert } from "@/lib/gsn-catalogue";
+import { resolveMadhouseSystemAdministratorContext } from "@/lib/club-system-administration";
 
 async function authorised(org: string, pricing = true) {
   const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser();
   if (!user) return; const context = await resolveClubOrganisationContext(client, user.id, org);
-  if (!context || !(await context.repository.hasCapability(org, user.id, "supplier.catalogue_manage")) || pricing && !(await context.repository.hasCapability(org, user.id, "commerce.pricing_manage"))) return;
+  if (!context || !(await resolveMadhouseSystemAdministratorContext(client,user,org)) || !(await context.repository.hasCapability(org, user.id, "supplier.catalogue_manage")) || pricing && !(await context.repository.hasCapability(org, user.id, "commerce.pricing_manage"))) return;
   return { client, context };
 }
 export async function publishSupplierOfferAction(input: { organisationId: string; offerId: string; productId: string; retailPriceMinor: number }) {
