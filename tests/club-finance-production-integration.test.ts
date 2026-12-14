@@ -39,3 +39,14 @@ test("historical override writes are rejected for any separately recognized R12 
   assert.match(migration, /alter function public\.club_list_stripe_finance_transactions/);
   assert.match(migration, /grant execute on function public\.club_list_stripe_finance_transactions[^;]+ to authenticated/);
 });
+
+test("the incremental ledger registration contains only unapplied post-baseline Finance migrations and exact checksums", () => {
+  const registration = readFileSync("supabase/deployment/2026-12-14-madhouse-finance-ui-ledger-registration.sql", "utf8");
+  assert.match(registration, /supabase\/migrations\/2026-12-15-madhouse-finance-gocardless-charge-date-repair\.sql/);
+  assert.match(registration, /274e8d57e7d15b3efa29b33d567b79a65bb522ae664f2c7c1519783084284ab4/);
+  assert.match(registration, /supabase\/migrations\/2026-12-15-madhouse-finance-recognized-stripe-duplicates\.sql/);
+  assert.match(registration, /51441322649ace3483edd043e2d07e5c0a63c49595b4b40d15438a03574307167/);
+  assert.match(registration, /on conflict\(migration_name\) do nothing/);
+  assert.match(registration, /Finance migration ledger registration verification failed/);
+  assert.doesNotMatch(registration, /2026-12-14-madhouse-finance-classification-acceptance|2026-12-15-madhouse-finance-actual-transaction-dates/);
+});
