@@ -8,6 +8,8 @@ import { validInvitationSecret } from "@/lib/madhouse-member-invitation-token";
 import { madhouseCustomerEmailAvailable } from "@/lib/notification-provider";
 import { serverSupabase } from "@/lib/supabase-server";
 import { madhouseServerOrganisationId } from "@/lib/madhouse-server-tenant";
+import { madhouseInvitationDeliveryMode } from "@/lib/madhouse-acceptance";
+import { adminSupabase } from "@/lib/supabase-admin";
 
 export default async function MadhouseMemberActivationPage({ searchParams }: { searchParams?: Promise<{ org?: string }> }) {
   const params = await searchParams;
@@ -28,7 +30,14 @@ export default async function MadhouseMemberActivationPage({ searchParams }: { s
   const preview = !previewError && previewData && typeof previewData === "object"
     ? previewData as { members?: Array<{ id: string; customer_id: string; display_name: string; masked_email: string; eligibility: string; state: string; sendable: boolean; invite_id?: string | null; invite_expires_at?: string | null }>; eligible_count?: number; counts?: Record<string, number> }
     : undefined;
-  const deliveryReady = process.env.R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED === "true"
+  const invitationMode = madhouseInvitationDeliveryMode();
+  const acceptanceControl = invitationMode.acceptanceOnly
+    ? await adminSupabase().from("club_madhouse_acceptance_control").select("enabled,expires_at,campaign_enabled").eq("organisation_id", context.organisation.id).maybeSingle()
+    : null;
+  const acceptanceReady = !invitationMode.acceptanceOnly || Boolean(acceptanceControl && !acceptanceControl.error
+    && acceptanceControl.data?.enabled && !acceptanceControl.data?.campaign_enabled
+    && acceptanceControl.data.expires_at && Date.parse(acceptanceControl.data.expires_at) > Date.now());
+  const deliveryReady = invitationMode.enabled && acceptanceReady
     && validInvitationSecret(process.env.R12_MADHOUSE_MEMBER_INVITATION_TOKEN_SECRET)
     && Boolean(process.env.R12_NOTIFICATION_WORKER_SECRET?.trim() || process.env.CRON_SECRET?.trim())
     && madhouseCustomerEmailAvailable();

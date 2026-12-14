@@ -7,6 +7,7 @@ import { NOTIFICATION_MAX_ATTEMPTS, notificationWorkerLimits, shouldRetry, retry
 import { verifyInternalWorkerAuth } from "@/lib/internal-worker-auth";
 import { renderMadhouseApparelEmail } from "@/lib/madhouse-apparel-email";
 import { deriveMemberInvitationToken, maskInvitationEmail, validInvitationSecret, verifyMemberInvitationToken, memberInvitationUrl } from "@/lib/madhouse-member-invitation-token";
+import { isMadhouseAcceptanceRecipient, madhouseInvitationDeliveryMode } from "@/lib/madhouse-acceptance";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -81,7 +82,8 @@ export async function GET(request: NextRequest) {
     let claimed = 0; let sent = 0; let unavailable = 0; let failed = 0; let stateUpdateFailures = 0; let batches = 0;
     let madhouseInvitationsClaimed = 0;
     const invitationSecret = process.env.R12_MADHOUSE_MEMBER_INVITATION_TOKEN_SECRET;
-    const invitationDeliveryEnabled = process.env.R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED === "true"
+    const invitationMode = madhouseInvitationDeliveryMode();
+    const invitationDeliveryEnabled = invitationMode.enabled
       && validInvitationSecret(invitationSecret) && madhouseCustomerEmailAvailable();
     const processRow = async (row: { id: string; target_email: string; template_key: NotificationTemplateKey; payload: Record<string, unknown> | null; attempts: number }) => {
       let payload = row.payload ?? {};
@@ -126,6 +128,7 @@ export async function GET(request: NextRequest) {
         const recipientEmail = typeof details.recipient_email === "string" ? details.recipient_email : "";
         if (contextError || !invitationId || !tokenHash || !Number.isFinite(expiresAt) || expiresAt <= Date.now()
           || recipientEmail.trim().toLowerCase() !== row.target_email.trim().toLowerCase()
+          || (invitationMode.acceptanceOnly && (!details.acceptance_test || !isMadhouseAcceptanceRecipient(recipientEmail)))
           || !verifyMemberInvitationToken(invitationId, invitationSecret, tokenHash)) {
           await rejectInvitation("member_invitation_context_unavailable");
           failed++;

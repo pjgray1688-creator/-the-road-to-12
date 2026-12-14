@@ -10,6 +10,7 @@ import { nudgeNotificationWorker } from "@/lib/notification-nudge";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { serverSupabase } from "@/lib/supabase-server";
 import { madhouseServerOrganisationId } from "@/lib/madhouse-server-tenant";
+import { isMadhouseAcceptanceRecipient, madhouseInvitationDeliveryMode } from "@/lib/madhouse-acceptance";
 
 const INVITATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const OTP = /^\d{6}$/;
@@ -105,7 +106,7 @@ async function authorised(organisationId: string) {
 }
 
 function invitationDeliveryReady(secret: string | undefined) {
-  return process.env.R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED === "true"
+  return madhouseInvitationDeliveryMode().enabled
     && validInvitationSecret(secret)
     && Boolean(process.env.R12_NOTIFICATION_WORKER_SECRET?.trim() || process.env.CRON_SECRET?.trim())
     && madhouseCustomerEmailAvailable();
@@ -119,6 +120,16 @@ export async function sendMadhouseMemberInvitationsAction(input: { organisationI
     if (!invitationDeliveryReady(secret) || !secret) return { ok: false as const, error: "Invitation delivery is not configured. No invitations were queued." };
     const customerIds = [...new Set(input.customerIds.filter(value => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)))].slice(0, 250);
     if (!customerIds.length) return { ok: false as const, error: "There are no eligible members to invite." };
+    const mode = madhouseInvitationDeliveryMode();
+    if (mode.acceptanceOnly) {
+      const { data: selectedCustomers, error: selectedError } = await adminSupabase().from("club_customers")
+        .select("id,email,acceptance_test").eq("organisation_id", access.context.organisation.id).in("id", customerIds);
+      if (selectedError || !Array.isArray(selectedCustomers)) return { ok: false as const, error: "The controlled test recipient could not be verified. No invitation was queued." };
+      const allowed = selectedCustomers.filter(customer => customer.acceptance_test === true
+        && isMadhouseAcceptanceRecipient(typeof customer.email === "string" ? customer.email : null)).map(customer => String(customer.id));
+      if (!allowed.length || allowed.length !== customerIds.length) return { ok: false as const, error: "Acceptance mode permits invitations only to approved, marked synthetic test members. No invitation was queued." };
+      customerIds.splice(0, customerIds.length, ...allowed);
+    }
     const { data: preview, error: previewError } = await access.client.rpc("club_preview_madhouse_member_activation_invitations", { p_organisation_id: access.context.organisation.id });
     if (previewError || !preview || typeof preview !== "object") return { ok: false as const, error: "Eligibility changed or could not be checked. Refresh the preview; no invitations were queued." };
     const rows = (preview as { members?: Array<{ customer_id?: string; sendable?: boolean }> }).members ?? [];
