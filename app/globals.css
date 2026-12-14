@@ -982,3 +982,7 @@ body:has(section[aria-label="Shared staff schedule"]){
 .club-page{overflow-x:clip}.club-finance-breakdowns{align-items:start}.club-finance-breakdowns>section{min-width:0;height:100%}
 @media(max-width:850px){.stripe-recon-toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}.stripe-recon-customer{grid-template-columns:70px minmax(0,1fr)}.stripe-recon-customer-target{grid-column:2}}
 @media(max-width:560px){.stripe-recon-toolbar{grid-template-columns:minmax(0,1fr)}.stripe-recon-customer{grid-template-columns:minmax(0,1fr);gap:7px}.stripe-recon-customer-target{grid-column:auto}.stripe-recon-select{min-height:44px}.stripe-recon-summary-card{width:100%}}
+
+.club-classes-page{max-width:1080px;margin:0 auto;padding:calc(24px + env(safe-area-inset-top)) clamp(18px,4vw,38px) calc(34px + env(safe-area-inset-bottom))}
+
+body:has(.club-desktop-shell-active) .club-desktop-mobile-identity{display:none!important}
