@@ -83,6 +83,7 @@ with expected(migration_name, expected_checksum, release_role) as (values
   ('supabase/migrations/2026-12-05-madhouse-collection-submission-safety.sql','2cbd0913708935eae39c04252451c223784f2119201760cb5f406cd47c706fb7','CANDIDATE'),
   ('supabase/migrations/2026-12-10-club-till-close-and-service-refunds.sql','bd55a2ce568fc73c1a6f7d40dc8c4e246a6609375a05df21d609f6e90494811b','CANDIDATE'),
   ('supabase/migrations/2026-12-11-club-pos-line-refunds.sql','5bdcf405392811c4ab53fc8f60bd1bbe1a5c90a89950a3054abb8529cbb72aac','CANDIDATE'),
+  ('supabase/migrations/2026-12-14-madhouse-pass-confirmation-venues.sql','d7dac297e0e4c29a351c1254a7176a68783f2156495917254defcf817b7e2d9e','CANDIDATE'),
   ('supabase/migrations/2026-11-13-club-finance-revenue-breakdowns.sql','c33e0a275e5d539a9fc27f9d75c34c42cefa83b26ea9eba92a50137dbb39722a','CANDIDATE'),
   ('supabase/migrations/2026-11-13-club-glow-finance-report-rpc.sql','201736f84475b9f57d330033f728224fb75ececbbac6dc1654aaba75477a3d93','CANDIDATE'),
   ('supabase/migrations/2026-11-13-club-finance-member-counts-rpc.sql','40de399f0b96be10aaa479ae8627a39dec15c29033405a0fefc9a96589c45a81','CANDIDATE'),
