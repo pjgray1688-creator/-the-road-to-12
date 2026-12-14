@@ -52,6 +52,7 @@ create table if not exists public.club_madhouse_health_screening_records (
   answers_stored boolean not null,
   processing_policy_version text not null,
   storage_consent_at timestamptz,
+  consent_withdrawn_at timestamptz,
   answers_ciphertext text,
   answers_iv text,
   answers_tag text,
@@ -72,6 +73,8 @@ create table if not exists public.club_madhouse_health_screening_records (
 
 create index if not exists club_madhouse_health_record_user_idx
   on public.club_madhouse_health_screening_records(organisation_id,user_id,completed_at desc);
+alter table public.club_madhouse_health_screening_records
+  add column if not exists consent_withdrawn_at timestamptz;
 
 create table if not exists public.club_madhouse_health_document_access_log (
   id uuid primary key default gen_random_uuid(),
@@ -141,9 +144,10 @@ create or replace function public.club_get_current_madhouse_health_screening(p_o
 returns jsonb language sql stable security definer set search_path=pg_catalog,public as $$
   select jsonb_build_object('id',v.id,'version',v.version,'title',v.title,'source_reference',v.source_reference,'questions',v.questions,
     'encrypted_answer_storage_enabled',policy.encrypted_answer_storage_enabled,
+    'health_answer_collection_enabled',policy.health_collection_enabled,
     'declaration_id',d.id,'declaration_version',d.version,'declaration_title',d.title,'declaration_body',d.body)
   from public.club_madhouse_health_screening_versions v
-  join public.club_madhouse_health_processing_policy policy on policy.organisation_id=v.organisation_id and policy.health_collection_enabled
+  join public.club_madhouse_health_processing_policy policy on policy.organisation_id=v.organisation_id
   join public.club_organisations o on o.id=v.organisation_id and o.active and o.slug='madhouse-gym'
   join public.club_join_health_declaration_versions d on d.organisation_id=v.organisation_id and d.status='published' and d.approved_at is not null
   where auth.uid() is not null and v.organisation_id=p_organisation_id and v.status='published' and v.approved_at is not null
@@ -162,8 +166,8 @@ begin
   end if;
   if p_idempotency_key is null then raise exception 'Screening submission key is required' using errcode='22023'; end if;
   select * into v_policy from public.club_madhouse_health_processing_policy where organisation_id=p_organisation_id;
-  if not found or not v_policy.health_collection_enabled then raise exception 'Madhouse health screening is not enabled' using errcode='42501'; end if;
-  if p_answers_stored and (not v_policy.encrypted_answer_storage_enabled or p_answers_ciphertext is null or p_answers_iv is null or p_answers_tag is null) then
+  if not found then raise exception 'Madhouse screening policy is unavailable' using errcode='42501'; end if;
+  if p_answers_stored and (not v_policy.health_collection_enabled or not v_policy.encrypted_answer_storage_enabled or p_answers_ciphertext is null or p_answers_iv is null or p_answers_tag is null) then
     raise exception 'Encrypted answer storage is unavailable' using errcode='42501';
   end if;
   if p_answers_stored is distinct from coalesce(p_storage_consent,false) then
@@ -202,6 +206,14 @@ begin
     insert into public.club_audit_events(organisation_id,actor_user_id,actor_role,action,target_type,target_id,metadata)
       values(p_organisation_id,p_user_id,'member','health.screening_completed','health_screening_record',v_record.id,
         jsonb_build_object('screening_version_id',p_screening_version_id,'answers_stored',p_answers_stored));
+    update public.club_madhouse_health_screening_records set answers_stored=false,storage_consent_at=null,
+      consent_withdrawn_at=coalesce(consent_withdrawn_at,now()),answers_ciphertext=null,answers_iv=null,answers_tag=null
+      where organisation_id=p_organisation_id and user_id=p_user_id and id<>v_record.id and answers_stored;
+    if found then
+      insert into public.club_audit_events(organisation_id,actor_user_id,actor_role,action,target_type,target_id,metadata)
+        values(p_organisation_id,p_user_id,'member','health.superseded_answers_deleted','health_screening_record',v_record.id,
+          jsonb_build_object('reason','new_screening_completed'));
+    end if;
   end if;
   return jsonb_build_object('id',v_record.id,'completed_at',v_record.completed_at,'answers_stored',v_record.answers_stored,
     'screening_version_id',v_record.screening_version_id);
@@ -278,16 +290,37 @@ begin
   return v_deleted;
 end; $$;
 
+create or replace function public.club_withdraw_madhouse_health_answer_storage(p_organisation_id uuid)
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
+declare r public.club_madhouse_health_screening_records%rowtype; changed integer:=0;
+begin
+  if auth.uid() is null or not exists(select 1 from public.club_madhouse_health_screening_records x where x.organisation_id=p_organisation_id and x.user_id=auth.uid()) then
+    raise exception 'Health screening record is unavailable' using errcode='42501';
+  end if;
+  update public.club_madhouse_health_screening_records set answers_stored=false,storage_consent_at=null,
+    consent_withdrawn_at=coalesce(consent_withdrawn_at,now()),answers_ciphertext=null,answers_iv=null,answers_tag=null
+    where organisation_id=p_organisation_id and user_id=auth.uid() and answers_stored;
+  get diagnostics changed=row_count;
+  insert into public.club_audit_events(organisation_id,actor_user_id,actor_role,action,target_type,target_id,metadata)
+    select p_organisation_id,auth.uid(),'member','health.answer_storage_withdrawn','health_screening_record',r.id,
+      jsonb_build_object('encrypted_answers_deleted',true)
+    from public.club_madhouse_health_screening_records r where r.organisation_id=p_organisation_id and r.user_id=auth.uid()
+    order by r.completed_at desc limit 1;
+  return jsonb_build_object('withdrawn',true,'records_cleared',changed);
+end; $$;
+
 revoke all on function public.club_get_current_madhouse_health_screening(uuid) from public,anon;
 revoke all on function public.club_record_madhouse_health_screening(uuid,uuid,uuid,uuid,uuid,boolean,boolean,text,text,text) from public,anon,authenticated;
 revoke all on function public.club_get_my_madhouse_health_documents(uuid,text) from public,anon;
 revoke all on function public.club_attach_madhouse_health_screening_to_join(uuid,uuid) from public,anon;
 revoke all on function public.club_purge_madhouse_health_screenings() from public,anon,authenticated;
+revoke all on function public.club_withdraw_madhouse_health_answer_storage(uuid) from public,anon;
 grant execute on function public.club_get_current_madhouse_health_screening(uuid) to authenticated;
 grant execute on function public.club_record_madhouse_health_screening(uuid,uuid,uuid,uuid,uuid,boolean,boolean,text,text,text) to service_role;
 grant execute on function public.club_get_my_madhouse_health_documents(uuid,text) to authenticated;
 grant execute on function public.club_attach_madhouse_health_screening_to_join(uuid,uuid) to authenticated;
 grant execute on function public.club_purge_madhouse_health_screenings() to service_role;
+grant execute on function public.club_withdraw_madhouse_health_answer_storage(uuid) to authenticated;
 
 do $postflight$
 begin

@@ -80,7 +80,7 @@ export async function beginExternalPaymentAttemptAction(input: { organisationId:
   let attemptId: string | undefined; let sessionId: string | undefined;
   try {
     const value = await context(input.organisationId);
-    if (!value || !input.items.length || input.items.some(line => !line.productId || !Number.isSafeInteger(line.quantity) || line.quantity < 1 || line.quantity > 50) || !input.idempotencyKey.trim() || input.idempotencyKey.length > 160 || input.externalMethod !== "card" || input.balanceAmountMinor !== 0) return { ok: false, error: "This payment method or Balance split is not available for this basket." };
+    if (!value || !input.items.length || input.items.some(line => !line.productId || !Number.isSafeInteger(line.quantity) || line.quantity < 1 || line.quantity > 50) || !input.idempotencyKey.trim() || input.idempotencyKey.length > 160 || input.externalMethod !== "card" || !Number.isSafeInteger(input.balanceAmountMinor) || input.balanceAmountMinor < 0) return { ok: false, error: "This payment method or Balance split is not available for this basket." };
     const config = readStripeMerchantConfig("madhouse_products_services");
     const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser();
     if (!user?.email || !user.email_confirmed_at) return { ok: false, error: "Sign in with a confirmed email to pay by card." };
@@ -104,9 +104,9 @@ export async function beginExternalPaymentAttemptAction(input: { organisationId:
       console.warn("[member-shop-card] item eligibility rejected", { organisationId: value.organisation.id, itemCount: productIds.length, reason: eligibility });
       return { ok: false, error };
     }
-    const { data, error } = await client.rpc("club_begin_stripe_commerce_attempt", {
+    const { data, error } = await client.rpc("club_begin_stripe_commerce_split_attempt", {
       p_organisation_id: value.organisation.id, p_location_id: input.locationId ?? null,
-      p_items: input.items.map(line => ({ product_id: line.productId, quantity: line.quantity })), p_idempotency_key: input.idempotencyKey.trim(),
+      p_items: input.items.map(line => ({ product_id: line.productId, quantity: line.quantity })), p_balance_amount_minor: input.balanceAmountMinor, p_idempotency_key: input.idempotencyKey.trim(),
     });
     if (error || !data || typeof data !== "object") {
       const reference = crypto.randomUUID().slice(0, 8).toUpperCase();
@@ -127,7 +127,7 @@ export async function beginExternalPaymentAttemptAction(input: { organisationId:
     const payload = data as Record<string, unknown>; const order = payload.order as Record<string, unknown> | undefined; const attempt = payload.attempt as Record<string, unknown> | undefined;
     attemptId = String(attempt?.id ?? ""); const orderId = String(order?.id ?? "");
     const linesRaw = Array.isArray(payload.lines) ? payload.lines as Array<Record<string, unknown>> : [];
-    const totalMinor = Number(order?.total_minor); const currency = String(order?.currency ?? "").toUpperCase();
+    const totalMinor = Number(attempt?.external_amount_minor); const currency = String(order?.currency ?? "").toUpperCase();
     if (!attemptId || !orderId || !Number.isSafeInteger(totalMinor) || totalMinor <= 0 || !linesRaw.length) throw new Error("Stripe order details are incomplete");
     const lines = linesRaw.map(line => ({ productId: String(line.product_id), productName: String(line.product_name ?? "Club product"), stripeProductId: typeof line.stripe_product_id === "string" ? line.stripe_product_id : undefined, stripePriceId: typeof line.stripe_price_id === "string" ? line.stripe_price_id : undefined, quantity: Number(line.quantity), unitPriceMinor: Number(line.unit_price_minor), currency: String(line.currency).toUpperCase() }));
     const session = await createStripeCommerceCheckoutSession({ attemptId, orderId, userId: user.id, customerEmail: user.email, totalMinor, currency,
