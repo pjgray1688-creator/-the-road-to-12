@@ -1,7 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { filterProviderFinanceTransactions, goCardlessFinancePeriodDate, providerFinancePage, type ProviderFinanceTransaction } from "@/lib/club-provider-finance";
+import { filterProviderFinanceTransactions, goCardlessFinanceDateBasis, goCardlessFinancePeriodDate, historicalStripeClassification, providerFinancePage, type ProviderFinanceTransaction } from "@/lib/club-provider-finance";
+import { ClubProviderClassificationControl } from "@/components/club-provider-classification-control";
+
+const classificationLabels: Record<string, string> = { franchise_membership: "Franchise membership", products_services: "Products & Services", glow_zone: "Glow Zone", unclassified: "Unclassified" };
 
 const statusLabels: Record<string, string> = {
   paid_out: "Paid out by provider", confirmed: "Confirmed, awaiting settlement", pending_submission: "Scheduled payment",
@@ -9,7 +12,7 @@ const statusLabels: Record<string, string> = {
   charged_back: "Payment reversal", refunded: "Refunded", partially_refunded: "Partially refunded",
 };
 
-export function ClubProviderTransactionHistory({ transactions, provider = "gocardless" }: { transactions: ProviderFinanceTransaction[]; provider?: "gocardless" | "stripe" }) {
+export function ClubProviderTransactionHistory({ transactions, provider = "gocardless", organisationId, canReviewClassifications = false }: { transactions: ProviderFinanceTransaction[]; provider?: "gocardless" | "stripe"; organisationId?: string; canReviewClassifications?: boolean }) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [account, setAccount] = useState("");
@@ -31,11 +34,15 @@ export function ClubProviderTransactionHistory({ transactions, provider = "gocar
     <div className="club-list">{result.rows.map(row => <article className="club-detail-row" key={row.id}>
       <span><strong>{row.member_name ?? "Unmatched provider payment"} · {statusLabels[row.provider_status] ?? row.provider_status.replaceAll("_", " ")}</strong>
         <small>{accountLabel(row.provider_account_key)} · {row.reconciliation_state === "matched" ? "Linked to member" : "Unmatched"}</small>
-        {provider === "gocardless" ? <><small>Created {row.provider_created_at ? new Date(row.provider_created_at).toLocaleDateString("en-GB") : "date unavailable"} · collection {row.charge_date ?? "not scheduled"}</small><small>Reporting date {goCardlessFinancePeriodDate(row) ?? "unavailable"} · {row.provider_status === "paid_out" && row.provider_status_updated_at ? "provider paid-out date" : row.charge_date ? "verified charge date" : "no verified report date"}</small></> : <><small>Provider event created {row.provider_created_at ? new Date(row.provider_created_at).toLocaleDateString("en-GB") : "date unavailable"}</small><small>Provider payout status {row.settlement_status ?? "not recorded"}{row.settlement_created_at ? ` · ${new Date(row.settlement_created_at).toLocaleDateString("en-GB")}` : ""}{row.payout_reference ? ` · payout ${row.payout_reference}` : ""}. Bank settlement is not independently verified.</small></>}
+        {provider === "gocardless" ? <><small>Charge date {row.charge_date ?? "not recorded"} · imported {row.provider_created_at ? new Date(row.provider_created_at).toLocaleDateString("en-GB") : "date unavailable"}</small><small>Reporting date {goCardlessFinancePeriodDate(row) ?? "unavailable"} · {goCardlessFinanceDateBasis(row)}. A scheduled charge date is a historical reporting basis, not a payout or bank-settlement date.</small></> : <><small>Provider event created {row.provider_created_at ? new Date(row.provider_created_at).toLocaleDateString("en-GB") : "date unavailable"} · {historicalStripeClassification(row).replaceAll("_", " ")}</small><small>Provider payout status {row.settlement_status ?? "not recorded"}{row.settlement_created_at ? ` · ${new Date(row.settlement_created_at).toLocaleDateString("en-GB")}` : ""}{row.payout_reference ? ` · payout ${row.payout_reference}` : ""}. Bank settlement is not independently verified.</small></>}
         {row.r12_duplicate ? <small>Already represented in R12; excluded from provider-only income totals.</small> : null}
         {row.provider_status_updated_at ? <small>{row.provider_status === "paid_out" ? "Provider paid-out status updated" : "Provider status updated"} {new Date(row.provider_status_updated_at).toLocaleDateString("en-GB")} · bank receipt not verified</small> : null}
+        {provider === "stripe" && row.classification_override ? <small>Reviewed category: {classificationLabels[row.classification_override.category] ?? row.classification_override.category.replaceAll("_", " ")} · {row.classification_override.reason} · reviewed {new Date(row.classification_override.updated_at).toLocaleDateString("en-GB")}</small> : null}
         <small>{row.provider_transaction_reference}</small></span>
       <strong>{row.currency} {(Number(row.amount_minor) / 100).toFixed(2)}</strong>
+      {provider === "stripe" && organisationId && canReviewClassifications && row.provider_status === "succeeded" && row.event_kind === "payment" && !row.r12_duplicate
+        ? <ClubProviderClassificationControl organisationId={organisationId} transactionId={row.id} currentCategory={row.classification_override?.category} currentReason={row.classification_override?.reason}/>
+        : null}
     </article>)}</div>
     {!filtered.length ? <p className="muted">No provider payments match these filters.</p> : null}
     <nav className="club-finance-provider-pagination" aria-label="Provider payment pages"><button type="button" className="secondary" disabled={result.page <= 1} onClick={() => setPage(current => current - 1)}>Previous</button><span>Page {result.page} of {result.pageCount}</span><button type="button" className="secondary" disabled={result.page >= result.pageCount} onClick={() => setPage(current => current + 1)}>Next</button></nav>

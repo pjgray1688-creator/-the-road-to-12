@@ -8,6 +8,7 @@ export type ProviderFinanceTransaction = {
   charge_date?: string | null;
   provider_created_at?: string | null;
   provider_status_updated_at?: string | null;
+  report_date_basis?: string | null;
   reconciliation_state: string;
   membership_id?: string | null;
   arrangement_id?: string | null;
@@ -20,15 +21,61 @@ export type ProviderFinanceTransaction = {
   gross_minor?: number | null;
   fee_minor?: number | null;
   net_minor?: number | null;
+  event_kind?: string | null;
+  finance_category?: string | null;
+  finance_joining_fee_minor?: number | null;
+  income_eligible?: boolean | null;
+  classification_override?: { category: string; reason: string; updated_at: string } | null;
 };
 
 export function goCardlessFinancePeriodDate(row: Pick<ProviderFinanceTransaction, "provider_status" | "charge_date" | "provider_status_updated_at" | "provider_created_at">) {
-  // charge_date is the scheduled/collection date. Once a record is paid out
-  // or refunded, it cannot stand in for the later transaction date.
-  if (["paid_out", "refunded", "partially_refunded", "charged_back"].includes(row.provider_status)) {
-    return row.provider_status_updated_at?.slice(0, 10) ?? null;
+  // For historical paid membership collections, the verified scheduled
+  // charge date is the reporting basis when GoCardless has no status timestamp.
+  // Refunds and chargebacks require their own reversal timestamp: never reuse
+  // the original collection date for a later reversal.
+  if (row.provider_status === "paid_out") {
+    return row.provider_status_updated_at?.slice(0, 10) ?? row.charge_date ?? null;
   }
+  if (["refunded", "partially_refunded", "charged_back"].includes(row.provider_status)) return row.provider_status_updated_at?.slice(0, 10) ?? null;
   return row.charge_date ?? null;
+}
+
+export function goCardlessFinanceDateBasis(row: Pick<ProviderFinanceTransaction, "provider_status" | "charge_date" | "provider_status_updated_at">) {
+  if (row.provider_status === "paid_out") return row.provider_status_updated_at ? "provider status date" : row.charge_date ? "scheduled charge date (historical reporting basis)" : "date unavailable";
+  if (["refunded", "partially_refunded", "charged_back"].includes(row.provider_status)) return row.provider_status_updated_at ? "provider reversal status date" : "reversal date unavailable";
+  return row.charge_date ? "scheduled charge date" : "date unavailable";
+}
+
+export function successfulProviderPaymentMinor(
+  rows: readonly { status: string; amount_minor: number; currency: string; r12_duplicate?: boolean; event_kind?: string }[] | undefined,
+  provider: "stripe" | "gocardless",
+) {
+  if (!rows || rows.some(row => !Number.isSafeInteger(row.amount_minor) || row.amount_minor < 0 || !/^[A-Z]{3}$/.test(row.currency))) return undefined;
+  const success = provider === "stripe" ? rows.filter(row => row.status === "succeeded" && (!row.event_kind || row.event_kind === "payment")) : rows.filter(row => row.status === "paid_out");
+  return success.filter(row => row.currency === "GBP" && row.r12_duplicate !== true).reduce((sum, row) => sum + row.amount_minor, 0);
+}
+
+export function historicalStripeClassification(row: Pick<ProviderFinanceTransaction, "provider_status" | "event_kind" | "finance_category" | "r12_duplicate" | "classification_override">) {
+  if (row.r12_duplicate) return "Already recorded in R12";
+  if (row.classification_override) return row.classification_override.category;
+  if (row.finance_category && !["unclassified", "franchise_unclassified", "franchise_membership_unclassified"].includes(row.finance_category)) return row.finance_category;
+  if (row.provider_status === "succeeded" && row.event_kind === "payment") return "provisional_franchise_membership";
+  return row.finance_category ?? "unclassified";
+}
+
+export function summarizeStripeClassificationOverrides(rows: readonly ProviderFinanceTransaction[] | undefined) {
+  if (!rows) return undefined;
+  const classified = rows.filter(row => row.event_kind === "payment" && row.provider_status === "succeeded" && row.currency === "GBP" && !row.r12_duplicate && row.classification_override);
+  const amount = (row: ProviderFinanceTransaction) => Math.max(0, Number(row.gross_minor ?? row.amount_minor));
+  return classified.reduce((summary, row) => {
+    const value = amount(row);
+    summary.reviewedMinor += value;
+    if (row.classification_override?.category !== "franchise_membership") summary.franchiseReductionMinor += value;
+    if (row.classification_override?.category === "products_services") summary.productsServicesMinor += value;
+    if (row.classification_override?.category === "glow_zone") summary.glowZoneMinor += value;
+    if (row.classification_override?.category === "unclassified") summary.unresolvedMinor += value;
+    return summary;
+  }, { reviewedMinor: 0, franchiseReductionMinor: 0, productsServicesMinor: 0, glowZoneMinor: 0, unresolvedMinor: 0 });
 }
 
 export function filterProviderFinanceTransactions(
