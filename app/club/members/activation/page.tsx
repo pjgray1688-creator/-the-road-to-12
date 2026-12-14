@@ -9,7 +9,6 @@ import { madhouseCustomerEmailAvailable } from "@/lib/notification-provider";
 import { serverSupabase } from "@/lib/supabase-server";
 import { madhouseServerOrganisationId } from "@/lib/madhouse-server-tenant";
 import { madhouseInvitationDeliveryMode } from "@/lib/madhouse-acceptance";
-import { adminSupabase } from "@/lib/supabase-admin";
 
 export default async function MadhouseMemberActivationPage({ searchParams }: { searchParams?: Promise<{ org?: string }> }) {
   const params = await searchParams;
@@ -31,13 +30,10 @@ export default async function MadhouseMemberActivationPage({ searchParams }: { s
     ? previewData as { members?: Array<{ id: string; customer_id: string; display_name: string; masked_email: string; eligibility: string; state: string; sendable: boolean; invite_id?: string | null; invite_expires_at?: string | null }>; eligible_count?: number; counts?: Record<string, number> }
     : undefined;
   const invitationMode = madhouseInvitationDeliveryMode();
-  const acceptanceControl = invitationMode.acceptanceOnly
-    ? await adminSupabase().from("club_madhouse_acceptance_control").select("enabled,expires_at,campaign_enabled").eq("organisation_id", context.organisation.id).maybeSingle()
-    : null;
-  const acceptanceReady = !invitationMode.acceptanceOnly || Boolean(acceptanceControl && !acceptanceControl.error
-    && acceptanceControl.data?.enabled && !acceptanceControl.data?.campaign_enabled
-    && acceptanceControl.data.expires_at && Date.parse(acceptanceControl.data.expires_at) > Date.now());
-  const deliveryReady = invitationMode.enabled && acceptanceReady
+  // The database preview RPC evaluates the bounded window with database time
+  // and suppresses non-allowlisted or expired synthetic recipients. The queue
+  // RPC/trigger independently rechecks it, so render-time clocks are not used.
+  const deliveryReady = invitationMode.enabled
     && validInvitationSecret(process.env.R12_MADHOUSE_MEMBER_INVITATION_TOKEN_SECRET)
     && Boolean(process.env.R12_NOTIFICATION_WORKER_SECRET?.trim() || process.env.CRON_SECRET?.trim())
     && madhouseCustomerEmailAvailable();

@@ -31,7 +31,7 @@ test("new-account verification is explicit, resend keeps the original safe desti
   assert.match(verify, /Your Club staff access is waiting/);
   assert.match(verify, /auth\.resend\(\{ type: "signup"/);
   assert.match(verify, /authCallbackUrl\(window\.location\.origin, next, app\)/);
-  assert.match(verify, /Use a different email/);
+  assert.match(verify, /Change email address/);
   assert.match(verify, /junk or spam/);
   assert.match(verifyPage, /authDestination\(params, true\)/);
 });

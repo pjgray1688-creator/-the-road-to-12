@@ -16,21 +16,26 @@ function maskEmail(value: string) {
 const RESEND_COOLDOWN_SECONDS = 60;
 
 export default function VerifyAccountClient({ app, next, initialEmail = "" }: { app: AuthApp; next: string; initialEmail?: string }) {
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(initialEmail);
   const [code, setCode] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [secondsUntilResend, setSecondsUntilResend] = useState(0);
+  const [cooldownLoaded, setCooldownLoaded] = useState(false);
   const [verified, setVerified] = useState(false);
   const isStaff = next.startsWith("/club/staff/claim");
   const isMemberLink = next === "/member-hub/link";
 
   useEffect(() => {
-    try {
-      setEmail(initialEmail || window.sessionStorage.getItem("r12.pending-auth-email") || "");
-      const sentAt = Number(window.sessionStorage.getItem("r12.pending-auth-code-sent-at") ?? 0);
-      setSecondsUntilResend(Math.max(0, RESEND_COOLDOWN_SECONDS - Math.floor((Date.now() - sentAt) / 1000)));
-    } catch { setEmail(initialEmail); }
+    const timer = window.setTimeout(() => {
+      try {
+        setEmail(initialEmail || window.sessionStorage.getItem("r12.pending-auth-email") || "");
+        const sentAt = Number(window.sessionStorage.getItem("r12.pending-auth-code-sent-at") ?? 0);
+        setSecondsUntilResend(Math.max(0, RESEND_COOLDOWN_SECONDS - Math.floor((Date.now() - sentAt) / 1000)));
+      } catch { setEmail(initialEmail); }
+      setCooldownLoaded(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [initialEmail]);
 
   useEffect(() => {
@@ -59,7 +64,7 @@ export default function VerifyAccountClient({ app, next, initialEmail = "" }: { 
 
   const resend = async () => {
     if (!email) { setMessage("Return to account creation, enter your email, and request another verification code."); return; }
-    if (secondsUntilResend > 0) return;
+    if (!cooldownLoaded || secondsUntilResend > 0) return;
     setBusy(true); setMessage("");
     const { error } = await browserSupabase().auth.resend({ type: "signup", email, options: { emailRedirectTo: authCallbackUrl(window.location.origin, next, app) } });
     setBusy(false);
@@ -82,7 +87,7 @@ export default function VerifyAccountClient({ app, next, initialEmail = "" }: { 
       <input id="signup-otp" name="token" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} aria-describedby="signup-otp-help" />
       <p id="signup-otp-help" className="muted">The code expires. If it does, request a new one.</p>
       <button className="primary" type="button" disabled={busy || code.length !== 6} onClick={() => void verify()}>{busy ? "Verifying…" : "Verify email"}</button>
-      <button className="secondary" type="button" disabled={busy || secondsUntilResend > 0} onClick={() => void resend()}>{busy ? "Working…" : secondsUntilResend > 0 ? `Resend code in ${secondsUntilResend}s` : "Resend verification code"}</button>
+      <button className="secondary" type="button" disabled={busy || !cooldownLoaded || secondsUntilResend > 0} onClick={() => void resend()}>{busy ? "Working…" : secondsUntilResend > 0 ? `Resend code in ${secondsUntilResend}s` : "Resend verification code"}</button>
     </> : null}
     {message ? <p role="status" className="verification-status">{message}</p> : null}
     <Link className="verification-back" href={`${authAccountHref(app, "signUp", next)}&email=${encodeURIComponent(email)}`}>Change email address</Link>
