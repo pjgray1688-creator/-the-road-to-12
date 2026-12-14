@@ -15,6 +15,17 @@ export function authCallbackUrl(origin: string, next: string | null | undefined,
   return `${origin}/auth/callback?${params.toString()}`;
 }
 
+export function authProviderCallbackUrl(origin: string, requestedApp: AuthApp, next: string) {
+  const callback = new URL(authCallbackUrl(origin, next, requestedApp));
+  callback.searchParams.set("oauth", "1");
+  return callback.toString();
+}
+
+export function nativeAuthCallbackUrl(app: AuthApp, next: string) {
+  const params = new URLSearchParams({ app, next: returnToForApp(app, safeInternalReturnTo(next), true), oauth: "1" });
+  return `${authApps[app].nativeScheme}://auth/callback?${params.toString()}`;
+}
+
 export function authVerificationHref(app: AuthApp, next: string, email: string) {
   const destination = authDestination({ app, next }, true);
   const params = new URLSearchParams({ app: destination.app, next: destination.next });

@@ -484,6 +484,24 @@
 .auth-product-page .eyebrow,.auth-product-page a,.auth-product-page .auth-product-brand span { color:var(--auth-accent); }
 .auth-product-page .secondary { display:inline-flex; margin-top:10px; }
 .auth-product-page input { -webkit-user-select:text; user-select:text; -webkit-touch-callout:default; }
+.social-auth{width:100%;max-width:440px;margin:22px auto 0}
+.social-auth-buttons{display:grid;gap:10px}
+.social-auth-button{position:relative;display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:52px;padding:12px 18px;border:1px solid #d8d8dc;border-radius:12px;font-family:inherit;font-size:15px;font-weight:600;line-height:1.2;letter-spacing:0;cursor:pointer;transition:filter .18s ease,transform .18s ease}
+.social-auth-button:hover:not(:disabled){filter:brightness(.94);transform:translateY(-1px)}
+.social-auth-button:focus-visible{outline:3px solid #a981f7;outline-offset:3px}
+.social-auth-button:disabled{opacity:.7;cursor:wait}
+.social-auth-button svg{width:20px;height:20px;flex:none}
+.social-auth-google{background:#fff;color:#202124;border-color:#dadce0}
+.social-auth-apple{background:#050505;color:#fff;border-color:#050505}
+.social-auth-message{margin:10px 0;color:#ffb3b3;font-size:14px;text-align:center}
+.auth-email-divider{display:flex;align-items:center;gap:12px;margin:19px 0;color:#9b94a5;font-size:13px;text-align:center}
+.auth-email-divider::before,.auth-email-divider::after{height:1px;flex:1;background:rgba(255,255,255,.13);content:""}
+.auth-welcome .social-auth{margin:24px 0 0}
+.auth-welcome .auth-welcome-actions{margin-top:0}
+.auth-product-page .social-auth{margin:20px 0}
+.auth-product-page-glow .social-auth-message{color:#ffd0d0}
+.auth-product-page-glow .social-auth-button:focus-visible{outline-color:#c7f36b}
+@media(max-width:520px){.social-auth{margin-top:18px}.social-auth-button{min-height:50px;border-radius:10px}}
 
 /* Only the main R12 app injects this marker. Native chrome owns its safe areas. */
 html[data-r12-shell="member-ios"] [data-r12-web-navigation="member"]{display:none!important}
