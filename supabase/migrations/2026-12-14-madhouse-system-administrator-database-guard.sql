@@ -100,7 +100,8 @@ create or replace function public.club_register_shared_station(
   p_organisation_id uuid, p_location_id uuid, p_station_name text, p_token_hash bytea
 ) returns uuid language plpgsql security definer set search_path=pg_catalog,public,auth as $$
 begin
-  if not public.club_madhouse_system_administrator_allowed(p_organisation_id,auth.uid()) then
+  if p_organisation_id = 'fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid
+     and not public.club_madhouse_system_administrator_allowed(p_organisation_id,auth.uid()) then
     raise exception 'System administration access is required' using errcode='42501';
   end if;
   return public.club_register_shared_station_before_madhouse_system_admin(
@@ -117,7 +118,8 @@ create or replace function public.club_set_commerce_stripe_route(
   p_organisation_id uuid,p_product_id uuid,p_merchant_entity text,p_stripe_product_id text,p_stripe_price_id text
 ) returns jsonb language plpgsql security definer set search_path=pg_catalog,public,auth as $$
 begin
-  if not public.club_madhouse_system_administrator_allowed(p_organisation_id,auth.uid()) then
+  if p_organisation_id = 'fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid
+     and not public.club_madhouse_system_administrator_allowed(p_organisation_id,auth.uid()) then
     raise exception 'System administration access is required' using errcode='42501';
   end if;
   return public.club_set_commerce_stripe_route_before_madhouse_system_admin(

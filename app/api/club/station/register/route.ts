@@ -14,7 +14,10 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}));
   const organisationId = typeof body.organisationId === "string" ? body.organisationId : "";
   const context = await resolveClubOrganisationContext(supabase,user.id,organisationId);
-  if (!context || !(await resolveMadhouseSystemAdministratorContext(supabase,user,organisationId))) return NextResponse.json({ error: "System administration access is required." }, { status: 403 });
+  const permitted = context ? (context.organisation.slug === "madhouse-gym"
+    ? Boolean(await resolveMadhouseSystemAdministratorContext(supabase,user,organisationId))
+    : await context.repository.hasCapability(organisationId,user.id,"staff.permissions_manage")) : false;
+  if (!context || !permitted) return NextResponse.json({ error: "System administration access is required." }, { status: 403 });
   const locationId = typeof body.locationId === "string" ? body.locationId : "";
   const stationName = typeof body.stationName === "string" ? body.stationName.trim() : "";
   const token = randomBytes(32).toString("base64url");

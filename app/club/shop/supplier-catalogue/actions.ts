@@ -8,7 +8,7 @@ import { resolveMadhouseSystemAdministratorContext } from "@/lib/club-system-adm
 async function authorised(org: string, pricing = true) {
   const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser();
   if (!user) return; const context = await resolveClubOrganisationContext(client, user.id, org);
-  if (!context || !(await resolveMadhouseSystemAdministratorContext(client,user,org)) || !(await context.repository.hasCapability(org, user.id, "supplier.catalogue_manage")) || pricing && !(await context.repository.hasCapability(org, user.id, "commerce.pricing_manage"))) return;
+  if (!context || (context.organisation.slug === "madhouse-gym" && !(await resolveMadhouseSystemAdministratorContext(client,user,org))) || !(await context.repository.hasCapability(org, user.id, "supplier.catalogue_manage")) || pricing && !(await context.repository.hasCapability(org, user.id, "commerce.pricing_manage"))) return;
   return { client, context };
 }
 export async function publishSupplierOfferAction(input: { organisationId: string; offerId: string; productId: string; retailPriceMinor: number }) {

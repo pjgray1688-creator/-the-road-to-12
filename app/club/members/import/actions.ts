@@ -2,8 +2,9 @@
 import { revalidatePath } from "next/cache";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext } from "@/lib/club-server-context";
+import { resolveMadhouseSystemAdministratorContext } from "@/lib/club-system-administration";
 
-async function authorised(org: string) { const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser(); if (!user) return; const context = await resolveClubOrganisationContext(client, user.id, org); if (!context || !(await context.repository.hasCapability(org, user.id, "members.import"))) return; return { client, user }; }
+async function authorised(org: string) { const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser(); if (!user) return; const context = await resolveClubOrganisationContext(client, user.id, org); if (!context || (context.organisation.slug === "madhouse-gym" && !(await resolveMadhouseSystemAdministratorContext(client,user,org))) || !(await context.repository.hasCapability(org, user.id, "members.import"))) return; return { client, user }; }
 
 const APPROVED_RECOVERY_BATCH_ID = "6bf9d303-525a-4565-88a4-b4121fac7f98";
 type ImportRecoverySummary = {

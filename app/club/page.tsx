@@ -3,6 +3,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { redirect } from "next/navigation";
 import { ClubSectionNav } from "@/components/club-shell";
+import { resolveMadhouseSystemAdministratorContext } from "@/lib/club-system-administration";
 import styles from "@/components/club-operations.module.css";
 import { AppShell, EmptyState, PageHeader, Surface } from "@/components/ui";
 import { getServerUser } from "@/lib/supabase-server";
@@ -44,6 +45,7 @@ export default async function ClubPage({ searchParams }: { searchParams?: Promis
     const params = await searchParams; const orgId = params?.org;
     const context = orgId ? contexts.find(item => item.organisation.id === orgId) : contexts.length === 1 ? contexts[0] : undefined;
     if (!context) return <AppShell className="module-page club-page"><PageHeader eyebrow="R12 CLUB" title="Choose your organisation" description="Select the gym workspace you want to use." />{contexts.length ? <Surface><div className={styles.quickGrid}>{contexts.map(item => <Link key={item.organisation.id} href={`/club?org=${encodeURIComponent(item.organisation.id)}`}><strong>{item.organisation.name}</strong><small>{roleLabel(item.role)} · Open workspace</small></Link>)}</div></Surface> : <EmptyState title="Club access required">Your account is not linked to an active Club organisation.</EmptyState>}</AppShell>;
+    const systemAdminContext = await resolveMadhouseSystemAdministratorContext(supabase, user, context.organisation.id);
     const theme = resolveOrganisationTheme(context.organisation);
     const role = context.role;
     const showMyAccess = context.organisation.id === MADHOUSE_PRODUCTION_ORGANISATION_ID;
@@ -104,7 +106,7 @@ export default async function ClubPage({ searchParams }: { searchParams?: Promis
     const nearestSessions = upcoming;
     return <AppShell className="module-page club-page">
       <PageHeader title="Overview" />
-      <ClubSectionNav organisation={context.organisation} role={role} contexts={navContexts} locations={locations} locationId={params?.location} />
+      <ClubSectionNav organisation={context.organisation} role={role} contexts={navContexts} locations={locations} locationId={params?.location} systemAdministrator={Boolean(systemAdminContext)} />
       {theme.organisationName.toLowerCase() === "madhouse gym" ? <div className={styles.brandBanner + " club-brand-banner"}><Image src="/club-branding/madhouse-club-wide.png" alt="R12 Club × Madhouse Gym" width={1200} height={240} priority sizes="(max-width: 760px) 100vw, 1180px" /></div> : null}
       <section className={overviewStyles.desktopOverview} aria-label="Club management overview">
         <Surface className="club-shift-actions"><div className={overviewStyles.panelHeading}><h3>Shift actions</h3></div><div className={overviewStyles.shiftActions}><Link className={overviewStyles.quickLink} href={`/club/work?org=${encodeURIComponent(context.organisation.id)}`}>My Shift <span aria-hidden="true">›</span></Link>{showMyAccess ? <Link className={overviewStyles.quickLink} href={`/club/my-access?org=${encodeURIComponent(context.organisation.id)}`}>My Access <span aria-hidden="true">›</span></Link> : null}{context.navigation.members ? <Link className={overviewStyles.quickLink} href={`/club/members?org=${encodeURIComponent(context.organisation.id)}`}>Members <span aria-hidden="true">›</span></Link> : null}<Link className={overviewStyles.quickLink} href={`/club/shop?org=${encodeURIComponent(context.organisation.id)}&view=sell`}>Till <span aria-hidden="true">›</span></Link><Link className={overviewStyles.quickLink} href={`/club/classes?org=${encodeURIComponent(context.organisation.id)}`}>Timetable <span aria-hidden="true">›</span></Link><Link className={overviewStyles.quickLink} href={`/club/checks?org=${encodeURIComponent(context.organisation.id)}${params?.location ? `&location=${encodeURIComponent(params.location)}` : ""}`}>Daily Checks <span aria-hidden="true">›</span></Link>{canOpenGlowZone ? <Link className={overviewStyles.quickLink} href={`/club/sunbeds?org=${encodeURIComponent(context.organisation.id)}`}>Glow Zone <span aria-hidden="true">›</span></Link> : null}</div></Surface>

@@ -24,7 +24,7 @@ export async function syncActiveSportsCatalogueAction(input: { organisationId: s
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in with catalogue access." };
   const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
-  if (!context || !(await resolveMadhouseSystemAdministratorContext(client,user,input.organisationId)) || !(await context.repository.hasCapability(input.organisationId, user.id, "supplier.catalogue_manage"))) return { ok: false as const, error: "System administration access required." };
+  if (!context || (context.organisation.slug === "madhouse-gym" && !(await resolveMadhouseSystemAdministratorContext(client,user,input.organisationId))) || !(await context.repository.hasCapability(input.organisationId, user.id, "supplier.catalogue_manage"))) return { ok: false as const, error: "System administration access required." };
   if (typeof input.csv !== "string" || Buffer.byteLength(input.csv, "utf8") > 8000000 || !input.csv.trim()) return { ok: false as const, error: "Choose a CSV smaller than 8 MB." };
   let parsed: ReturnType<typeof prepareActiveSportsImport>;
   try { parsed = prepareActiveSportsImport(input.csv); } catch (error) { const value = error as { name?: unknown; message?: unknown; stack?: unknown }; return { ok: false as const, error: "Import failed", diagnostic: { operation: "CSV parsing", name: typeof value.name === "string" ? value.name : "Error", message: typeof value.message === "string" ? value.message : String(error), ...(process.env.NODE_ENV === "development" && typeof value.stack === "string" ? { stack: value.stack } : {}) } }; }
@@ -44,7 +44,7 @@ export async function reconcileActiveSportsAction(input: { organisationId: strin
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in with catalogue and pricing access." };
   const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
-  if (!context || !(await resolveMadhouseSystemAdministratorContext(client,user,input.organisationId)) || !(await context.repository.hasCapability(input.organisationId, user.id, "supplier.catalogue_manage")) || !(await context.repository.hasCapability(input.organisationId, user.id, "commerce.pricing_manage"))) return { ok: false as const, error: "System administration access required." };
+  if (!context || (context.organisation.slug === "madhouse-gym" && !(await resolveMadhouseSystemAdministratorContext(client,user,input.organisationId))) || !(await context.repository.hasCapability(input.organisationId, user.id, "supplier.catalogue_manage")) || !(await context.repository.hasCapability(input.organisationId, user.id, "commerce.pricing_manage"))) return { ok: false as const, error: "System administration access required." };
   if (typeof input.csv !== "string" || Buffer.byteLength(input.csv, "utf8") > 8000000 || !input.csv.trim()) return { ok: false as const, error: "Choose a CSV smaller than 8 MB." };
   let parsed: ReturnType<typeof prepareActiveSportsImport>;
   try { parsed = prepareActiveSportsImport(input.csv, { duplicateChoices: input.duplicateChoices }); }
@@ -65,7 +65,7 @@ export async function getSupplierImportJobAction(input: { organisationId: string
   const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in required." };
   const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
-  if (!context || !(await resolveMadhouseSystemAdministratorContext(client,user,input.organisationId)) || !(await context.repository.hasCapability(input.organisationId, user.id, "supplier.catalogue_manage"))) return { ok: false as const, error: "System administration access required." };
+  if (!context || (context.organisation.slug === "madhouse-gym" && !(await resolveMadhouseSystemAdministratorContext(client,user,input.organisationId))) || !(await context.repository.hasCapability(input.organisationId, user.id, "supplier.catalogue_manage"))) return { ok: false as const, error: "System administration access required." };
   const { data, error } = await client.rpc("club_get_supplier_import_job", { p_job_id: input.jobId });
   return error || !data ? { ok: false as const, error: "Import status unavailable." } : { ok: true as const, data: data as Record<string, unknown> };
 }
@@ -74,7 +74,7 @@ export async function retrySupplierImportJobAction(input: { organisationId: stri
   const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in required." };
   const context = await resolveClubOrganisationContext(client, user.id, input.organisationId);
-  if (!context || !(await resolveMadhouseSystemAdministratorContext(client,user,input.organisationId)) || !(await context.repository.hasCapability(input.organisationId, user.id, "supplier.catalogue_manage"))) return { ok: false as const, error: "System administration access required." };
+  if (!context || (context.organisation.slug === "madhouse-gym" && !(await resolveMadhouseSystemAdministratorContext(client,user,input.organisationId))) || !(await context.repository.hasCapability(input.organisationId, user.id, "supplier.catalogue_manage"))) return { ok: false as const, error: "System administration access required." };
   const { data, error } = await client.rpc("club_retry_supplier_import_job", { p_job_id: input.jobId });
   return error || !data ? { ok: false as const, error: "Import could not be retried." } : { ok: true as const, data: data as Record<string, unknown> };
 }

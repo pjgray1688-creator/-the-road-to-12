@@ -25,7 +25,7 @@ function groupForPath(pathname: string): NavigationGroup {
   return "Management";
 }
 
-export function ClubSectionNav({ organisation, role, contexts = [], locations = [], locationId, roleLabelOverride }: { organisation: Organisation; role: ClubRole; contexts?: ClubContextOption[]; locations?: Array<{ id: string; name: string; active: boolean }>; locationId?: string; branding?: boolean; roleLabelOverride?: string }) {
+export function ClubSectionNav({ organisation, role, contexts = [], locations = [], locationId, roleLabelOverride, systemAdministrator = false }: { organisation: Organisation; role: ClubRole; contexts?: ClubContextOption[]; locations?: Array<{ id: string; name: string; active: boolean }>; locationId?: string; branding?: boolean; roleLabelOverride?: string; systemAdministrator?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -33,7 +33,7 @@ export function ClubSectionNav({ organisation, role, contexts = [], locations = 
   const operational = ["trainer", "gym_staff", "gym_admin", "owner"].includes(role);
   const navigation = contexts.find(context => context.organisation.id === organisation.id)?.navigation;
   const membersAllowed = navigation?.members ?? operational;
-  const managementAllowed = navigation?.management ?? false;
+  const managementAllowed = (navigation?.management ?? false) || systemAdministrator;
   const activeVenues = locations.filter(location => location.active);
   const canAggregate = navigation?.venues ?? false;
 
@@ -71,6 +71,7 @@ export function ClubSectionNav({ organisation, role, contexts = [], locations = 
       { label: "Membership Administration", href: `/club/more${query()}&section=membership`, group: "Management" },
       { label: "Shop Administration", href: `/club/more${query()}&section=shop`, group: "Management" },
       { label: "Venues & Settings", href: `/club/more${query()}&section=venues`, group: "Management" },
+      ...(systemAdministrator ? [{ label: "System Administration", href: `/club/management/system-administration${query()}`, group: "Management" as const }] : []),
     ] : [],
   } : {};
   const secondaryLinks = secondaryByGroup[activeGroup] ?? [];
