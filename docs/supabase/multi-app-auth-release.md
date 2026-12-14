@@ -20,7 +20,7 @@ In **Authentication → Email Templates → Confirm signup**, use the subject:
 Confirm your {{ if eq .Data.origin_app "glow" }}Glow Zone{{ else if eq .Data.origin_app "club" }}R12 Club{{ else if eq .Data.origin_app "coach" }}R12 Coach{{ else }}R12 Training{{ end }} account
 ```
 
-Use the HTML in [`supabase-confirm-signup.html`](./supabase-confirm-signup.html). Hosted Supabase Auth evaluates the body as a Go HTML template; `.Data` is the signup `user_metadata`, and conditional `if`/`else if` blocks provide the four app-specific identities. The link uses `.SiteURL`, `.TokenHash` and the stored `origin_app`/`auth_return_to` metadata. It opens a branded confirmation page first; only the person's explicit POST consumes the token. The server then validates the token and revalidates the destination before setting the session cookie. This two-step design avoids consuming a one-time token when an email-security service merely prefetches the link.
+Use the HTML in [`supabase-confirm-signup.html`](./supabase-confirm-signup.html). Hosted Supabase Auth evaluates the body as a Go HTML template; `.Data` is the signup `user_metadata`, and conditional `if`/`else if` blocks provide the four app-specific identities. The template displays Supabase's six-digit `.Token`; it contains no verification URL. The signup page stores the email and sends the customer to `/account/verify`, where they enter the code and the browser calls `verifyOtp({ email, token, type: "signup" })`. Resend uses Supabase Auth's signup resend operation and is subject to cooldown and Supabase rate limits. Existing `/auth/confirm` and `/auth/verify` routes remain for previously issued links and other explicitly link-based confirmation flows; new standard signups do not use them.
 
 Send test messages for all four `origin_app` values after saving both the subject and body. Confirm the hosted dashboard renders, rather than prints, the conditional subject; if that project version does not template subjects, use the neutral subject `Confirm your R12 account` while retaining per-app branding in the supported HTML body. Configure a production custom SMTP provider, disable provider link tracking, and verify SPF, DKIM and DMARC before release; Supabase's default SMTP service is not suitable for customer delivery.
 
@@ -59,7 +59,7 @@ After each migration, confirm its checksum and success in `public.r12_schema_mig
 
 Run these checks only after the reviewed migrations and Auth settings above are present in the target environment:
 
-- Register a disposable address from Training, Club, Coach and Glow Zone. Confirm the page and email brand, then confirm each link returns to that product rather than Training.
+- Register a disposable address from Training, Club, Coach and Glow Zone. Confirm each email contains a six-digit code (no confirmation link) and in-form verification returns to the correct product.
 - Open one confirmation link twice and open one deliberately expired link. Confirm both fail safely with branded recovery guidance and no unrelated navigation.
 - Confirm the verified browser session continues automatically. From a different browser/device, confirm the web and native continuation choices lead to the originating product and allow normal sign-in.
 - Sign in as an existing Madhouse-linked customer and confirm the customer, membership, minutes and activity remain attached.
