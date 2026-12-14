@@ -1,5 +1,7 @@
 # Ordered, schema/application-contract migrations for the R12 launch runner.
 # Data/reset/stocktake/image/backfill artifacts are intentionally excluded.
+# Historical runner inventory, not the final Madhouse release execution sequence.
+# Use 2026-12-14-madhouse-final-production-migration-sequence.md for the final package.
 supabase/migrations/2026-08-30-whoop-persistence.sql
 supabase/migrations/2026-08-31-profile-names.sql
 supabase/migrations/2026-08-31-workout-persistence.sql
@@ -178,3 +180,8 @@ supabase/migrations/2026-11-19-club-auto-link-verified-imported-members.sql
 supabase/migrations/2026-11-20-club-versioned-join-health-declarations.sql
 supabase/migrations/2026-11-13-club-finance-revenue-breakdowns.sql
 supabase/migrations/2027-03-03-madhouse-finance-reporting-rpcs.sql
+supabase/migrations/2026-12-14-madhouse-finance-classification-acceptance.sql
+supabase/migrations/2026-12-15-madhouse-finance-actual-transaction-dates.sql
+supabase/migrations/2026-12-14-madhouse-system-administrator-database-guard.sql
+supabase/migrations/2026-12-15-madhouse-price-match-workflow.sql
+supabase/migrations/2026-12-16-madhouse-active-sports-cycle-exceptions.sql

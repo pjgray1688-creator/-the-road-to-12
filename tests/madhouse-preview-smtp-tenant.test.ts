@@ -10,7 +10,8 @@ test("fixed-recipient Madhouse SMTP verification uses the environment tenant and
   const verification = action.slice(start);
   assert.match(verification, /madhouseServerOrganisationId\(\)/);
   assert.match(verification, /input\.organisationId !== tenantOrganisationId/);
-  assert.match(verification, /staff\.permissions_manage/);
+  assert.match(verification, /resolveMadhouseSystemAdministratorContext/);
+  assert.doesNotMatch(verification, /hasCapability\([^)]*staff\.permissions_manage/);
   assert.match(verification, /sendMadhouseApparelVerificationEmail\(\)/);
   assert.match(verification, /sender verification gate remains disabled/);
   assert.doesNotMatch(verification, /fa44592a-1593-4ad3-a621-63a4a4bcbceb/);

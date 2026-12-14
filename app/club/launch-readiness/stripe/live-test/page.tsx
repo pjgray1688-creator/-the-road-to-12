@@ -4,7 +4,7 @@ import { AppNav } from "@/components/app-nav";
 import { ClubSectionNav } from "@/components/club-shell";
 import { AppShell, EmptyState, PageHeader, Surface } from "@/components/ui";
 import { hasPlayReviewerEntitlement } from "@/lib/play-reviewer";
-import { resolveClubOrganisationContext } from "@/lib/club-server-context";
+import { resolveMadhouseSystemAdministratorContext } from "@/lib/club-system-administration";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { serverSupabase } from "@/lib/supabase-server";
 import { MADHOUSE_ORGANISATION_ID, stripeLiveTestMerchants } from "@/lib/stripe-live-test";
@@ -65,8 +65,8 @@ export default async function StripeLiveTestPage({ searchParams }: { searchParam
   const { data: { user } } = await client.auth.getUser();
   if (!user) redirect("/account?app=club&mode=signIn&next=%2Fclub%2Flaunch-readiness%2Fstripe%2Flive-test");
   if (hasPlayReviewerEntitlement(user)) return <AppShell className="module-page club-page"><PageHeader title="Stripe live test"/><EmptyState title="Owner access required">Controlled payment tests are not available to reviewers.</EmptyState><AppNav/></AppShell>;
-  const context = await resolveClubOrganisationContext(client, user.id, (await searchParams)?.org ?? MADHOUSE_ORGANISATION_ID);
-  if (!context || !["owner", "gym_admin"].includes(context.role) || context.organisation.id !== MADHOUSE_ORGANISATION_ID) return <AppShell className="module-page club-page"><PageHeader title="Stripe live test"/><EmptyState title="Admin access required">Only Madhouse owners and authorised Manager/Operations administrators can use controlled live payment testing.</EmptyState><AppNav/></AppShell>;
+  const context = await resolveMadhouseSystemAdministratorContext(client, user, (await searchParams)?.org ?? MADHOUSE_ORGANISATION_ID);
+  if (!context || context.organisation.id !== MADHOUSE_ORGANISATION_ID) return <AppShell className="module-page club-page"><PageHeader title="Stripe live test"/><EmptyState title="Access restricted">Controlled payment tests are limited to the named Madhouse system administrators.</EmptyState><AppNav/></AppShell>;
   const entities: StripeMerchantEntity[] = ["madhouse_franchise", "madhouse_products_services"];
   const runResults = await Promise.all(entities.map(entity => client.rpc("club_get_my_stripe_live_test_run", { p_merchant_entity: entity })));
   const runs = runResults.map(({ data, error }) => !error && data && typeof data === "object" ? data as Run : null);
@@ -80,7 +80,7 @@ export default async function StripeLiveTestPage({ searchParams }: { searchParam
   const origins = `?org=${encodeURIComponent(context.organisation.id)}`;
   return <AppShell className="module-page club-page">
     <PageHeader eyebrow="R12 CLUB · AUTHORISED ADMIN ONLY" title="Controlled Stripe live tests" description="Two operator-initiated, one-time £1 hosted payments. This screen is isolated from memberships, orders, classes, subscriptions and fulfilment."/>
-    <ClubSectionNav organisation={context.organisation} role={context.role} contexts={context.availableContexts}/>
+    <ClubSectionNav organisation={context.organisation} role={context.role} contexts={context.availableContexts} systemAdministrator/>
     <Surface><strong>Strict test budget: £2.00 maximum across both Stripe merchants.</strong><p>R12 will not initiate either payment automatically. Only you can open and complete a hosted Checkout. No normal live payment gate is enabled by this workflow. Never treat a return from Stripe as confirmation; only the correctly signed merchant webhook can pass a test.</p><div className="club-list"><div className="club-detail-row"><span><strong>Franchise merchant endpoint</strong><small>/api/webhooks/stripe · STRIPE_FRANCHISE_WEBHOOK_SECRET</small></span><b>{(() => { try { return readStripeMerchantConfig("madhouse_franchise").webhookSecret.startsWith("whsec_") ? "Configured · delivery not observed" : "Missing"; } catch { return "Missing"; } })()}</b></div><div className="club-detail-row"><span><strong>Products &amp; Services endpoint</strong><small>/api/webhooks/stripe/products-services · STRIPE_PRODUCTS_SERVICES_WEBHOOK_SECRET</small></span><b>{(() => { try { return readStripeMerchantConfig("madhouse_products_services").webhookSecret.startsWith("whsec_") ? "Configured · delivery not observed" : "Missing"; } catch { return "Missing"; } })()}</b></div><div className="club-detail-row"><span><strong>Products &amp; Services class endpoint</strong><small>/api/webhooks/stripe/classes · STRIPE_PRODUCTS_SERVICES_CLASS_WEBHOOK_SECRET · controlled test events are ignored here</small></span><b>{classWebhookConfigured ? "Configured · test delivery not expected" : "Missing"}</b></div></div><p>Three signing-secret variables are {webhookSecretsDistinct ? "present and distinct" : "missing, invalid, or not distinct"}; these are configuration checks only.</p><p className="muted">Environment presence does not prove the Stripe Dashboard endpoint uses the matching signing secret. Successful per-merchant test reconciliation below is the evidence of endpoint delivery and merchant routing. The class route remains separate and must not reconcile this test.</p></Surface>
     {entities.map((entity, index) => merchantCard(entity, runs[index], Boolean(runResults[index].error), webhookSecretsDistinct, process.env))}
     {((await searchParams)?.result === "returned" || (await searchParams)?.result === "cancelled") ? <Surface><p role="status">Checkout returned to R12. The redirect is not evidence of payment. Refresh this page after the merchant webhook reconciles.</p></Surface> : null}

@@ -153,10 +153,12 @@ test("SMTP authentication credentials must be paired and sender addresses valida
 test("production launch checklist documents canonical webhook, callback, and worker URLs", async () => {
   const { readFile } = await import("node:fs/promises");
   const checklist = await readFile("docs/r12-launch-configuration.md", "utf8");
-  for (const route of ["/api/webhooks/stripe", "/api/webhooks/stripe/products-services", "/api/webhooks/gocardless", "/api/club/join/gocardless/complete", "/api/internal/membership-billing-worker", "/api/internal/supplier-import-worker", "/api/internal/notification-worker", "/api/internal/health-retention-worker", "0 6 * * *", "15 6 * * *", "30 6 * * *"]) assert.ok(checklist.includes(route));
-  assert.match(checklist, /No automatic schedule/);
+  for (const route of ["/api/webhooks/stripe", "/api/webhooks/stripe/products-services", "/api/webhooks/gocardless", "/api/club/join/gocardless/complete", "/api/internal/membership-billing-worker", "/api/internal/supplier-import-worker", "/api/internal/notification-worker", "/api/internal/health-retention-worker", "/api/internal/active-sports-cycle-worker", "/api/internal/active-sports-stock-worker", "0 6 * * *", "15 6 * * *", "30 6 * * *", "0 11,12 * * 2", "0 7,8 * * 6"]) assert.ok(checklist.includes(route));
+  assert.match(checklist, /Generic supplier-import jobs have no automatic schedule/);
+  assert.match(checklist, /does not fetch supplier stock/);
   assert.match(checklist, /imports synchronously/);
-  assert.match(checklist, /daily.*Vercel Hobby|Vercel Hobby.*daily/i);
+  assert.match(checklist, /billing, notification, and health-retention Cron schedules run daily/i);
+  assert.match(checklist, /Vercel plan supports multiple daily cron invocations/i);
   assert.match(checklist, /Site URL/);
   assert.match(checklist, /https:\/\/app\.r12\.live/);
   assert.match(checklist, /Dashboard endpoint registrations and signing-secret associations must be checked/);
@@ -165,6 +167,8 @@ test("production launch checklist documents canonical webhook, callback, and wor
     { path: "/api/internal/membership-billing-worker", schedule: "0 6 * * *" },
     { path: "/api/internal/notification-worker", schedule: "15 6 * * *" },
     { path: "/api/internal/health-retention-worker", schedule: "30 6 * * *" },
+    { path: "/api/internal/active-sports-cycle-worker", schedule: "0 11,12 * * 2" },
+    { path: "/api/internal/active-sports-stock-worker", schedule: "0 7,8 * * 6" },
   ]);
-  assert.ok(vercel.crons.every((cron: { schedule: string }) => /^\d{1,2} \d{1,2} \* \* \*$/.test(cron.schedule)), "Vercel Hobby cron entries must use a once-daily schedule");
+  assert.ok(vercel.crons.slice(0, 2).every((cron: { schedule: string }) => /^\d{1,2} \d{1,2} \* \* \*$/.test(cron.schedule)), "existing billing and notification crons remain daily");
 });

@@ -4,6 +4,7 @@ import { AppNav } from "@/components/app-nav";
 import { ClubSectionNav } from "@/components/club-shell";
 import { AppShell, EmptyState, PageHeader, Surface } from "@/components/ui";
 import { resolveClubOrganisationContext } from "@/lib/club-server-context";
+import { resolveMadhouseSystemAdministratorContext } from "@/lib/club-system-administration";
 import { serverSupabase } from "@/lib/supabase-server";
 
 type Destination = { label: string; href: string };
@@ -24,7 +25,8 @@ export default async function ClubMorePage({ searchParams }: { searchParams?: Pr
   const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser();
   if (!user) redirect("/account?app=club&mode=signIn");
   const context = await resolveClubOrganisationContext(client, user.id, (await searchParams)?.org);
-  if (!context?.navigation.management) return <AppShell className="module-page club-page"><PageHeader title="Management" description="Restricted Club administration and configuration." /><EmptyState title="Management access required">Your Club capabilities do not include a management area.</EmptyState><AppNav /></AppShell>;
+  const systemAdminContext = context ? await resolveMadhouseSystemAdministratorContext(client, user, context.organisation.id) : undefined;
+  if (!context || (!context.navigation.management && !systemAdminContext)) return <AppShell className="module-page club-page"><PageHeader title="Management" description="Restricted Club administration and configuration." /><EmptyState title="Management access required">Your Club capabilities do not include a management area.</EmptyState><AppNav /></AppShell>;
   const q = `?org=${encodeURIComponent(context.organisation.id)}`;
   const [canImport, canClassSetup, canManagePricing, canManageOrders] = await Promise.all([
     context.repository.hasCapability(context.organisation.id, user.id, "members.import"),
@@ -55,17 +57,17 @@ export default async function ClubMorePage({ searchParams }: { searchParams?: Pr
     ] },
     { title: sectionLabels.membership, key: "membership", items: [
       ...(context.navigation.memberships ? [{ label: "Membership administration", href: `/club/memberships${q}` }] : []),
-      ...(canImport ? [{ label: "Member imports", href: `/club/members/import${q}` }] : []),
+      ...(context.organisation.slug === "madhouse-gym" ? [] : canImport ? [{ label: "Member imports", href: `/club/members/import${q}` }] : []),
     ] },
     { title: sectionLabels.shop, key: "shop", items: [
       ...(canManageOrders ? [{ label: "Customer orders & payments", href: `/club/orders${q}` }] : []),
-      ...(context.navigation.suppliers ? [{ label: "Supplier catalogue", href: `/club/shop/supplier-catalogue${q}` }] : []),
+      ...(context.organisation.slug === "madhouse-gym" ? [] : context.navigation.suppliers ? [{ label: "Supplier catalogue", href: `/club/shop/supplier-catalogue${q}` }] : []),
       ...(context.navigation.promotions ? [{ label: "Products & pricing", href: `/club/products${q}` }, { label: "Website Shop", href: `/club/website-shop${q}` }, { label: "Promotions & offers", href: `/club/promotions${q}` }] : []),
       ...(canManagePricing ? [{ label: "Product reporting categories", href: `/club/products/reporting-categories${q}` }] : []),
     ] },
     { title: sectionLabels.venues, key: "venues", items: [
       ...(context.navigation.venues ? [{ label: "Venues & settings", href: `/club/locations${q}` }] : []),
-      ...(context.navigation.staff ? [{ label: "Shared stations", href: `/club/stations${q}` }] : []),
+      ...(context.organisation.slug === "madhouse-gym" ? [] : context.navigation.staff ? [{ label: "Shared stations", href: `/club/stations${q}` }] : []),
       ...(context.navigation.services ? [{ label: "Services & configuration", href: `/club/services${q}` }] : []),
     ] },
   ].filter(group => group.items.length > 0);
@@ -75,7 +77,8 @@ export default async function ClubMorePage({ searchParams }: { searchParams?: Pr
   const visibleGroups = requestedSection ? (selectedGroup ? [selectedGroup] : []) : groups;
   return <AppShell className="module-page club-page club-management-home">
     <PageHeader title={selectedGroup?.title ?? "Management"} />
-    <ClubSectionNav organisation={context.organisation} role={context.role} contexts={context.availableContexts} />
+    <ClubSectionNav organisation={context.organisation} role={context.role} contexts={context.availableContexts} systemAdministrator={Boolean(systemAdminContext)} />
+    {systemAdminContext ? <Surface><div className="section-header"><div><span className="eyebrow">RESTRICTED TO PETER AND KEENAN</span><h2>System Administration</h2></div></div><p className="muted">Technical configuration, migration and supplier tools.</p><Link className="primary" href={`/club/management/system-administration${q}`}>Open System Administration</Link></Surface> : null}
     {visibleGroups.length ? <div className="club-management-groups">{visibleGroups.map(group => <Surface key={group.key} className={`club-management-card club-management-card-${group.key}`}>{!selectedGroup ? <h2>{group.title}</h2> : null}{sectionDescriptions[group.key] ? <p className="club-management-description">{sectionDescriptions[group.key]}</p> : null}<div className="club-management-links">{group.items.map((item,index) => <Link key={`${item.label}:${index}`} href={item.href} aria-label={item.label}><span>{item.label}</span><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m6 3 5 5-5 5" /></svg></Link>)}</div></Surface>)}</div> : <EmptyState title="No actions available">Your current management permissions do not include actions in this section.</EmptyState>}
     <AppNav />
   </AppShell>;

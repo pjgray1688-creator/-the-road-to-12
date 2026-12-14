@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { assertStripeLiveCheckoutEnabled, stripeMerchantForCategory, type StripePaymentCategory } from "../lib/stripe-routing-policy";
 import { createStripeCheckoutSession } from "../lib/stripe-join-provider";
-import { createStripeCommerceCheckoutSession } from "../lib/stripe-commerce-provider";
+import { createStripeCommerceCheckoutSession, createStripePriceMatchCheckoutSession } from "../lib/stripe-commerce-provider";
 
 test("every Stripe payment category maps to its approved legal entity", () => {
   const routes: Array<[StripePaymentCategory, string]> = [
@@ -50,6 +50,7 @@ test("membership and product/service provider paths block live Checkout before n
   try {
     await assert.rejects(createStripeCheckoutSession({ requestId: "request", generation: 1, membershipProductId: "membership", email: "member@example.test", productName: "Gym membership", checkoutKind: "one_off", joiningFeeMinor: 0, recurringAmountMinor: 1000, upfrontAmountMinor: 1000, currency: "GBP", successUrl: "https://example.test/ok", cancelUrl: "https://example.test/cancel" }, fetcher), /live Stripe Checkout is not enabled/);
     await assert.rejects(createStripeCommerceCheckoutSession({ attemptId: "attempt", orderId: "order", userId: "user", customerEmail: "member@example.test", totalMinor: 1000, currency: "GBP", successUrl: "https://example.test/ok", cancelUrl: "https://example.test/cancel", lines: [{ productId: "product", stripeProductId: "prod_fixture", stripePriceId: "price_fixture", quantity: 1, unitPriceMinor: 1000, currency: "GBP" }] }, fetcher), /live Stripe Checkout is not enabled/);
+    await assert.rejects(createStripePriceMatchCheckoutSession({ attemptId: "attempt", orderId: "order", requestId: "request", userId: "user", customerEmail: "member@example.test", productName: "Supplements", amountMinor: 1000, currency: "GBP", successUrl: "https://example.test/ok", cancelUrl: "https://example.test/cancel" }, fetcher), /live Stripe Checkout is not enabled/);
     assert.equal(networkCalls, 0);
   } finally {
     for (const [key, value] of Object.entries(previous)) if (value === undefined) delete process.env[key]; else process.env[key] = value;

@@ -10,7 +10,7 @@ const shopAction=readFileSync("app/club/shop/actions.ts","utf8");
 const webhook=readFileSync("app/api/webhooks/stripe/products-services/route.ts","utf8");
 const shopPage=readFileSync("app/member-hub/shop/page.tsx","utf8");
 const passUi=readFileSync("components/madhouse-repeat-pass-purchase.tsx","utf8");
-const registration=readFileSync("supabase/deployment/2026-12-17-madhouse-integrated-launch-ledger-registration.sql","utf8");
+const registration=readFileSync("supabase/deployment/2026-12-14-madhouse-final-production-ledger-registration.sql","utf8");
 const memberSplitMigration=readFileSync("supabase/migrations/2026-12-15-madhouse-balance-card-split.sql","utf8");
 
 test("repeat pass entry is history-gated, exact-price, private-health-screened and hidden for active full memberships",()=>{
@@ -101,14 +101,14 @@ test("card top-up reversals preserve promotional credits and record any unrecove
   assert.match(migration,/v_recoverable:=least\(v_reversal,v_balance,v_customer_funded_available\)/);
   assert.match(migration,/reversal_due_minor=reversal_due_minor\+\(v_reversal-v_recoverable\)/);
   assert.match(memberSplitMigration,/acceptance_test/);
-  assert.match(registration,/ACCEPTANCE_TEST/);
+  assert.match(registration,/acceptance_test/i);
 });
 
 test("forward migration checksum and ledger registration are complete-path and checksum guarded",()=>{
   const checksum=createHash("sha256").update(migration).digest("hex");
   assert.match(registration,new RegExp(checksum));
   assert.match(registration,/supabase\/migrations\/2026-12-16-madhouse-repeat-passes-and-card-balance\.sql/);
-  assert.match(registration,/on conflict\(migration_name\) do nothing/);
+  assert.match(registration,/on conflict\s*\(migration_name\) do nothing/i);
   assert.match(registration,/v_existing is distinct from v_sha/);
   assert.match(registration,/\$postflight\$/);
 });

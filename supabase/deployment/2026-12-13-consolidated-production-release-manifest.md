@@ -1,4 +1,6 @@
-# Consolidated Madhouse Production release: authoritative migration ledger comparison
+# Historical Madhouse Production release: migration ledger comparison
+
+> Superseded for this final release by [`2026-12-14-madhouse-final-production-migration-sequence.md`](2026-12-14-madhouse-final-production-migration-sequence.md). Retained as historical diagnostic context; do not use its older candidate list as the final execution sequence.
 
 **Release candidate:** branch `launch/madhouse-release-candidate-2026-12-13` (software release not yet authorized/deployed; use the published branch head as the exact commit).
 **Scope:** the consolidated candidate and its runtime dependencies for existing-member rollout, payments, access, notifications and commerce. This replaces the overlapping December Madhouse Production manifests as the single authoritative list. It does not authorize migration execution.
