@@ -364,14 +364,16 @@ revoke all on function public.club_set_provider_finance_classification_override(
 grant execute on function public.club_set_provider_finance_classification_override(uuid,uuid,text,text) to authenticated;
 
 do $postflight$
-declare v_report text; v_override text;
+declare v_report text; v_override text; v_report_normalized text; v_override_normalized text;
 begin
   v_report:=pg_get_functiondef('public.club_list_stripe_finance_transactions(uuid,timestamptz,timestamptz,integer)'::regprocedure);
   v_override:=pg_get_functiondef('public.club_set_provider_finance_classification_override(uuid,uuid,text,text)'::regprocedure);
-  if position('club_provider_financial_event_has_r12_receipt(e.organisation_id,e.id)' in v_report)=0
-     or position('commerce_unmatched' in v_report)=0
-     or position('coalesce(e.r12_duplicate,false) or' in v_report)>0
-     or position('club_provider_financial_event_has_r12_receipt(organisation_id,id)' in v_override)=0
+  v_report_normalized:=regexp_replace(v_report,'[[:space:]]+','','g');
+  v_override_normalized:=regexp_replace(v_override,'[[:space:]]+','','g');
+  if position('club_provider_financial_event_has_r12_receipt(e.organisation_id,e.id)' in v_report_normalized)=0
+     or position('commerce_unmatched' in v_report_normalized)=0
+     or position('coalesce(e.r12_duplicate,false)or' in v_report_normalized)>0
+     or position('club_provider_financial_event_has_r12_receipt(organisation_id,id)' in v_override_normalized)=0
      or not has_function_privilege('authenticated','public.club_list_stripe_finance_transactions(uuid,timestamptz,timestamptz,integer)','EXECUTE')
      or has_function_privilege('anon','public.club_list_stripe_finance_transactions(uuid,timestamptz,timestamptz,integer)','EXECUTE')
      or not has_function_privilege('authenticated','public.club_set_provider_finance_classification_override(uuid,uuid,text,text)','EXECUTE')

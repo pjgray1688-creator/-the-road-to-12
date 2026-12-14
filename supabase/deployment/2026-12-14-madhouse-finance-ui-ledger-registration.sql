@@ -6,8 +6,12 @@ do $preflight$
 declare
   migration record;
   gocardless_definition text;
+  gocardless_normalized text;
   stripe_definition text;
+  stripe_normalized text;
   override_definition text;
+  override_normalized text;
+  receipt_normalized text;
   receipt_definition text;
 begin
   if to_regclass('public.r12_schema_migrations') is null then
@@ -18,10 +22,10 @@ begin
     select * from (values
       ('supabase/migrations/2026-12-15-madhouse-finance-gocardless-charge-date-repair.sql',
        '2026-12-15-madhouse-finance-gocardless-charge-date-repair.sql',
-       '274e8d57e7d15b3efa29b33d567b79a65bb522ae664f2c7c1519783084284ab4'),
+       'e326538f87868125fa23a1d729341d10ed85bbf4c95db79a0bdeb04349ba05ed'),
       ('supabase/migrations/2026-12-15-madhouse-finance-recognized-stripe-duplicates.sql',
        '2026-12-15-madhouse-finance-recognized-stripe-duplicates.sql',
-       '51441322649ace3483edd043e2d07e5c0a63c49595b4b40d15438a03574307167')
+       '89819533723304270b086c26e1a31bd8e8b00e08e5d6c9bb0ac92e541ea9c61d')
     ) as required(migration_name,bare_name,checksum)
   loop
     if exists(select 1 from public.r12_schema_migrations
@@ -36,8 +40,9 @@ begin
   end if;
   select pg_get_functiondef('public.club_list_gocardless_finance_transactions(uuid,timestamptz,timestamptz,integer)'::regprocedure)
     into gocardless_definition;
-  if position('coalesce(t.provider_status_updated_at,t.charge_date::timestamp at time zone ''Europe/London'')' in gocardless_definition)=0
-     or position('when t.provider_status in (''refunded'',''partially_refunded'',''charged_back'') then t.provider_status_updated_at' in gocardless_definition)=0
+  gocardless_normalized:=regexp_replace(gocardless_definition,'[[:space:]]+','','g');
+  if position('coalesce(t.provider_status_updated_at,t.charge_date::timestampattimezone''Europe/London'')' in gocardless_normalized)=0
+     or position('whent.provider_statusin(''refunded'',''partially_refunded'',''charged_back'')thent.provider_status_updated_at' in gocardless_normalized)=0
      or not has_function_privilege('authenticated','public.club_list_gocardless_finance_transactions(uuid,timestamptz,timestamptz,integer)','EXECUTE')
      or has_function_privilege('anon','public.club_list_gocardless_finance_transactions(uuid,timestamptz,timestamptz,integer)','EXECUTE') then
     raise exception 'GoCardless Finance postflight failed; ledger rows were not registered';
@@ -50,14 +55,19 @@ begin
   end if;
   select pg_get_functiondef('public.club_list_stripe_finance_transactions(uuid,timestamptz,timestamptz,integer)'::regprocedure)
     into stripe_definition;
+  stripe_normalized:=regexp_replace(stripe_definition,'[[:space:]]+','','g');
   select pg_get_functiondef('public.club_set_provider_finance_classification_override(uuid,uuid,text,text)'::regprocedure)
     into override_definition;
+  override_normalized:=regexp_replace(override_definition,'[[:space:]]+','','g');
   select pg_get_functiondef('public.club_provider_financial_event_has_r12_receipt(uuid,uuid)'::regprocedure)
     into receipt_definition;
-  if position('club_provider_financial_event_has_r12_receipt(e.organisation_id,e.id)' in stripe_definition)=0
-     or position('commerce_unmatched' in stripe_definition)=0
-     or position('club_provider_financial_event_has_r12_receipt(organisation_id,id)' in override_definition)=0
-     or position('club_payments' in receipt_definition)=0
+  receipt_normalized:=regexp_replace(receipt_definition,'[[:space:]]+','','g');
+  if position('club_provider_financial_event_has_r12_receipt(e.organisation_id,e.id)' in stripe_normalized)=0
+     or position('commerce_unmatched' in stripe_normalized)=0
+     or position('coalesce(e.r12_duplicate,false)or' in stripe_normalized)>0
+     or position('club_provider_financial_event_has_r12_receipt(organisation_id,id)' in override_normalized)=0
+     or position('p.method=''card''' in receipt_normalized)=0
+     or position('p.statusin(''paid'',''partially_refunded'',''refunded'')' in receipt_normalized)=0
      or not has_function_privilege('authenticated','public.club_list_stripe_finance_transactions(uuid,timestamptz,timestamptz,integer)','EXECUTE')
      or has_function_privilege('anon','public.club_list_stripe_finance_transactions(uuid,timestamptz,timestamptz,integer)','EXECUTE')
      or not has_function_privilege('authenticated','public.club_set_provider_finance_classification_override(uuid,uuid,text,text)','EXECUTE')
@@ -70,10 +80,10 @@ $preflight$;
 insert into public.r12_schema_migrations(migration_name,checksum,source,note)
 values
  ('supabase/migrations/2026-12-15-madhouse-finance-gocardless-charge-date-repair.sql',
-  '274e8d57e7d15b3efa29b33d567b79a65bb522ae664f2c7c1519783084284ab4',
+  'e326538f87868125fa23a1d729341d10ed85bbf4c95db79a0bdeb04349ba05ed',
   'manual-forward-release','Restore verified scheduled charge-date reporting for successful historical GoCardless membership receipts.'),
  ('supabase/migrations/2026-12-15-madhouse-finance-recognized-stripe-duplicates.sql',
-  '51441322649ace3483edd043e2d07e5c0a63c49595b4b40d15438a03574307167',
+  '89819533723304270b086c26e1a31bd8e8b00e08e5d6c9bb0ac92e541ea9c61d',
   'manual-forward-release','Require recognized R12 receipt evidence before excluding Stripe provider events as duplicates.')
 on conflict(migration_name) do nothing;
 
@@ -81,9 +91,9 @@ do $verify$
 begin
   if (select count(*) from public.r12_schema_migrations where
     (migration_name='supabase/migrations/2026-12-15-madhouse-finance-gocardless-charge-date-repair.sql'
-      and checksum='274e8d57e7d15b3efa29b33d567b79a65bb522ae664f2c7c1519783084284ab4')
+      and checksum='e326538f87868125fa23a1d729341d10ed85bbf4c95db79a0bdeb04349ba05ed')
     or (migration_name='supabase/migrations/2026-12-15-madhouse-finance-recognized-stripe-duplicates.sql'
-      and checksum='51441322649ace3483edd043e2d07e5c0a63c49595b4b40d15438a03574307167'))<>2 then
+      and checksum='89819533723304270b086c26e1a31bd8e8b00e08e5d6c9bb0ac92e541ea9c61d'))<>2 then
     raise exception 'Finance migration ledger registration verification failed';
   end if;
 end;

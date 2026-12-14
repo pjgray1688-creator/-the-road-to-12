@@ -119,9 +119,13 @@ revoke all on function public.club_list_gocardless_finance_transactions(uuid,tim
 grant execute on function public.club_list_gocardless_finance_transactions(uuid,timestamptz,timestamptz,integer) to authenticated;
 
 do $postflight$
+declare v_definition text; v_normalized text;
 begin
-  if position('coalesce(t.provider_status_updated_at,t.charge_date::timestamp at time zone ''Europe/London'')' in pg_get_functiondef('public.club_list_gocardless_finance_transactions(uuid,timestamptz,timestamptz,integer)'::regprocedure))=0
-     or position('when t.provider_status in (''refunded'',''partially_refunded'',''charged_back'') then t.provider_status_updated_at' in pg_get_functiondef('public.club_list_gocardless_finance_transactions(uuid,timestamptz,timestamptz,integer)'::regprocedure))=0
+  select pg_get_functiondef('public.club_list_gocardless_finance_transactions(uuid,timestamptz,timestamptz,integer)'::regprocedure)
+    into v_definition;
+  v_normalized:=regexp_replace(v_definition,'[[:space:]]+','','g');
+  if position('coalesce(t.provider_status_updated_at,t.charge_date::timestampattimezone''Europe/London'')' in v_normalized)=0
+     or position('whent.provider_statusin(''refunded'',''partially_refunded'',''charged_back'')thent.provider_status_updated_at' in v_normalized)=0
      or not has_function_privilege('authenticated','public.club_list_gocardless_finance_transactions(uuid,timestamptz,timestamptz,integer)','EXECUTE')
      or has_function_privilege('anon','public.club_list_gocardless_finance_transactions(uuid,timestamptz,timestamptz,integer)','EXECUTE') then
     raise exception 'GoCardless charge-date repair postflight failed';

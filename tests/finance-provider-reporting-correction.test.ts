@@ -49,5 +49,7 @@ test("GoCardless forward migration separates charge date from reversal date and 
   assert.match(migration, /provider_paid_out_without_membership_link_count/);
   assert.match(migration, /not the provider payout date or bank settlement date/);
   assert.match(migration, /provider_record_unchanged',true/);
+  assert.match(migration, /v_normalized:=regexp_replace\(v_definition,'\[\[:space:\]\]\+','','g'\)/);
+  assert.match(migration, /whent\.provider_statusin\(''refunded'',''partially_refunded'',''charged_back''\)thent\.provider_status_updated_at/);
   assert.ok(manifest.indexOf("2026-12-15-madhouse-finance-actual-transaction-dates.sql") < manifest.indexOf("2026-12-15-madhouse-finance-gocardless-charge-date-repair.sql"));
 });

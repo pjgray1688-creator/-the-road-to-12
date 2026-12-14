@@ -38,15 +38,21 @@ test("historical override writes are rejected for any separately recognized R12 
   assert.match(migration, /not public\.club_provider_financial_event_has_r12_receipt\(organisation_id,id\) for update/);
   assert.match(migration, /alter function public\.club_list_stripe_finance_transactions/);
   assert.match(migration, /grant execute on function public\.club_list_stripe_finance_transactions[^;]+ to authenticated/);
+  assert.match(migration, /v_report_normalized:=regexp_replace\(v_report,'\[\[:space:\]\]\+','','g'\)/);
+  assert.match(migration, /coalesce\(e\.r12_duplicate,false\)or' in v_report_normalized\)>0/);
 });
 
 test("the incremental ledger registration contains only unapplied post-baseline Finance migrations and exact checksums", () => {
   const registration = readFileSync("supabase/deployment/2026-12-14-madhouse-finance-ui-ledger-registration.sql", "utf8");
   assert.match(registration, /supabase\/migrations\/2026-12-15-madhouse-finance-gocardless-charge-date-repair\.sql/);
-  assert.match(registration, /274e8d57e7d15b3efa29b33d567b79a65bb522ae664f2c7c1519783084284ab4/);
+  assert.match(registration, /e326538f87868125fa23a1d729341d10ed85bbf4c95db79a0bdeb04349ba05ed/);
   assert.match(registration, /supabase\/migrations\/2026-12-15-madhouse-finance-recognized-stripe-duplicates\.sql/);
-  assert.match(registration, /51441322649ace3483edd043e2d07e5c0a63c49595b4b40d15438a03574307167/);
+  assert.match(registration, /89819533723304270b086c26e1a31bd8e8b00e08e5d6c9bb0ac92e541ea9c61d/);
   assert.match(registration, /on conflict\(migration_name\) do nothing/);
   assert.match(registration, /Finance migration ledger registration verification failed/);
+  assert.match(registration, /regexp_replace\(gocardless_definition,'\[\[:space:\]\]\+','','g'\)/);
+  assert.match(registration, /regexp_replace\(stripe_definition,'\[\[:space:\]\]\+','','g'\)/);
+  assert.match(registration, /position\('coalesce\(e\.r12_duplicate,false\)or' in stripe_normalized\)>0/);
+  assert.match(registration, /position\('p\.statusin\(''paid'',''partially_refunded'',''refunded''\)' in receipt_normalized\)=0/);
   assert.doesNotMatch(registration, /2026-12-14-madhouse-finance-classification-acceptance|2026-12-15-madhouse-finance-actual-transaction-dates/);
 });
