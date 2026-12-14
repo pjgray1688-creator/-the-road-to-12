@@ -29,6 +29,49 @@ export async function POST(request: NextRequest) {
   const controlled = await reconcileControlledStripeLiveTestWebhook(event, "madhouse_products_services", config.accountId);
   if (controlled.handled) return new NextResponse(null, { status: controlled.status });
   const object = event.data.object;
+  let balanceTopupId = typeof (object.metadata as Record<string, unknown> | undefined)?.balance_topup_id === "string"
+    ? String((object.metadata as Record<string, unknown>).balance_topup_id) : null;
+  if (["charge.refunded","charge.dispute.created","charge.dispute.closed"].includes(event.type) && !balanceTopupId) {
+    const chargeId = event.type === "charge.refunded" ? idOf(object.id) : idOf(object.charge);
+    if (chargeId) {
+      try {
+        const charge = await retrieveStripeCommerceCharge(chargeId);
+        const intentId = idOf(charge.payment_intent);
+        if (intentId) {
+          const intent = await retrieveStripeCommercePaymentIntent(intentId);
+          if (typeof intent.metadata?.balance_topup_id === "string") balanceTopupId = intent.metadata.balance_topup_id;
+        }
+      } catch { return NextResponse.json({ error: "Balance top-up reversal could not be verified" }, { status: 500 }); }
+    }
+  }
+  if (balanceTopupId && ["checkout.session.completed","checkout.session.async_payment_succeeded","checkout.session.async_payment_failed","checkout.session.expired","payment_intent.payment_failed","charge.refunded","charge.dispute.created","charge.dispute.closed"].includes(event.type)) {
+    const admin=adminSupabase();
+    const {data:attempt,error:attemptError}=await admin.from("club_balance_card_topup_attempts").select("id,stripe_account_id,checkout_session_id,payment_intent_id,amount_minor").eq("id",balanceTopupId).maybeSingle();
+    if(attemptError||!attempt) return NextResponse.json({error:"Balance top-up attempt could not be matched"},{status:400});
+    let eventType="paid"; let eventAmount=amount(object.amount_total ?? object.amount); let refunded=amount(object.amount_refunded);
+    let eventSession=typeof object.id==="string"&&object.id.startsWith("cs_")?object.id:null;
+    let eventIntent=idOf(object.payment_intent); let eventCurrency=typeof object.currency==="string"?object.currency.toUpperCase():"GBP";
+    if(event.type==="checkout.session.expired") eventType="expired";
+    else if(event.type==="checkout.session.async_payment_failed"||event.type==="payment_intent.payment_failed") eventType="failed";
+    else if((event.type==="checkout.session.completed"||event.type==="checkout.session.async_payment_succeeded")&&object.payment_status!=="paid") eventType="pending";
+    else if(event.type==="charge.refunded") eventType="refunded";
+    else if(event.type==="charge.dispute.created") eventType="dispute_opened";
+    else if(event.type==="charge.dispute.closed") eventType=object.status==="won"?"dispute_won":"dispute_lost";
+    if(event.type.startsWith("charge.")) {
+      const chargeId=event.type==="charge.refunded"?idOf(object.id):idOf(object.charge);
+      if(!chargeId) return NextResponse.json({error:"Stripe charge reference is missing"},{status:400});
+      try { const charge=await retrieveStripeCommerceCharge(chargeId); eventAmount=amount(charge.amount); refunded=amount(charge.amount_refunded); eventIntent=idOf(charge.payment_intent); eventCurrency=charge.currency.toUpperCase(); }
+      catch { return NextResponse.json({error:"Balance top-up charge could not be verified"},{status:500}); }
+      eventSession=typeof attempt.checkout_session_id==="string"?attempt.checkout_session_id:null;
+    }
+    const {error}=await admin.rpc("club_record_madhouse_balance_card_topup_event",{
+      p_attempt_id:attempt.id,p_event_id:event.id,p_event_type:eventType,p_account_id:config.accountId,
+      p_session_id:eventSession??attempt.checkout_session_id,p_payment_intent_id:eventIntent??attempt.payment_intent_id,
+      p_amount_minor:eventAmount,p_refunded_minor:refunded,p_currency:eventCurrency,
+    });
+    if(error){console.error("Madhouse Balance card event reconciliation failed",{stripeEventId:event.id,code:error.code??"UNKNOWN"});return NextResponse.json({error:"Balance top-up event could not be recorded"},{status:500});}
+    return new NextResponse(null,{status:204});
+  }
   let glowPurchaseId = typeof (object.metadata as Record<string, unknown> | undefined)?.glow_purchase_id === "string"
     ? String((object.metadata as Record<string, unknown>).glow_purchase_id) : null;
   if (["charge.refunded", "charge.dispute.created", "charge.dispute.closed"].includes(event.type)) {
