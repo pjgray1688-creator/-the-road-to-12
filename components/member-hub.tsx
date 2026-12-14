@@ -12,6 +12,7 @@ import { memberClassDisplayTitle } from "@/lib/member-class-presentation";
 import { MemberDemoNotice } from "@/components/member-demo-notice";
 import { LoadRecovery } from "@/components/load-recovery";
 import type { LoadFailureKind } from "@/lib/club-load-state";
+import emptyStyles from "./member-hub-unlinked.module.css";
 
 const money = (minor: number | undefined, currency = "GBP") => typeof minor === "number" ? new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(minor / 100) : "—";
 const date = (value: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
@@ -19,7 +20,29 @@ export type MemberHubData = { organisation: Organisation; profile: ClubMemberOpe
 
 export function MemberHub({ data, demoMode = false, loadIssue }: { data: MemberHubData[]; demoMode?: boolean; loadIssue?: LoadFailureKind }) {
   if (!data.length && loadIssue) return <AppShell className="module-page member-hub-page member-area-page"><PageHeader title="Member Area"/><LoadRecovery app="Member Hub" kind={loadIssue} signInHref={loadIssue === "session" ? "/account?mode=signIn&next=%2Fmember-hub" : undefined}/></AppShell>;
-  if (!data.length) return <AppShell className="module-page member-hub-page member-area-page"><PageHeader title="Member Area"/><Surface className="member-hub-section"><EmptyState title="Connect your gym">Already a member? Link your membership to R12, or join an onboarded gym to get started.</EmptyState><div className="quick-grid"><Link className="member-hub-link" href="/member-hub/link"><strong>Link existing membership</strong><small>Verify the email held by your gym</small></Link><Link className="member-hub-link" href="/join"><strong>Join a gym</strong><small>Choose an onboarded gym</small></Link></div></Surface></AppShell>;
+  if (!data.length) return <AppShell className="module-page member-hub-page member-area-page member-hub-unlinked">
+    <PageHeader title="Member Area" description="Manage your gym membership and R12 member services in one place." />
+    <Surface className={emptyStyles.panel}>
+      <div className={emptyStyles.intro}>
+        <Image src="/r12-app-assets/icon-192.png" alt="" width={56} height={56} priority />
+        <div><h2>Connect your gym membership</h2><p>Link an existing membership or explore gyms that are available to join.</p></div>
+      </div>
+      <div className={emptyStyles.actions}>
+        <Link className={emptyStyles.actionCard} href="/member-hub/link">
+          <span className={emptyStyles.actionIcon} aria-hidden="true">↗</span>
+          <strong>Link existing membership</strong>
+          <span>Already a member? Verify the email address held by your gym.</span>
+          <b aria-hidden="true">→</b>
+        </Link>
+        <Link className={emptyStyles.actionCard} href="/join">
+          <span className={emptyStyles.actionIcon} aria-hidden="true">＋</span>
+          <strong>Join a gym</strong>
+          <span>See gym locations, joining availability and membership options.</span>
+          <b aria-hidden="true">→</b>
+        </Link>
+      </div>
+    </Surface>
+  </AppShell>;
   return <AppShell className="module-page member-hub-page member-area-page"><PageHeader title="Member Area"/>{loadIssue ? <LoadRecovery app="Member Hub" kind={loadIssue} signInHref={loadIssue === "session" ? "/account?mode=signIn&next=%2Fmember-hub" : undefined}/> : null}{demoMode ? <MemberDemoNotice/> : null}{data.map(item => {
     const orderedMemberships = [...item.profile.memberships].sort((a,b)=>b.startsAt.localeCompare(a.startsAt));
     const currentMemberships = orderedMemberships.filter(m => m.status === "active" || m.status === "paused");

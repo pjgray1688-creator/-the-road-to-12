@@ -1,0 +1,237 @@
+.page {
+  width: min(100%, 980px);
+  margin-inline: auto;
+  padding: calc(30px + env(safe-area-inset-top)) clamp(16px, 4vw, 36px) calc(100px + env(safe-area-inset-bottom));
+  gap: 22px;
+}
+
+.page :global(.page-header) {
+  padding: 0;
+}
+
+.page :global(.page-header h1) {
+  font-size: clamp(32px, 5vw, 46px);
+  line-height: 1.08;
+  letter-spacing: -.045em;
+}
+
+.page :global(.page-header-description) {
+  max-width: 58ch;
+  line-height: 1.5;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 16px;
+}
+
+.card {
+  display: grid;
+  grid-template-rows: 90px auto 1fr;
+  gap: 17px;
+  min-width: 0;
+  padding: clamp(18px, 3vw, 24px);
+  border: 1px solid rgba(192, 132, 252, .22);
+  border-radius: 20px;
+  background: linear-gradient(145deg, rgba(27, 23, 36, .96), rgba(15, 16, 22, .98));
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .2), inset 0 1px rgba(255, 255, 255, .035);
+}
+
+.logoFrame {
+  display: grid;
+  place-items: center start;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.logo {
+  display: block;
+  width: min(100%, 240px);
+  height: 76px;
+  object-fit: contain;
+  object-position: left center;
+}
+
+.initial {
+  display: grid;
+  width: 66px;
+  height: 66px;
+  place-items: center;
+  border: 1px solid rgba(192, 132, 252, .3);
+  border-radius: 18px;
+  background: linear-gradient(145deg, #39234e, #17131f);
+  color: #eee4fa;
+  font-size: 30px;
+  font-weight: 800;
+}
+
+.cardHeading {
+  display: grid;
+  align-content: start;
+  gap: 11px;
+  min-width: 0;
+}
+
+.cardHeading h2 {
+  color: #faf8fd;
+  font-size: clamp(21px, 2.6vw, 27px);
+  line-height: 1.15;
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
+
+.locations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.locations span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, .1);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .035);
+  color: #d4cddd;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.actions {
+  display: grid;
+  align-content: end;
+  gap: 9px;
+  min-width: 0;
+  margin-top: 5px;
+}
+
+.joinAction,
+.memberAction {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  min-height: 50px;
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: #fff !important;
+  font-size: 14px;
+  font-weight: 750;
+  line-height: 1.3;
+  text-decoration: none !important;
+  transition: background-color .16s ease, border-color .16s ease, transform .16s ease;
+}
+
+.joinAction {
+  border-color: rgba(209, 175, 255, .24);
+  background: linear-gradient(115deg, #793ec1, #57308c);
+  box-shadow: 0 8px 22px rgba(76, 39, 117, .2);
+}
+
+.memberAction {
+  border-color: rgba(255, 255, 255, .11);
+  background: rgba(255, 255, 255, .035);
+  color: #e7d9f7 !important;
+}
+
+.joinAction span,
+.memberAction span {
+  flex: 0 0 auto;
+  color: #d7b6fa;
+  font-size: 20px;
+}
+
+.joinAction:hover,
+.memberAction:hover {
+  transform: translateY(-1px);
+  border-color: rgba(209, 175, 255, .52);
+}
+
+.joinAction:focus-visible,
+.memberAction:focus-visible,
+.signIn a:focus-visible {
+  outline: 3px solid rgba(195, 154, 255, .7);
+  outline-offset: 3px;
+}
+
+.unavailable {
+  display: grid;
+  gap: 5px;
+  min-height: 69px;
+  align-content: center;
+  padding: 11px 13px;
+  border: 1px solid rgba(255, 198, 133, .22);
+  border-radius: 12px;
+  background: rgba(129, 78, 32, .1);
+  color: #f2e5d3;
+  line-height: 1.35;
+}
+
+.unavailable strong {
+  font-size: 13px;
+}
+
+.unavailable span {
+  color: #c9bbab;
+  font-size: 12px;
+}
+
+.empty {
+  display: grid;
+  gap: 16px;
+  padding: clamp(20px, 4vw, 30px);
+  border: 1px solid rgba(255, 255, 255, .1);
+  border-radius: 20px;
+  background: linear-gradient(145deg, rgba(25, 24, 32, .95), rgba(15, 16, 22, .98));
+}
+
+.signIn {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+  padding-top: 4px;
+  color: #bdb4c9;
+  font-size: 13px;
+}
+
+.signIn a {
+  color: #d5b7f6;
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 680px) {
+  .page {
+    gap: 17px;
+    padding-inline: 16px;
+  }
+
+  .grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .card {
+    grid-template-rows: 76px auto 1fr;
+    gap: 14px;
+    padding: 17px;
+  }
+
+  .logo {
+    height: 66px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .joinAction,
+  .memberAction {
+    transition: none;
+  }
+}

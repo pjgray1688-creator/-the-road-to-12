@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import { notFound } from "next/navigation";
 import { AppShell, PageHeader, Surface } from "@/components/ui";
 import { serverSupabase } from "@/lib/supabase-server";
@@ -15,7 +16,15 @@ import { authVerificationHref } from "@/lib/auth-return";
 
 export default async function GymJoinPage({ params, searchParams }: { params: Promise<{ clubSlug: string }>; searchParams?: Promise<{ billing?: string; request_id?: string }> }) {
   const slug = (await params).clubSlug;
-  if (slug === "madhouse-gym" && !madhousePublicJoiningEnabled()) notFound();
+  if (slug === "madhouse-gym" && !madhousePublicJoiningEnabled()) return <AppShell className={`module-page ${styles.joinPage}`}>
+    <Image className={styles.availabilityLogo} src="/club-branding/madhouse-club-wide.png" alt="Madhouse Gym" width={1200} height={240} priority />
+    <PageHeader title="Online joining is currently unavailable" description="Madhouse is not accepting new online memberships at the moment. Please check back soon." />
+    <Surface className={styles.choiceSurface}>
+      <h2>Already a Madhouse member?</h2>
+      <p>Link your existing membership to your verified R12 account to see your membership and access details.</p>
+      <Link className={styles.actionPrimary} href="/member-hub/link">Link my existing membership <span aria-hidden="true">→</span></Link>
+    </Surface>
+  </AppShell>;
   const supabase = await serverSupabase();
   const [{ data: orgs }, { data: { user } }] = await Promise.all([supabase.rpc("club_list_joinable_organisations"), supabase.auth.getUser()]);
   const org = (Array.isArray(orgs) ? orgs as Array<{ id: string; name: string; slug: string }> : []).find(item => item.slug === slug);

@@ -108,9 +108,9 @@ test("password recovery stays personal and browser completion does not require a
 });
 
 test("entry points and notification intents use member-friendly, provider-neutral boundaries", () => {
-  assert.match(joinEntry, /Join \{org\.name\}/);
-  assert.match(joinEntry, /I’m already a member/);
-  assert.match(joinEntry, />Sign in</);
+  assert.match(joinEntry, /View membership options/);
+  assert.match(joinEntry, /I already have a membership/);
+  assert.match(joinEntry, /!user \? [\s\S]*Sign in to continue/);
   assert.match(migration, /club_member_notification_intents/);
   assert.match(migration, /'member_service','billing'/);
   assert.doesNotMatch(migration, /members@r12\.live|madhouse\.accounts@r12\.live|smtp/i);

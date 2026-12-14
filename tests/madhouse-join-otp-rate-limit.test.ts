@@ -50,7 +50,7 @@ test("public Madhouse registration permits no home-gym preference and validates 
 
 test("Madhouse public joining is hidden unless its explicit environment gate is valid", () => {
   const page = readFileSync("app/join/[clubSlug]/page.tsx", "utf8");
-  const gate = page.indexOf('if (slug === "madhouse-gym" && !madhousePublicJoiningEnabled()) notFound();');
+  const gate = page.indexOf('if (slug === "madhouse-gym" && !madhousePublicJoiningEnabled()) return <AppShell');
   const membershipLoad = page.indexOf('supabase.rpc("club_list_joinable_memberships"');
   assert.ok(gate > 0 && gate < membershipLoad);
   assert.match(page, /if \(org\.slug === "madhouse-gym" && madhousePublicJoiningEnabled\(\)\)/);

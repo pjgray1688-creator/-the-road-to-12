@@ -39,5 +39,7 @@ test("Madhouse OTP uses the verified Madhouse sender identity and dedicated SMTP
   assert.match(actions, /membershipTermsVersion !== publicMadhouseAgreement\.version/);
   assert.match(actions, /madhousePublicJoiningMode\(\) === "production" && configuredMode !== "live"/);
   assert.match(actions, /organisation\.id !== madhousePublicJoiningOrganisationId\(\)/);
-  assert.match(page, /slug === "madhouse-gym" && !madhousePublicJoiningEnabled\(\).*notFound\(\)/);
+  const unavailable = page.indexOf('if (slug === "madhouse-gym" && !madhousePublicJoiningEnabled()) return <AppShell');
+  assert.ok(unavailable > 0 && unavailable < page.indexOf('supabase.rpc("club_list_joinable_memberships"'));
+  assert.match(page, /Online joining is currently unavailable/);
 });
