@@ -75,8 +75,7 @@ export default function VerifyAccountClient({ app, next, initialEmail = "" }: { 
   };
 
   return <main className={`legal-page account-page auth-page verification-page auth-product-page auth-product-page-${app}`}>
-    <AuthBrand app={app} />
-    <p className="eyebrow">{authApps[app].eyebrow}</p>
+    <AuthBrand app={app} logoOnly />
     <h1>{verified ? "Email verified" : "Check your email"}</h1>
     <p className="verification-copy">We’ve sent a six-digit verification code to:</p>
     <strong className="verification-email">{email ? maskEmail(email) : "the email address you entered"}</strong>

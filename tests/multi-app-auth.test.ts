@@ -23,6 +23,8 @@ test("new signup uses a six-digit in-form OTP while legacy link confirmation rem
   const confirmationPage = readFileSync("app/auth/confirm/page.tsx", "utf8");
   const account = readFileSync("app/account/page.tsx", "utf8");
   const verify = readFileSync("components/verify-account-client.tsx", "utf8");
+  const authBrand = readFileSync("components/auth-brand.tsx", "utf8");
+  const legalCss = readFileSync("app/legal.css", "utf8");
   const template = readFileSync("docs/supabase/supabase-confirm-signup.html", "utf8");
   assert.match(route, /verifyOtp/);
   assert.match(route, /export async function POST/);
@@ -38,6 +40,11 @@ test("new signup uses a six-digit in-form OTP while legacy link confirmation rem
   assert.match(verify, /RESEND_COOLDOWN_SECONDS/);
   assert.match(verify, /Change email address/);
   assert.match(verify, /autoComplete="one-time-code"/);
+  assert.match(verify, /<AuthBrand app=\{app\} logoOnly \/>/);
+  assert.doesNotMatch(verify, /authApps\[app\]\.eyebrow/);
+  assert.match(authBrand, /logoOnly \|\| app === "club" \? null : <span>\{brand\.name\}<\/span>/);
+  assert.match(legalCss, /\.verification-page \.auth-product-brand\{justify-content:center/);
+  assert.match(legalCss, /\.auth-product-page\.verification-page :is\(\.primary,\.secondary\)\{display:flex;align-items:center;justify-content:center/);
   for (const brand of ["Glow Zone", "R12 Club", "R12 Coach", "R12 Training"]) assert.ok(template.includes(brand));
   assert.match(template, /\{\{ \.Token \}\}/);
   assert.doesNotMatch(template, /TokenHash|ConfirmationURL|auth\/confirm/);
