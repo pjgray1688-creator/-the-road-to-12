@@ -18,18 +18,29 @@ test("callback and account links preserve app and safe internal continuation", (
   assert.equal(authAccountHref("club", "signIn", "/club/reception"), "/account?app=club&mode=signIn&next=%2Fclub%2Freception");
 });
 
-test("confirmation is server verified and templates are product branded", () => {
+test("new signup uses a six-digit in-form OTP while legacy link confirmation remains available", () => {
   const route = readFileSync("app/auth/verify/route.ts", "utf8");
   const confirmationPage = readFileSync("app/auth/confirm/page.tsx", "utf8");
   const account = readFileSync("app/account/page.tsx", "utf8");
+  const verify = readFileSync("components/verify-account-client.tsx", "utf8");
   const template = readFileSync("docs/supabase/supabase-confirm-signup.html", "utf8");
   assert.match(route, /verifyOtp/);
   assert.match(route, /export async function POST/);
   assert.doesNotMatch(route, /export async function GET/);
   assert.match(route, /allowedTypes/);
   assert.match(confirmationPage, /action="\/auth\/verify" method="post"/);
+  assert.match(account, /auth\.signUp\(/);
+  assert.match(account, /account\/verify\?app=\$\{context\.app\}/);
+  assert.match(account, /result\.data\.session && result\.data\.user\?\.email_confirmed_at/);
+  assert.match(account, /Enter or resend verification code/);
+  assert.match(verify, /verifyOtp\(\{ email, token: code, type: "signup" \}\)/);
+  assert.match(verify, /auth\.resend\(\{ type: "signup"/);
+  assert.match(verify, /RESEND_COOLDOWN_SECONDS/);
+  assert.match(verify, /Change email address/);
+  assert.match(verify, /autoComplete="one-time-code"/);
   for (const brand of ["Glow Zone", "R12 Club", "R12 Coach", "R12 Training"]) assert.ok(template.includes(brand));
-  assert.match(template, /TokenHash/);
+  assert.match(template, /\{\{ \.Token \}\}/);
+  assert.doesNotMatch(template, /TokenHash|ConfirmationURL|auth\/confirm/);
   assert.doesNotMatch(template, /R12 × Madhouse/i);
   assert.match(account, /verification === "expired"/);
 });
