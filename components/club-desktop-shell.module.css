@@ -95,8 +95,7 @@
   .content :global(.club-page.club-main-timetable > .page-header) { min-height: 0; margin-bottom: 3px; }
   .content :global(.club-page > .page-header .page-header-description) { display:none; }
   .content :global(.club-page > .page-header h1) { font-size: clamp(24px, 2vw, 31px); letter-spacing: -.035em; }
-  .content :global(.club-page > .page-header .eyebrow) { margin-bottom: 3px; font-size: 9px; }
-  .content :global(.club-page > .page-header .eyebrow),.content :global(.club-page > .page-header .page-header-description) { display: none; }
+  .content :global(.club-page > .page-header .page-header-description) { display: none; }
   .content :global(.club-page .surface) { border-radius: 12px; box-shadow: 0 2px 8px rgb(34 25 45 / 3%); }
   .content :global(.club-page > .app-nav) { display: none !important; }
   .content :global(.club-shop-tabs[aria-label="Shop areas"]) { display: none !important; }

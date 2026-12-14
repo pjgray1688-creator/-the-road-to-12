@@ -65,6 +65,9 @@ struct NativeAppShell: View {
 
     private func handleDeepLink(_ url: URL) {
         guard url.scheme == configuration.scheme else { return }
+        // OAuth callbacks are consumed by the originating ASWebAuthenticationSession
+        // and returned to its WKWebView. They are not navigation tabs.
+        if url.host == "auth", url.path == "/callback" { return }
         let path = url.path.isEmpty ? configuration.destinations[0].path : url.path
         guard configuration.scope(path),
               let destination = configuration.destinations.first(where: { $0.route == path }) else {

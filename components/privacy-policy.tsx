@@ -54,7 +54,7 @@ export function PrivacyPolicy({ app }: { app: PolicyApp }) {
   const name = appNames[app];
   const detail = policies[app];
   const isGlow = app === "glow";
-  return <main className="legal-page"><header><span className="brand-mark">{brand.name}</span><div><p className="eyebrow">{brand.name} · {name}</p><h1>Privacy Policy</h1></div></header>
+  return <main className="legal-page"><header><span className="brand-mark">{brand.name}</span><div><h1>Privacy Policy</h1></div></header>
     <p><strong>App:</strong> {name}</p><p>Last updated: 20 October 2026</p><p>{detail.summary}</p>
     <h2>Information used</h2><ul>{detail.data.map((item) => <li key={item}>{item}</li>)}</ul>
     <h2>What it is used for</h2><ul>{detail.uses.map((item) => <li key={item}>{item}</li>)}</ul>

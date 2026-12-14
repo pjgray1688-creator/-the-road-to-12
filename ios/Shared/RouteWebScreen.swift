@@ -1,4 +1,5 @@
 import SafariServices
+import AuthenticationServices
 import SwiftUI
 import UIKit
 import WebKit
@@ -123,6 +124,7 @@ private struct R12WebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let webConfiguration = WKWebViewConfiguration()
         webConfiguration.websiteDataStore = .default()
+        webConfiguration.userContentController.add(context.coordinator, name: "r12Auth")
         if configuration.scheme == "r12-glowzone" {
             let nativeStyle = WKUserScript(
                 source: "document.documentElement.classList.add('r12-glow-native')",
@@ -154,7 +156,7 @@ private struct R12WebView: UIViewRepresentable {
         context.coordinator.load(url, activation: activation, into: webView)
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding {
         private let state: RouteWebState
         private let configuration: NativeAppConfiguration
         private let destinationURL: URL
@@ -166,6 +168,7 @@ private struct R12WebView: UIViewRepresentable {
         // tab destination would otherwise restart the request indefinitely.
         private var lastRequestedURL: URL?
         private var lastActivation: Int?
+        private var authSession: ASWebAuthenticationSession?
 
         init(state: RouteWebState, configuration: NativeAppConfiguration, destinationURL: URL, selectDestination: @escaping (AppDestination) -> Void, openExternal: @escaping (URL) -> Void) {
             self.state = state
@@ -196,6 +199,11 @@ private struct R12WebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             guard let url = action.request.url else { decisionHandler(.cancel); return }
+            if isSupabaseAuthorization(url) {
+                decisionHandler(.cancel)
+                beginSystemOAuth(url)
+                return
+            }
             let rejectionReason = configuration.embeddedNavigationRejectionReason(for: url)
             if rejectionReason == nil {
                 if action.targetFrame?.isMainFrame != false,
@@ -242,6 +250,82 @@ private struct R12WebView: UIViewRepresentable {
                 return
             }
             decisionHandler(.cancel)
+        }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.name == "r12Auth", message.frameInfo.isMainFrame,
+                  message.frameInfo.securityOrigin.host == "app.r12.live",
+                  let body = message.body as? [String: Any],
+                  let rawURL = body["url"] as? String,
+                  let url = URL(string: rawURL), isSupabaseAuthorization(url) else { return }
+            beginSystemOAuth(url)
+        }
+
+        private func isSupabaseAuthorization(_ url: URL) -> Bool {
+            guard url.scheme == "https", url.host?.lowercased() == "fesbwmpmxeqvkqkhigod.supabase.co",
+                  url.path == "/auth/v1/authorize",
+                  let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  let provider = components.queryItems?.first(where: { $0.name == "provider" })?.value,
+                  provider == "apple" || provider == "google",
+                  let redirectText = components.queryItems?.first(where: { $0.name == "redirect_to" })?.value,
+                  let redirect = URLComponents(string: redirectText),
+                  redirect.scheme == configuration.scheme, redirect.host == "auth", redirect.path == "/callback",
+                  let app = redirect.queryItems?.first(where: { $0.name == "app" })?.value,
+                  app == authAppKey, redirect.queryItems?.first(where: { $0.name == "oauth" })?.value == "1",
+                  let next = redirect.queryItems?.first(where: { $0.name == "next" })?.value,
+                  next.hasPrefix("/"), !next.hasPrefix("//"), !next.contains("\\") else { return false }
+            return true
+        }
+
+        private var authAppKey: String {
+            switch configuration.scheme {
+            case "r12-training": return "training"
+            case "r12-club": return "club"
+            case "r12-coach": return "coach"
+            default: return "glow"
+            }
+        }
+
+        private func beginSystemOAuth(_ url: URL) {
+            guard authSession == nil, isSupabaseAuthorization(url) else { return }
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: configuration.scheme) { [weak self] callbackURL, error in
+                guard let self else { return }
+                self.authSession = nil
+                guard let callbackURL, error == nil,
+                      callbackURL.scheme == self.configuration.scheme,
+                      callbackURL.host == "auth", callbackURL.path == "/callback",
+                      var callback = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false),
+                      let app = callback.queryItems?.first(where: { $0.name == "app" })?.value,
+                      app == self.authAppKey,
+                      callback.queryItems?.first(where: { $0.name == "oauth" })?.value == "1" else {
+                    self.state.webView?.evaluateJavaScript("window.dispatchEvent(new Event('r12-oauth-cancelled'))")
+                    return
+                }
+                var webCallback = URLComponents()
+                webCallback.scheme = "https"
+                webCallback.host = "app.r12.live"
+                webCallback.path = "/auth/callback"
+                webCallback.queryItems = callback.queryItems
+                guard let callbackURL = webCallback.url else { return }
+                DispatchQueue.main.async {
+                    self.state.isLoading = true
+                    self.state.webView?.load(URLRequest(url: callbackURL))
+                }
+            }
+            session.presentationContextProvider = self
+            session.prefersEphemeralWebBrowserSession = false
+            authSession = session
+            if !session.start() {
+                authSession = nil
+                state.webView?.evaluateJavaScript("window.dispatchEvent(new Event('r12-oauth-cancelled'))")
+            }
+        }
+
+        func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+            state.webView?.window ?? UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .flatMap(\.windows)
+                .first(where: \.isKeyWindow) ?? UIWindow(frame: .zero)
         }
 
 #if DEBUG

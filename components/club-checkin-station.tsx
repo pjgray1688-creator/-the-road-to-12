@@ -29,7 +29,7 @@ export function ClubCheckinStation({ locationName, stationName }: { locationName
   const firstName=message?.member?.displayName?.trim().split(/\s+/)[0] || "Member";
   const timestamp=message?.checkedAt ?? message?.decidedAt;
   return <main className="club-checkin-kiosk">
-    <header><span className="eyebrow">R12 CLUB · CHECK-IN</span><h1>Welcome to the gym</h1><p>Scan your R12 member QR code</p></header>
+    <header><h1>Welcome to the gym</h1><p>Scan your R12 member QR code</p></header>
     <p className="club-checkin-station-site">{locationName} · {stationName}</p>
     <section className={`club-checkin-status${message?.allowed?" is-allowed":""}${message&&!message.allowed?" is-denied":""}`} aria-live="assertive">
       {message?.allowed ? <><span className="club-checkin-mark">✓</span><strong>{message.attendanceRecorded?`You’re checked in, ${firstName}`:`Welcome back, ${firstName}`}</strong><span>{message.attendanceRecorded?"CHECKED IN":"Already checked in"}</span><small>{locationName} · {timestamp?new Date(timestamp).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}):"Arrival recorded"}</small></> : message ? <><span className="club-checkin-mark">!</span><strong>Access not approved</strong><span>{reasonLabel[message.reason??""]??"Please speak to reception"}</span></> : localError ? <><span className="club-checkin-mark">!</span><strong>Try again</strong><span>{localError}</span></> : <><span className="club-checkin-mark">⌁</span><strong>Ready to scan</strong><span>Hold your member QR code under the scanner</span></>}

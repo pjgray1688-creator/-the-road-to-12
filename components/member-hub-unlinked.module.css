@@ -1,0 +1,141 @@
+.panel {
+  display: grid;
+  gap: 25px;
+  padding: clamp(20px, 4vw, 32px) !important;
+  border: 1px solid rgba(192, 132, 252, .23) !important;
+  border-radius: 20px !important;
+  background: linear-gradient(145deg, rgba(27, 23, 36, .96), rgba(15, 16, 22, .98)) !important;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .24), inset 0 1px rgba(255, 255, 255, .035) !important;
+}
+
+.intro {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: center;
+  gap: 17px;
+}
+
+.intro img {
+  display: block;
+  width: 56px;
+  height: 56px;
+  border-radius: 15px;
+  object-fit: cover;
+}
+
+.intro h2 {
+  color: #faf8fd;
+  font-size: clamp(21px, 3vw, 27px);
+  line-height: 1.18;
+  letter-spacing: -.03em;
+}
+
+.intro p {
+  margin-top: 7px;
+  color: #bdb6c7;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+}
+
+.actionCard {
+  position: relative;
+  display: grid;
+  grid-template-rows: 40px auto 1fr;
+  gap: 10px;
+  min-width: 0;
+  min-height: 170px;
+  padding: 17px 49px 17px 17px;
+  border: 1px solid rgba(192, 132, 252, .2);
+  border-radius: 15px;
+  background: rgba(255, 255, 255, .035);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color .16s ease, background-color .16s ease, transform .16s ease;
+}
+
+.actionCard:hover {
+  transform: translateY(-1px);
+  border-color: rgba(192, 132, 252, .52);
+  background: rgba(126, 73, 178, .12);
+}
+
+.actionCard:focus-visible {
+  outline: 3px solid rgba(195, 154, 255, .7);
+  outline-offset: 3px;
+}
+
+.actionIcon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid rgba(192, 132, 252, .26);
+  border-radius: 12px;
+  background: rgba(124, 58, 237, .14);
+  color: #d7b6fa;
+  font-size: 21px;
+}
+
+.actionCard strong {
+  color: #faf8fd;
+  font-size: 16px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.actionCard>span:not(.actionIcon) {
+  color: #bdb6c7;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.actionCard b {
+  position: absolute;
+  right: 17px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #c99aff;
+  font-size: 24px;
+  font-weight: 400;
+}
+
+@media (max-width: 560px) {
+  .panel {
+    gap: 20px;
+    padding: 18px !important;
+  }
+
+  .intro {
+    grid-template-columns: 46px minmax(0, 1fr);
+    align-items: start;
+    gap: 13px;
+  }
+
+  .intro img {
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+  }
+
+  .actions {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .actionCard {
+    min-height: 144px;
+    padding: 15px 45px 15px 15px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .actionCard {
+    transition: none;
+  }
+}

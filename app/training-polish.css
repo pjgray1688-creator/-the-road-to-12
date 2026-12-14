@@ -249,10 +249,9 @@ h1 em, .day, .topline button, .text-button, .plan-row b, .coach-callout span { c
 .auth-welcome::before { content: ""; position: absolute; z-index: -1; width: 120vw; height: 62vh; left: -10vw; top: 28vh; background: radial-gradient(ellipse, rgba(132,58,237,.23), transparent 66%); pointer-events: none; }
 .auth-welcome .brand-lockup { margin: 0 0 12vh; align-self: center; }
 .auth-welcome .brand-lockup img { width: 132px; height: 132px; }
-.landing-kicker { color: var(--accent-bright); font-size: 11px; font-weight: 800; letter-spacing: .16em; margin-bottom: var(--space-md); }
 .auth-welcome h1 { font-size: clamp(42px, 12vw, 66px); line-height: .98; letter-spacing: -2.8px; max-width: 11ch; }
 .auth-welcome h1 em { color: var(--accent-bright); font-style: normal; }
-.auth-welcome > p:not(.landing-kicker):not(.landing-note) { max-width: 34ch; margin-top: var(--space-lg); color: var(--text-secondary); font-size: 17px; line-height: 1.45; }
+.auth-welcome > p:not(.landing-note) { max-width: 34ch; margin-top: var(--space-lg); color: var(--text-secondary); font-size: 17px; line-height: 1.45; }
 .welcome-glimpse { margin-top: var(--space-xl); }
 .welcome-glimpse span { background: transparent; border-color: rgba(255,255,255,.14); }
 .auth-welcome-actions { display: grid; gap: 10px; margin-top: var(--space-xl); }
@@ -264,7 +263,6 @@ h1 em, .day, .topline button, .text-button, .plan-row b, .coach-callout span { c
 @media (prefers-reduced-motion: reduce) { .loading-indicator { animation: none; opacity: .7; } }
 .member-startup-shell { min-height: 100svh; align-content: start; padding-top: calc(18px + env(safe-area-inset-top)); padding-bottom: calc(94px + env(safe-area-inset-bottom)); }
 .member-startup-brand { display: flex; align-items: center; gap: 12px; min-height: 44px; }
-.member-startup-brand .eyebrow { color: var(--color-text-secondary); }
 .member-startup-status { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 88px; }
 .member-startup-status p { margin: 6px 0 0; color: var(--color-text-secondary); }
 .member-startup-status .loading-indicator { flex: 0 0 32px; }
@@ -298,8 +296,9 @@ h1 em, .day, .topline button, .text-button, .plan-row b, .coach-callout span { c
 main.legal-page { display: flex; flex-direction: column; }
 .home-screen, .legal-page, .account-page { gap: var(--card-gap); }
 .page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-lg); margin: 0; }
-.page-header h1 { font-size: var(--type-page-title); line-height: 1; overflow-wrap: anywhere; margin-top: var(--space-xs); }
+.page-header h1 { font-size: var(--type-page-title); line-height: 1; overflow-wrap: anywhere; margin-top: 0; }
 .page-header-description { color: var(--text-secondary); font-size: var(--type-body); line-height: 1.45; margin-top: var(--space-sm); max-width: 42ch; }
+.page-header-status { display: inline-flex; align-items: center; min-height: 26px; margin-top: var(--space-sm); padding: 4px 9px; border: 1px solid rgba(192,132,252,.24); border-radius: 999px; background: rgba(124,58,237,.09); color: var(--text-secondary); font-size: 12px; font-weight: 650; line-height: 1.2; }
 .back-button { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; color: var(--text-secondary)!important; text-decoration: none!important; font-size: 14px; font-weight: 650; border-radius: 999px; padding: 4px 10px 4px 2px; margin-top: var(--space-md); }
 .back-button span { color: var(--accent-bright); font-size: 25px; line-height: 1; transition: transform var(--motion-fast) var(--ease-standard); }
 .back-button:hover, .back-button:focus-visible { color: var(--text-primary)!important; background: rgba(255,255,255,.06); outline: none; }

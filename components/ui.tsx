@@ -6,8 +6,18 @@ export function AppShell({ children, className = "", style, showMemberAreaReturn
   return <main className={`app-shell ${className}`.trim()} style={style}>{children}{showMemberAreaReturn && className.includes("member-hub-page") ? <Link className="back-button member-area-return" href="/">Back to R12</Link> : null}</main>;
 }
 
+function pageHeaderStatus(eyebrow?: string) {
+  if (!eyebrow) return undefined;
+  if (eyebrow.includes("AUTHORISED ADMIN ONLY")) return "Authorised admin only";
+  if (eyebrow.includes("PRIVILEGED READ ONLY")) return "Restricted read-only access";
+  if (eyebrow.includes("READ ONLY")) return "Read-only view";
+  if (eyebrow.includes("GOOGLE PLAY REVIEW")) return "Google Play review";
+  return undefined;
+}
+
 export function PageHeader({ eyebrow, title, description, children }: { eyebrow?: string; title: string; description?: string; children?: ReactNode }) {
-  return <header className="page-header"><div className="page-header-identity">{eyebrow && <p className="eyebrow">{eyebrow}</p>}<div><h1>{title}</h1>{description && <p className="page-header-description">{description}</p>}</div></div>{children}{title === "Training" && <AvailabilitySettings />}</header>;
+  const status = pageHeaderStatus(eyebrow);
+  return <header className="page-header"><div className="page-header-identity"><div><h1>{title}</h1>{status && <span className="page-header-status" role="status">{status}</span>}{description && <p className="page-header-description">{description}</p>}</div></div>{children}{title === "Training" && <AvailabilitySettings />}</header>;
 }
 
 export function BackButton({ href = "/", children = "Back" }: { href?: string; children?: ReactNode }) {
