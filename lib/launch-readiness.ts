@@ -9,6 +9,10 @@ export type ReadinessCheck = { key: string; label: string; state: ReadinessState
 const present = (value: string | undefined) => Boolean(value?.trim());
 const presence = (key: string, label: string, value: string | undefined): ReadinessCheck => ({ key, label, state: present(value) ? "configured" : "missing", detail: present(value) ? "Value is present; its provider-side validity is not checked here." : "Required server setting is missing." });
 const eitherPresence = (key: string, label: string, values: Array<string | undefined>): ReadinessCheck => presence(key, label, values.find(present));
+function base64AesKeyState(value: string | undefined): ReadinessState {
+  if (!present(value)) return "missing";
+  try { return Buffer.from(value!.trim(), "base64").length === 32 ? "configured" : "invalid"; } catch { return "invalid"; }
+}
 
 function supabaseUrlState(value: string | undefined) {
   if (!present(value)) return { state: "missing" as const, detail: "Set NEXT_PUBLIC_SUPABASE_URL for application and worker database access." };
@@ -63,6 +67,9 @@ export function launchReadiness(env: NodeJS.ProcessEnv = process.env): Readiness
     ] as ReadinessCheck[];
   });
   const supabaseUrl = supabaseUrlState(env.NEXT_PUBLIC_SUPABASE_URL);
+  const healthAnswerKeyState = base64AesKeyState(env.R12_MADHOUSE_HEALTH_ENCRYPTION_KEY);
+  const healthDocumentPasswordState = base64AesKeyState(env.R12_MADHOUSE_HEALTH_DOCUMENT_PASSWORD_KEY);
+  const healthDocumentEmailEnabled = env.R12_MADHOUSE_HEALTH_DOCUMENT_EMAIL_ENABLED === "true";
   return [
     { key: "appBaseUrl", label: "R12 application base URL", state: app.status, detail: `${app.effectiveUrl}${app.detail ? ` · ${app.detail}` : ` · source: ${app.source}`}` },
     { key: "supabaseUrl", label: "Supabase project URL", ...supabaseUrl },
@@ -82,6 +89,9 @@ export function launchReadiness(env: NodeJS.ProcessEnv = process.env): Readiness
     ...smtp.checks,
     { key: "emailProvider", label: "SMTP delivery provider", state: emailState, detail: emailProvider !== "smtp" ? "Set R12_EMAIL_PROVIDER=smtp to enable authenticated SMTP; no secrets are displayed here." : emailState === "configured" ? "SMTP settings are present and syntactically valid; provider connectivity and domain authentication are not tested." : `SMTP configuration is ${smtp.state}; see the checks above. Delivery fails closed until complete.` },
     { key: "madhouseMemberInvitationEmail", label: "Madhouse member invitation sender", state: madhouseInvitationEmailState, detail: madhouseInvitationEmailState === "configured" ? "The verified Madhouse sender and its authenticated SMTP profile are configured; provider connectivity is not tested." : "Invitations require the Madhouse SMTP profile, verified contact@madhousegym.online sender, and display name Madhouse Gym. No invitation is queued until all checks pass." },
+    { key: "madhouseHealthAnswerEncryption", label: "Madhouse health-answer encryption key", state: healthAnswerKeyState, detail: healthAnswerKeyState === "configured" ? "A 256-bit key is present. Database storage consent and retention policy gates are separate." : "Optional answer storage stays unavailable until a 32-byte base64 AES key is configured." },
+    { key: "madhouseHealthDocumentPassword", label: "Madhouse encrypted PDF password key", state: healthDocumentPasswordState, detail: healthDocumentPasswordState === "configured" ? "A 256-bit key is present; per-member PDF passwords are available only inside authenticated Member Area." : "Encrypted PAR-Q email attachments remain unavailable until a 32-byte base64 key is configured." },
+    { key: "madhouseHealthDocumentEmail", label: "Madhouse health-document email attachments", state: healthDocumentEmailEnabled ? "configured" : "disabled", detail: healthDocumentEmailEnabled ? "Environment gate is enabled; the database email-delivery policy and encryption keys must also allow attachments." : "Encrypted PAR-Q attachment delivery remains independently disabled. Authenticated in-app documents are separate." },
     { key: "memberActivationGate", label: "Member activation email release", state: env.R12_MEMBER_ACTIVATION_EMAILS_ENABLED === "true" ? "configured" : "disabled", detail: env.R12_MEMBER_ACTIVATION_EMAILS_ENABLED === "true" ? "Imported member activation intents are eligible for delivery by worker nudges and the daily safety sweep." : "Member activation emails are held in the outbox. Enable only after preview/test and launch approval." },
   ];
 }

@@ -12,6 +12,9 @@ import { serverSupabase } from "@/lib/supabase-server";
 import { MADHOUSE_PRODUCTION_ORGANISATION_ID, MADHOUSE_PUBLIC_JOINING_TEST_ORGANISATION_ID, isMadhousePublicJoiningTestRecipient, madhousePublicJoiningEnabled, madhousePublicJoiningMode, madhousePublicJoiningOrganisationId, madhousePublicJoiningRequested } from "@/lib/madhouse-public-joining";
 import { readMadhouseMembershipAgreement, readMadhousePrivacyNoticeUrl } from "@/lib/madhouse-membership-agreement";
 import { madhouseCustomerEmailAvailable } from "@/lib/notification-provider";
+import { encryptReadinessAnswers, healthAnswerEncryptionReady, validReadinessAnswers } from "@/lib/madhouse-health-screening";
+import { readinessGuidance, readinessNeedsAdvice } from "@/lib/madhouse-health-screening-content";
+import type { ReadinessAnswers } from "@/lib/madhouse-health-screening-content";
 
 export type JoiningActionResult = { ok: true; requestId: string; status: string; paymentState: string; productName: string; amountMinor: number; upfrontAmountMinor: number; checkoutKind: string; billing: string; durationDays?: number } | { ok: false; error: string; existingMember?: boolean };
 export type JoinDetails = {
@@ -23,6 +26,8 @@ export type JoinDetails = {
   membershipTermsSha256?: string;
   privacyNoticeUrl?: string;
   healthDeclarationVersionId?: string; healthDeclarationAccepted?: boolean;
+  screeningVersionId?: string; declarationVersionId?: string; screeningAnswers?: ReadinessAnswers;
+  storeHealthAnswers?: boolean; explicitHealthDataConsent?: boolean; screeningRequiresAdvice?: boolean; healthAdviceAcknowledged?: boolean;
   paymentMethod: "card" | "direct_debit" | "card_and_direct_debit" | "staff_manual"; idempotencyKey: string;
 };
 
@@ -35,6 +40,21 @@ export async function getCurrentJoinHealthDeclaration(organisationId: string) {
   const declaration = data as Record<string, unknown>;
   if (typeof declaration.id !== "string" || typeof declaration.title !== "string" || typeof declaration.body !== "string") return null;
   return { id: declaration.id, title: declaration.title, body: declaration.body, required: declaration.required_for_joining === true };
+}
+
+export async function getCurrentMadhouseHealthScreening(organisationId: string) {
+  const supabase = await serverSupabase();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user?.email_confirmed_at) return null;
+  const { data, error } = await supabase.rpc("club_get_current_madhouse_health_screening", { p_organisation_id: organisationId });
+  if (error || !data || typeof data !== "object") return null;
+  const row = data as Record<string, unknown>;
+  if (typeof row.id !== "string" || typeof row.declaration_id !== "string" || !Array.isArray(row.questions)) return null;
+  return {
+    id: row.id, version: String(row.version ?? ""), title: String(row.title ?? ""),
+    questions: row.questions.filter((q): q is {key:string;text:string} => Boolean(q && typeof q === "object" && typeof (q as {key?:unknown}).key === "string" && typeof (q as {text?:unknown}).text === "string")),
+    declarationId: row.declaration_id as string, sourceReference: String(row.source_reference ?? ""), storageAllowed: row.encrypted_answer_storage_enabled === true,
+  };
 }
 
 export async function startClubJoiningAction(input: JoinDetails): Promise<JoiningActionResult> {
@@ -88,6 +108,43 @@ export async function startClubJoiningAction(input: JoinDetails): Promise<Joinin
     } else if (!healthError && input.healthDeclarationAccepted) {
       return { ok: false, error: "The health declaration is unavailable. Refresh the page and try again." };
     }
+    const isMadhousePublic = publicMadhouseAgreement !== null;
+    let screeningRecordId: string | undefined;
+    if (isMadhousePublic) {
+      const current = await getCurrentMadhouseHealthScreening(input.organisationId);
+      if (!current || input.screeningVersionId !== current.id || input.declarationVersionId !== current.declarationId
+        || input.healthDeclarationVersionId !== current.declarationId || !input.healthDeclarationAccepted
+        || !validReadinessAnswers(input.screeningAnswers)) {
+        return { ok: false, error: "Complete the current health screening and declaration before continuing." };
+      }
+      const adviceRecommended = readinessNeedsAdvice(input.screeningAnswers);
+      if (adviceRecommended && input.healthAdviceAcknowledged !== true) {
+        return { ok: false, error: readinessGuidance(input.screeningAnswers) };
+      }
+      const storeAnswers = input.storeHealthAnswers === true;
+      if (storeAnswers && !input.explicitHealthDataConsent) return { ok: false, error: "Confirm optional health-answer storage or continue without saving your answers." };
+      if (storeAnswers && !healthAnswerEncryptionReady()) {
+        return { ok: false, error: "Secure health-answer storage is unavailable. Choose private self-screening to continue without saving your answers." };
+      }
+      const encrypted = storeAnswers ? encryptReadinessAnswers({ userId: user.id, version: current.version, answers: input.screeningAnswers! }) : null;
+      const screening = await adminSupabase().rpc("club_record_madhouse_health_screening", {
+        p_user_id: user.id,
+        p_organisation_id: input.organisationId,
+        p_screening_version_id: current.id,
+        p_declaration_version_id: current.declarationId,
+        p_idempotency_key: input.idempotencyKey,
+        p_answers_stored: storeAnswers,
+        p_storage_consent: storeAnswers && input.explicitHealthDataConsent === true,
+        p_answers_ciphertext: encrypted?.ciphertext ?? null,
+        p_answers_iv: encrypted?.iv ?? null,
+        p_answers_tag: encrypted?.tag ?? null,
+      });
+      if (screening.error || !screening.data || typeof screening.data !== "object") return { ok: false, error: "Your screening could not be securely recorded. No payment was started." };
+      screeningRecordId = String((screening.data as Record<string, unknown>).id ?? "");
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(screeningRecordId)) {
+        return { ok: false, error: "Your screening could not be linked securely. No payment was started." };
+      }
+    }
     const rpcArgs = {
       p_organisation_id: input.organisationId, p_product_id: input.productId, p_home_location_id: input.locationId || null,
       p_first_name: input.firstName, p_last_name: input.lastName, p_email: input.email, p_phone: input.phone,
@@ -123,6 +180,10 @@ export async function startClubJoiningAction(input: JoinDetails): Promise<Joinin
         p_agreement_content: publicMadhouseAgreement.content, p_agreement_sha256: agreementSha256,
       });
       if (snapshotError) return { ok: false, error: "The accepted membership agreement could not be safely recorded. No payment was started." };
+    }
+    if (screeningRecordId) {
+      const { error: attachError } = await supabase.rpc("club_attach_madhouse_health_screening_to_join", { p_record_id: screeningRecordId, p_join_request_id: String(request.id) });
+      if (attachError) return { ok: false, error: "Your health documents could not be linked to the saved application. No payment was started." };
     }
     let status = String(request.status); let paymentState = String(request.payment_state);
     if (status === "ready_to_activate") {

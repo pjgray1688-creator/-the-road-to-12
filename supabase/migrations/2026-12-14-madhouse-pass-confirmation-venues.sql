@@ -8,6 +8,7 @@ begin
      or to_regclass('public.club_member_notification_intents') is null
      or to_regclass('public.club_membership_billing_arrangements') is null
      or to_regclass('public.club_product_entitlements') is null
+     or to_regclass('public.club_entitlement_grants') is null
      or to_regclass('public.club_locations') is null
      or to_regprocedure('public.club_queue_madhouse_join_welcome()') is null then
     raise exception 'Madhouse pass email prerequisites are missing';
@@ -55,14 +56,35 @@ begin
       where organisation_id=new.organisation_id and membership_id=new.membership_id and provider_type='stripe'
       order by created_at desc limit 1;
   end if;
-  select coalesce(array_agg(l.name order by l.name),array[]::text[]) into v_venues
+  if new.membership_id is null or v_membership.id is null then
+    raise exception 'Madhouse welcome requires the canonical membership assignment' using errcode='23514';
+  end if;
+  -- Issued grants are authoritative. Product definitions are a fallback only
+  -- for historical memberships whose grants were not materialised.
+  select coalesce(array_agg(distinct l.name order by l.name),array[]::text[]) into v_venues
   from public.club_locations l
   where l.organisation_id=new.organisation_id and l.active
     and exists (
-      select 1 from public.club_product_entitlements e
-      where e.organisation_id=new.organisation_id and e.product_id=new.product_id
-        and (e.scope='organisation' or (e.scope='locations' and l.id=any(coalesce(e.location_ids,array[]::uuid[]))))
+      select 1 from public.club_entitlement_grants g
+      where g.organisation_id=new.organisation_id and g.user_id=new.user_id
+        and g.membership_id=new.membership_id and g.entitlement_key='gym_access'
+        and g.starts_at<=now() and (g.ends_at is null or g.ends_at>now())
+        and (g.scope in ('organisation','future_locations')
+          or (g.scope='locations' and l.id=any(coalesce(g.location_ids,array[]::uuid[]))))
     );
+  if not exists(select 1 from public.club_entitlement_grants g where g.organisation_id=new.organisation_id
+      and g.membership_id=new.membership_id and g.user_id=new.user_id and g.entitlement_key='gym_access') then
+    select coalesce(array_agg(distinct l.name order by l.name),array[]::text[]) into v_venues
+    from public.club_locations l
+    where l.organisation_id=new.organisation_id and l.active
+      and exists (
+        select 1 from public.club_product_entitlements e
+        where e.organisation_id=new.organisation_id and e.product_id=new.product_id
+          and e.entitlement_key='gym_access'
+          and (e.scope in ('organisation','future_locations')
+            or (e.scope='locations' and l.id=any(coalesce(e.location_ids,array[]::uuid[]))))
+      );
+  end if;
   if v_email is null or v_product.id is null then
     raise exception 'Madhouse welcome notification details are unavailable' using errcode='23514';
   end if;

@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { deliverNotification, madhouseCustomerEmailAvailable, notificationConfig, notificationTransportAvailable } from "@/lib/notification-provider";
 import { renderNotification, type NotificationTemplateKey } from "@/lib/notification-templates";
+import { createMadhouseHealthPdfs, deriveMadhouseHealthPdfPassword } from "@/lib/madhouse-health-pdf";
+import { decryptReadinessAnswers, healthAnswerEncryptionReady, healthDocumentPasswordReady } from "@/lib/madhouse-health-screening";
 import { NOTIFICATION_MAX_ATTEMPTS, notificationWorkerLimits, shouldRetry, retryDelaySeconds, workerId } from "@/lib/notification-worker";
 import { verifyInternalWorkerAuth } from "@/lib/internal-worker-auth";
 import { renderMadhouseApparelEmail } from "@/lib/madhouse-apparel-email";
@@ -24,12 +26,14 @@ export async function GET(request: NextRequest) {
   if (auth === "unauthorized") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const apparelSenderReady = madhouseCustomerEmailAvailable();
   const r12TransportReady = notificationTransportAvailable();
-  if (!r12TransportReady && !apparelSenderReady) {
-    return NextResponse.json({ error: "Notification delivery is unavailable; no intents were claimed." }, { status: 503 });
-  }
   let operation = "database_configuration";
   try {
     const client = admin();
+    const { error: healthRetentionError } = await client.rpc("club_purge_madhouse_health_screenings");
+    if (healthRetentionError) throw healthRetentionError;
+    if (!r12TransportReady && !apparelSenderReady) {
+      return NextResponse.json({ error: "Notification delivery is unavailable; no intents were claimed." }, { status: 503 });
+    }
     operation = "apparel_outbox";
     const { data: apparelRows, error: apparelError } = apparelSenderReady
       ? await client.from("club_madhouse_apparel_email_outbox").select("id,order_id,event_key,recipient_email,template_key,attempts,state").in("state", ["queued", "failed", "sending"]).lt("attempts", NOTIFICATION_MAX_ATTEMPTS).or(`next_attempt_at.is.null,next_attempt_at.lte.${new Date().toISOString()}`).order("created_at", { ascending: true }).limit(30)
@@ -85,6 +89,7 @@ export async function GET(request: NextRequest) {
       && validInvitationSecret(invitationSecret) && madhouseCustomerEmailAvailable();
     const processRow = async (row: { id: string; target_email: string; template_key: NotificationTemplateKey; payload: Record<string, unknown> | null; attempts: number }) => {
       let payload = row.payload ?? {};
+      let attachments: Array<{ filename: string; contentType: "application/pdf"; content: Buffer }> | undefined;
       if (row.template_key === "madhouse_join_welcome") {
         const content = typeof payload.termsContent === "string" ? payload.termsContent : "";
         const digest = typeof payload.termsSha256 === "string" ? payload.termsSha256 : "";
@@ -104,6 +109,42 @@ export async function GET(request: NextRequest) {
           if (stateError) stateUpdateFailures++;
           unavailable++;
           return;
+        }
+        if (process.env.R12_MADHOUSE_HEALTH_DOCUMENT_EMAIL_ENABLED === "true") {
+          if (!healthDocumentPasswordReady()) throw new Error("madhouse_health_document_password_key_unavailable");
+          const { data: intent, error: intentError } = await client.from("club_member_notification_intents").select("organisation_id,user_id,join_request_id").eq("id", row.id).maybeSingle();
+          if (intentError) throw new Error("madhouse_health_document_context_unavailable");
+          const orgId = typeof intent?.organisation_id === "string" ? intent.organisation_id : "";
+          const userId = typeof intent?.user_id === "string" ? intent.user_id : "";
+          const requestId = typeof intent?.join_request_id === "string" ? intent.join_request_id : "";
+          const [policyResult, recordResult] = await Promise.all([
+            client.from("club_madhouse_health_processing_policy").select("encrypted_email_delivery_enabled,encrypted_answer_storage_enabled").eq("organisation_id", orgId).maybeSingle(),
+            client.from("club_madhouse_health_screening_records").select("id,screening_version_id,declaration_version_id,answers_stored,answers_ciphertext,answers_iv,answers_tag,completed_at").eq("organisation_id", orgId).eq("user_id", userId).eq("join_request_id", requestId).maybeSingle(),
+          ]);
+          if (policyResult.error || recordResult.error) throw new Error("madhouse_health_document_context_unavailable");
+          const policy = policyResult.data;
+          const record = recordResult.data;
+          if (policy?.encrypted_email_delivery_enabled === true && policy.encrypted_answer_storage_enabled === true && record) {
+            const [{ data: screeningVersion }, { data: declarationVersion }] = await Promise.all([
+              client.from("club_madhouse_health_screening_versions").select("version,title,questions").eq("id", record.screening_version_id).eq("organisation_id", orgId).maybeSingle(),
+              client.from("club_join_health_declaration_versions").select("version,title,body").eq("id", record.declaration_version_id).eq("organisation_id", orgId).maybeSingle(),
+            ]);
+            try {
+              if (record.answers_stored === true && !healthAnswerEncryptionReady()) throw new Error("health_decryption_key_unavailable");
+              const answers = record.answers_stored === true
+                ? decryptReadinessAnswers({ userId, version: String(screeningVersion?.version ?? ""), ciphertext: String(record.answers_ciphertext), iv: String(record.answers_iv), tag: String(record.answers_tag) }) : undefined;
+              const pdfs = await createMadhouseHealthPdfs({ name: String(payload.name ?? "Member"), email: row.target_email, completedAt: String(record.completed_at),
+                screeningTitle: String(screeningVersion?.title ?? "Exercise readiness screening"), screeningVersion: String(screeningVersion?.version ?? ""), questions: Array.isArray(screeningVersion?.questions) ? screeningVersion.questions as Array<{ key: string; text: string }> : [], answers, privateScreening: record.answers_stored !== true,
+                declarationTitle: String(declarationVersion?.title ?? "Health and Safety Declaration"), declarationVersion: String(declarationVersion?.version ?? ""), declarationBody: String(declarationVersion?.body ?? ""),
+                termsVersion: version, termsContent: content, termsAcceptedAt: new Date(acceptedAt).toISOString() }, deriveMadhouseHealthPdfPassword(userId, String(record.id)));
+              attachments = pdfs.map(pdf => ({ filename: pdf.filename, contentType: "application/pdf" as const, content: pdf.content }));
+              const logs = pdfs.map(pdf => ({ organisation_id: orgId, user_id: userId, screening_record_id: record.id, document_kind: pdf.filename.startsWith("Completed PAR-Q") ? "parq" : pdf.filename.startsWith("Health and") ? "health_declaration" : "membership_terms", action: "email_attachment" }));
+              const { error: auditError } = await client.from("club_madhouse_health_document_access_log").insert(logs);
+              if (auditError) throw auditError;
+            } catch {
+              throw new Error("madhouse_health_documents_unavailable");
+            }
+          }
         }
       }
       if (row.template_key === "madhouse_member_invitation") {
@@ -141,7 +182,7 @@ export async function GET(request: NextRequest) {
         };
       }
       const rendered = renderNotification({ templateKey: row.template_key, payload });
-      const result = await deliverNotification({ id: row.id, recipientEmail: row.target_email, sender: rendered.sender, senderName: rendered.senderName, senderAddress: rendered.senderAddress, subject: rendered.subject, text: rendered.text, html: rendered.html, replyTo: rendered.replyTo });
+      const result = await deliverNotification({ id: row.id, recipientEmail: row.target_email, sender: rendered.sender, senderName: rendered.senderName, senderAddress: rendered.senderAddress, subject: rendered.subject, text: rendered.text, html: rendered.html, replyTo: rendered.replyTo, ...(attachments ? { attachments } : {}) });
       if (result.ok) {
         const { error: stateError } = await client.rpc("club_complete_notification_intent", { p_id: row.id, p_provider_reference: result.reference });
         if (stateError) { stateUpdateFailures++; console.error("[notifications] completion state could not be saved", { code: stateError.code }); }

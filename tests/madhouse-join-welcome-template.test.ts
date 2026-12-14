@@ -95,7 +95,12 @@ test("pass email venue scope comes from active locations in the purchased produc
   const manifest = readFileSync("supabase/deployment/2026-12-13-consolidated-production-release-manifest.md", "utf8");
   const checksum = createHash("sha256").update(migration).digest("hex");
   assert.match(migration, /where l\.organisation_id=new\.organisation_id and l\.active/);
-  assert.match(migration, /e\.scope='organisation' or \(e\.scope='locations' and l\.id=any/);
+  assert.match(migration, /g\.entitlement_key='gym_access'/);
+  assert.match(migration, /g\.scope in \('organisation','future_locations'\)/);
+  assert.match(migration, /e\.entitlement_key='gym_access'/);
+  assert.match(migration, /e\.scope in \('organisation','future_locations'\)/);
+  assert.ok(migration.indexOf('from public.club_entitlement_grants') < migration.indexOf('from public.club_product_entitlements'));
+  assert.match(migration, /if not exists\(select 1 from public\.club_entitlement_grants g where g\.organisation_id=new\.organisation_id[\s\S]*g\.entitlement_key='gym_access'\) then/);
   assert.match(migration, /'eligibleVenues',to_jsonb\(v_venues\)/);
   assert.doesNotMatch(migration, /pin|qr_code|secret/i);
   assert.ok(manifest.includes(`2026-12-14-madhouse-pass-confirmation-venues.sql','${checksum}'`));
