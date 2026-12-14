@@ -30,6 +30,14 @@ test("the server action, database write path and delivery worker independently r
   assert.match(action, /isMadhouseAcceptanceRecipient/);
   assert.match(migration, /club_guard_madhouse_acceptance_customer/);
   assert.match(migration, /club_guard_madhouse_acceptance_invitation/);
+  assert.match(migration, /club_guard_madhouse_acceptance_access_credential/);
+  assert.match(migration, /cannot receive physical access credentials/);
+  assert.match(migration, /club_guard_madhouse_acceptance_access_projection/);
+  assert.match(migration, /club_ensure_person_access_credentials_acceptance_base/);
+  assert.match(migration, /synthetic_acceptance_test/);
+  assert.match(migration, /cannot receive entitlements/);
+  assert.match(migration, /cannot create collection arrangements or obligations/);
+  assert.match(migration, /cannot initiate Stripe billing/);
   assert.match(migration, /club_madhouse_acceptance_recipients/);
   assert.match(migration, /Outstanding Madhouse invitations must be reconciled/);
   assert.match(migration, /expires_at timestamptz/);
@@ -45,6 +53,18 @@ test("the server action, database write path and delivery worker independently r
   assert.match(migration, /email not in \('testing@r12\.live','testing2@r12\.live'\)/);
   assert.doesNotMatch(migration, /testing3@r12\.live/);
   assert.match(migration, /c\.user_id=nullif\(x\.item->>'user_id',''\)::uuid/);
+  assert.match(migration, /not membership\.acceptance_test and not coalesce\(c\.acceptance_test,false\)/);
+  assert.match(migration, /control\.enabled and control\.expires_at>now\(\)/);
+  assert.match(migration, /join public\.club_madhouse_acceptance_recipients r[\s\S]*c\.acceptance_test\)/);
+  assert.match(migration, /c\.acceptance_test is not true and not coalesce\(v_campaign,false\) and not coalesce\(v_acceptance_only,false\)/);
+});
+
+test("acceptance finance exclusion is compatible with the published classification correction", () => {
+  // The published e2babb2 correction changes transaction classification and
+  // reconciliation only. It does not redefine this shared member-count RPC.
+  assert.match(migration, /create or replace function public\.club_finance_member_counts_secure/);
+  assert.match(migration, /and not membership\.acceptance_test and not coalesce\(c\.acceptance_test,false\)/);
+  assert.doesNotMatch(migration, /club_finance_(?:stripe|gocardless|commerce|provider)_/);
 });
 
 test("acceptance preserves the approved Production invitation template exactly", () => {
