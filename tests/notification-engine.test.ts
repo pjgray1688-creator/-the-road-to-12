@@ -253,27 +253,33 @@ test("the repository's explicit SQLSTATE 55000 guards are outside the notificati
   assert.match(route, /club_fail_notification_intent/);
 });
 
-test("notification worker refuses to touch the outbox while no real transport is available", async () => {
+test("notification worker fails closed when its required health-retention database is unavailable", async () => {
   const worker = process.env.R12_NOTIFICATION_WORKER_SECRET;
   const cron = process.env.CRON_SECRET;
   const providerSetting = process.env.R12_EMAIL_PROVIDER;
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const apparelVerified = process.env.MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED;
   const apparelFrom = process.env.MADHOUSE_APPAREL_EMAIL_FROM;
   process.env.R12_NOTIFICATION_WORKER_SECRET = "dedicated-test-secret";
   process.env.CRON_SECRET = "cron-test-secret";
   process.env.R12_EMAIL_PROVIDER = "unavailable";
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   delete process.env.MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED;
   delete process.env.MADHOUSE_APPAREL_EMAIL_FROM;
   try {
     const response = await runNotificationWorker(new NextRequest("https://app.test/api/internal/notification-worker", { headers: { authorization: "Bearer cron-test-secret" } }));
-    assert.equal(response.status, 503);
-    assert.match(await response.text(), /no intents were claimed/i);
+    assert.equal(response.status, 500);
+    assert.match(await response.text(), /database configuration is missing/i);
     assert.match(route, /club_generate_notification_intents/);
     assert.match(route, /notificationTransportAvailable/);
   } finally {
     if (worker === undefined) delete process.env.R12_NOTIFICATION_WORKER_SECRET; else process.env.R12_NOTIFICATION_WORKER_SECRET = worker;
     if (cron === undefined) delete process.env.CRON_SECRET; else process.env.CRON_SECRET = cron;
     if (providerSetting === undefined) delete process.env.R12_EMAIL_PROVIDER; else process.env.R12_EMAIL_PROVIDER = providerSetting;
+    if (supabaseUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL; else process.env.NEXT_PUBLIC_SUPABASE_URL = supabaseUrl;
+    if (serviceKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = serviceKey;
     if (apparelVerified === undefined) delete process.env.MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED; else process.env.MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED = apparelVerified;
     if (apparelFrom === undefined) delete process.env.MADHOUSE_APPAREL_EMAIL_FROM; else process.env.MADHOUSE_APPAREL_EMAIL_FROM = apparelFrom;
   }

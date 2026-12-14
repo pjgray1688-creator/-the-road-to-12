@@ -15,6 +15,7 @@ export type NotificationEnvelope = {
   html: string;
   senderName?: string;
   replyTo?: { address: string; name: string };
+  attachments?: Array<{ filename: string; contentType: "application/pdf"; content: Buffer }>;
 };
 
 export type NotificationDelivery =

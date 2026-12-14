@@ -115,6 +115,19 @@ test("Madhouse member invitation readiness checks the branded sender and the SMT
   assert.doesNotMatch(JSON.stringify(launchReadiness(configured)), /secret-user|secret-password/);
 });
 
+test("Madhouse health document keys and encrypted email gate are validated without disclosing secrets", () => {
+  const key = Buffer.alloc(32, 3).toString("base64");
+  const missing = launchReadiness(env());
+  assert.equal(missing.find(check => check.key === "madhouseHealthAnswerEncryption")?.state, "missing");
+  assert.equal(missing.find(check => check.key === "madhouseHealthDocumentEmail")?.state, "disabled");
+  const configured = launchReadiness(env({ R12_MADHOUSE_HEALTH_ENCRYPTION_KEY: key, R12_MADHOUSE_HEALTH_DOCUMENT_PASSWORD_KEY: key, R12_MADHOUSE_HEALTH_DOCUMENT_EMAIL_ENABLED: "true" }));
+  assert.equal(configured.find(check => check.key === "madhouseHealthAnswerEncryption")?.state, "configured");
+  assert.equal(configured.find(check => check.key === "madhouseHealthDocumentPassword")?.state, "configured");
+  assert.equal(configured.find(check => check.key === "madhouseHealthDocumentEmail")?.state, "configured");
+  assert.equal(launchReadiness(env({ R12_MADHOUSE_HEALTH_ENCRYPTION_KEY: "not-a-key" })).find(check => check.key === "madhouseHealthAnswerEncryption")?.state, "invalid");
+  assert.doesNotMatch(JSON.stringify(configured), /AwMDAwMDAwMDAw/);
+});
+
 test("SMTP readiness distinguishes missing required config and malformed host, port, and TLS mode", () => {
   assert.equal(inspectSmtpConfiguration(env()).checks.find(check => check.key === "smtpHost")?.state, "missing");
   for (const port of ["abc", "0", "65536"]) {
@@ -140,7 +153,7 @@ test("SMTP authentication credentials must be paired and sender addresses valida
 test("production launch checklist documents canonical webhook, callback, and worker URLs", async () => {
   const { readFile } = await import("node:fs/promises");
   const checklist = await readFile("docs/r12-launch-configuration.md", "utf8");
-  for (const route of ["/api/webhooks/stripe", "/api/webhooks/stripe/products-services", "/api/webhooks/gocardless", "/api/club/join/gocardless/complete", "/api/internal/membership-billing-worker", "/api/internal/supplier-import-worker", "/api/internal/notification-worker", "0 6 * * *", "15 6 * * *"]) assert.ok(checklist.includes(route));
+  for (const route of ["/api/webhooks/stripe", "/api/webhooks/stripe/products-services", "/api/webhooks/gocardless", "/api/club/join/gocardless/complete", "/api/internal/membership-billing-worker", "/api/internal/supplier-import-worker", "/api/internal/notification-worker", "/api/internal/health-retention-worker", "0 6 * * *", "15 6 * * *", "30 6 * * *"]) assert.ok(checklist.includes(route));
   assert.match(checklist, /No automatic schedule/);
   assert.match(checklist, /imports synchronously/);
   assert.match(checklist, /daily.*Vercel Hobby|Vercel Hobby.*daily/i);
@@ -151,6 +164,7 @@ test("production launch checklist documents canonical webhook, callback, and wor
   assert.deepEqual(vercel.crons, [
     { path: "/api/internal/membership-billing-worker", schedule: "0 6 * * *" },
     { path: "/api/internal/notification-worker", schedule: "15 6 * * *" },
+    { path: "/api/internal/health-retention-worker", schedule: "30 6 * * *" },
   ]);
   assert.ok(vercel.crons.every((cron: { schedule: string }) => /^\d{1,2} \d{1,2} \* \* \*$/.test(cron.schedule)), "Vercel Hobby cron entries must use a once-daily schedule");
 });

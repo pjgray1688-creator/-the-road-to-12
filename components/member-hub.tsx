@@ -49,7 +49,7 @@ export function MemberHub({ data, demoMode = false, loadIssue }: { data: MemberH
         }) : <p className="muted">No active membership. Your linked gym record has not been assigned a membership yet.</p>}
         <div className="club-detail-row"><span>Gym access</span><strong>{item.profile.access?.state === "active" ? "Available" : "Check access status"}</strong></div>
         {item.profile.access?.state !== "active" && item.profile.access?.reason ? <p className="muted">{memberAccessReason(item.profile.access.reason)}</p> : null}
-        {item.organisation.slug?.toLowerCase().includes("madhouse") ? <Link className="member-hub-link" href={`/member-hub/access?org=${orgId}`}><strong>Open Gym Access</strong><small>View your current PIN and QR pass</small></Link> : null}
+        {item.organisation.slug?.toLowerCase().includes("madhouse") ? <><Link className="member-hub-link" href={`/member-hub/access?org=${orgId}`}><strong>Open Gym Access</strong><small>View your current PIN and QR pass</small></Link><Link className="member-hub-link" href={`/member-hub/documents?org=${orgId}`}><strong>Membership documents</strong><small>Download your screening, declaration and accepted terms</small></Link></> : null}
         <div className="club-detail-row"><span>Induction</span><strong>{inductionState?.required ? inductionLabel(inductionState.state) : "Not required"}</strong></div>
         {inductionState?.required && inductionState.state !== "complete" ? <p className="muted">Complete or book the required induction before access can be fully confirmed.</p> : null}
       </Surface>

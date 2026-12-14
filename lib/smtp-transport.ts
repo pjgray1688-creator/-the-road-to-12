@@ -96,6 +96,7 @@ function encodeHeader(value: string) {
   return words.join("\r\n ");
 }
 function encodeBody(value: string) { return Buffer.from(value.replace(/\r?\n/g, "\r\n"), "utf8").toString("base64").match(/.{1,76}/g)?.join("\r\n") ?? ""; }
+function wrapBase64(value: string) { return value.match(/.{1,76}/g)?.join("\r\n") ?? ""; }
 function formatAddress(name: string, address: string) { return `${encodeHeader(name)} <${address}>`; }
 function smtpSender(config: SmtpConfiguration, sender: NotificationEnvelope["sender"], allowUnverifiedTest = false) {
   if (sender === "apparel") {
@@ -123,6 +124,10 @@ function buildMessage(config: SmtpConfiguration, envelope: NotificationEnvelope,
     throw smtpError("Reply-to address is invalid");
   }
   const boundary = `${envelope.sender === "apparel" ? "madhouse" : "r12"}-${randomUUID()}`;
+  const mixedBoundary = `${boundary}-mixed`;
+  const attachments = envelope.attachments ?? [];
+  if (attachments.length > 4 || attachments.some(item => item.contentType !== "application/pdf" || !/^[A-Za-z0-9 _.-]{1,120}\.pdf$/i.test(item.filename) || !Buffer.isBuffer(item.content))
+      || attachments.reduce((total, item) => total + item.content.length, 0) > 12_000_000) throw smtpError("Email attachments are invalid or too large");
   let host = envelope.sender === "apparel" ? "madhousegym.online" : "the-road-to-12.vercel.app";
   if (envelope.sender !== "apparel") {
     try { if (process.env.R12_APP_BASE_URL) host = new URL(process.env.R12_APP_BASE_URL).hostname; } catch { /* use stable fallback; never let a malformed display URL block delivery */ }
@@ -135,8 +140,9 @@ function buildMessage(config: SmtpConfiguration, envelope: NotificationEnvelope,
     `Date: ${new Date().toUTCString()}`,
     `Message-ID: <${randomUUID()}@${host}>`,
     "MIME-Version: 1.0",
-    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    `Content-Type: ${attachments.length ? `multipart/mixed; boundary="${mixedBoundary}"` : `multipart/alternative; boundary="${boundary}"`}`,
     "",
+    ...(attachments.length ? [`--${mixedBoundary}`, `Content-Type: multipart/alternative; boundary="${boundary}"`, ""] : []),
     `--${boundary}`,
     "Content-Type: text/plain; charset=UTF-8",
     "Content-Transfer-Encoding: base64",
@@ -148,6 +154,8 @@ function buildMessage(config: SmtpConfiguration, envelope: NotificationEnvelope,
     "",
     encodeBody(envelope.html),
     `--${boundary}--`,
+    ...(attachments.length ? attachments.flatMap(item => [`--${mixedBoundary}`, `Content-Type: ${item.contentType}; name="${item.filename}"`, `Content-Disposition: attachment; filename="${item.filename}"`, "Content-Transfer-Encoding: base64", "", wrapBase64(item.content.toString("base64"))]) : []),
+    ...(attachments.length ? [`--${mixedBoundary}--`] : []),
     "",
   ].join("\r\n");
 }

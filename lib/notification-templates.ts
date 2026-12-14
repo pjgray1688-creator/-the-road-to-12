@@ -51,6 +51,13 @@ function pounds(minor: unknown, currency: unknown) {
   catch { return `${(minor / 100).toFixed(2)} ${code}`; }
 }
 
+function localDateTime(value: string) {
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp)
+    ? new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeStyle: "short", timeZone: "Europe/London" }).format(new Date(timestamp))
+    : "Unavailable";
+}
+
 function validTermsSnapshot(p: Record<string, unknown>) {
   const content = text(p.termsContent);
   const digest = text(p.termsSha256);
@@ -108,6 +115,11 @@ function renderJoinWelcome(p: Record<string, unknown>, name: string, testMode: b
   const productName = text(p.productName, "Madhouse membership");
   const currency = text(p.currency, "GBP");
   const recurring = text(p.checkoutKind) === "monthly_recurring";
+  const passKind = text(p.checkoutKind);
+  const dayPass = passKind === "day_pass";
+  const weekPass = passKind === "week_pass";
+  const pass = dayPass || weekPass;
+  const repeatPass = pass && p.repeatPass === true;
   const acceptedAt = text(p.termsAcceptedAt);
   const acceptedLabel = Number.isFinite(Date.parse(acceptedAt)) ? new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/London" }).format(new Date(acceptedAt)) : "Unavailable";
   const termsValid = validTermsSnapshot(p);
@@ -123,13 +135,32 @@ function renderJoinWelcome(p: Record<string, unknown>, name: string, testMode: b
     ...(recurring ? [`First monthly membership payment: ${pounds(p.firstPeriodMinor, currency)}`, `Monthly renewal: ${pounds(p.firstPeriodMinor, currency)}`] : []),
   ];
   if (recurring && text(p.nextPaymentAt)) breakdown.push(`Next payment due: ${text(p.nextPaymentAt)}`);
-  if (!recurring && text(p.membershipEndsAt)) breakdown.push(`Membership valid until: ${text(p.membershipEndsAt)}`);
+  if (pass && text(p.membershipStartsAt)) breakdown.push(`Pass starts: ${localDateTime(text(p.membershipStartsAt))}`);
+  if (pass && text(p.membershipEndsAt)) breakdown.push(`Pass expires: ${localDateTime(text(p.membershipEndsAt))}`);
+  else if (!recurring && text(p.membershipEndsAt)) breakdown.push(`Membership valid until: ${text(p.membershipEndsAt)}`);
+  const eligibleVenues = Array.isArray(p.eligibleVenues)
+    ? [...new Set(p.eligibleVenues.filter((venue): venue is string => typeof venue === "string" && venue.trim().length > 0).map(venue => venue.trim()))]
+    : [];
+  const venueLine = eligibleVenues.length ? eligibleVenues.join(" and ") : "See your access page for the venues enabled for this pass";
   const accessUrl = link(text(p.accessUrl, "/member-hub/access"));
-  const termsSectionText = `ACCEPTED MADHOUSE MEMBERSHIP AGREEMENT\nVersion: ${termsVersion}\nAccepted: ${acceptedLabel}\nSHA-256: ${termsDigest || "Not available in this test preview"}\n\n${agreementPlainText(termsContent)}`;
-  const copy = `Hi ${name},\n\nWelcome to Madhouse Gym — your ${productName} is confirmed. Your payment has been verified and your membership is active.\n\nPAYMENT AND MEMBERSHIP\n${breakdown.join("\n")}\n${text(p.membershipStartsAt) ? `Membership starts: ${text(p.membershipStartsAt)}\n` : ""}\nStripe will send the payment receipt for this card payment separately.\n\nYOUR ACCESS\nSign in to R12 Member with the account you created when joining. Your membership is already linked. ${recurring ? "Open the app to view your membership and digital access credential." : `Your pass credential is available now from your authenticated access page: ${accessUrl}`} Continue using the gym's current entry arrangements until Madhouse confirms that the new digital door system is live.\n\nGET THE R12 MEMBER APP\nApp Store: ${appLinks.apple}\nGoogle Play: ${appLinks.googlePlay}\n\nPRIVACY\nMadhouse privacy notice: ${safePrivacyUrl || "Please contact Madhouse for the current privacy notice."}\nR12 Terms of Use: ${link("/terms")}\n\n${termsSectionText}\n\nNeed help? ${madhouseSupport}\nThe Madhouse Gym Team`;
-  const htmlContent = `<p style="margin:0 0 14px">Hi ${html(name)},</p><h2 style="color:#211a2b">Your ${html(productName)} is confirmed</h2><p style="color:#403849;font-size:15px;line-height:1.65">Welcome to Madhouse Gym. Your payment has been verified and your membership is active. Your R12 account was created during joining, and your membership is already linked.</p><h3 style="margin:22px 0 8px;color:#211a2b;font-size:13px">PAYMENT AND MEMBERSHIP</h3><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#faf9fc;border:1px solid #e9e2f1">${breakdown.map(line => `<tr><td style="padding:8px 12px;color:#403849;font-size:14px">${html(line)}</td></tr>`).join("")}${text(p.membershipStartsAt) ? `<tr><td style="padding:8px 12px;color:#403849;font-size:14px">Membership starts: ${html(text(p.membershipStartsAt))}</td></tr>` : ""}</table><p style="color:#625a6c;font-size:12px;line-height:1.5">Stripe will send the payment receipt for this card payment separately.</p><h3 style="margin:22px 0 8px;color:#211a2b;font-size:13px">YOUR ACCESS</h3><p style="color:#403849;font-size:14px;line-height:1.65">${recurring ? "Sign in to R12 Member to view your membership and digital access credential." : `Your pass credential is ready now from your <a href="${html(accessUrl)}">authenticated access page</a>.`} Continue using the gym's current entry arrangements until Madhouse confirms that the new digital door system is live.</p>${appDownloadHtml()}<h3 style="margin:22px 0 8px;color:#211a2b;font-size:13px">PRIVACY AND SERVICE TERMS</h3><p style="color:#403849;font-size:13px;line-height:1.6">Madhouse Privacy Notice: ${safePrivacyUrl ? `<a href="${html(safePrivacyUrl)}">Read the privacy notice</a>` : "Please contact Madhouse for the current privacy notice."}<br>R12 Terms of Use: <a href="${html(link("/terms"))}">Read the R12 Terms of Use</a></p><h3 style="margin:24px 0 8px;color:#211a2b;font-size:13px">${termsValid ? "YOUR ACCEPTED MADHOUSE MEMBERSHIP AGREEMENT" : "AGREEMENT DELIVERY — TEST PREVIEW ONLY"}</h3><p style="color:#625a6c;font-size:12px;line-height:1.6">Version ${html(termsVersion)} · accepted ${html(acceptedLabel)}${termsDigest ? ` · SHA-256 ${html(termsDigest)}` : ""}</p><div style="overflow-wrap:anywhere;background:#faf9fc;border:1px solid #e9e2f1;border-radius:8px;padding:14px;color:#403849;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.55">${agreementHtml(termsContent)}</div><p style="color:#403849;font-size:14px;line-height:1.6">Need help? <a href="mailto:${madhouseSupport}">${madhouseSupport}</a><br>The Madhouse Gym Team</p>`;
+  const termsSectionText = repeatPass ? "" : `ACCEPTED MADHOUSE MEMBERSHIP AGREEMENT\nVersion: ${termsVersion}\nAccepted: ${acceptedLabel}\nSHA-256: ${termsDigest || "Not available in this test preview"}\n\n${agreementPlainText(termsContent)}`;
+  const subject = dayPass ? "Your Madhouse Gym Day Pass is confirmed" : weekPass ? "Your Madhouse Gym Week Pass is confirmed" : `Welcome to Madhouse Gym — ${productName} confirmed`;
+  const intro = pass
+    ? `Your payment is confirmed and your ${dayPass ? "Day Pass" : "Week Pass"} is active. This one-off pass is valid for the dates shown below; it does not create a recurring subscription.`
+    : "Welcome to Madhouse Gym. Your payment has been verified and your membership is active. Your R12 account was created during joining, and your membership is already linked.";
+  const accessCopy = pass
+    ? `Your pass is eligible at ${venueLine}. Open the secure access page while signed in to view the current pass credential. The email does not contain a PIN or QR credential. R12 digital doors are not active yet; continue using the gym's current entry arrangements until Madhouse confirms a change. You can buy another Day Pass or Week Pass from the Member app without registering again.`
+    : recurring ? "Sign in to R12 Member to view your membership and digital access credential."
+      : `Your pass credential is available from your authenticated access page: ${accessUrl}.`;
+  const accessHtml = pass
+    ? `Your pass is eligible at <strong>${html(venueLine)}</strong>. <a href="${html(accessUrl)}">Open your secure access page</a> while signed in to view its current credential. The email does not contain a PIN or QR credential. R12 digital doors are not active yet; continue using the gym's current entry arrangements until Madhouse confirms a change. You can buy another Day Pass or Week Pass from the Member app without registering again.`
+    : recurring ? "Sign in to R12 Member to view your membership and digital access credential."
+      : `Your pass credential is ready from your <a href="${html(accessUrl)}">authenticated access page</a>.`;
+  const copy = `Hi ${name},\n\n${pass ? "Thank you for purchasing from Madhouse Gym." : `Welcome to Madhouse Gym — your ${productName} is confirmed.`} ${intro}\n\n${pass ? "PAYMENT AND PASS VALIDITY" : "PAYMENT AND MEMBERSHIP"}\n${breakdown.join("\n")}\n${!pass && text(p.membershipStartsAt) ? `Membership starts: ${text(p.membershipStartsAt)}\n` : ""}\nStripe will send the payment receipt for this card payment separately.\n\nYOUR ACCESS\n${accessCopy}\n\nGET THE R12 MEMBER APP\nApp Store: ${appLinks.apple}\nGoogle Play: ${appLinks.googlePlay}\n\nPRIVACY\nMadhouse privacy notice: ${safePrivacyUrl || "Please contact Madhouse for the current privacy notice."}\nR12 Terms of Use: ${link("/terms")}\n\n${termsSectionText}\n\nNeed help? ${madhouseSupport}\nThe Madhouse Gym Team`;
+  const agreementHtmlSection = repeatPass ? "" : `<h3 style="margin:24px 0 8px;color:#211a2b;font-size:13px">${termsValid ? "YOUR ACCEPTED MADHOUSE MEMBERSHIP AGREEMENT" : "AGREEMENT DELIVERY — TEST PREVIEW ONLY"}</h3><p style="color:#625a6c;font-size:12px;line-height:1.6">Version ${html(termsVersion)} · accepted ${html(acceptedLabel)}${termsDigest ? ` · SHA-256 ${html(termsDigest)}` : ""}</p><div style="overflow-wrap:anywhere;background:#faf9fc;border:1px solid #e9e2f1;border-radius:8px;padding:14px;color:#403849;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.55">${agreementHtml(termsContent)}</div>`;
+  const htmlContent = `<p style="margin:0 0 14px">Hi ${html(name)},</p><h2 style="color:#211a2b">Your ${html(dayPass ? "Day Pass" : weekPass ? "Week Pass" : productName)} is confirmed</h2><p style="color:#403849;font-size:15px;line-height:1.65">${html(intro)}</p><h3 style="margin:22px 0 8px;color:#211a2b;font-size:13px">${pass ? "PAYMENT AND PASS VALIDITY" : "PAYMENT AND MEMBERSHIP"}</h3><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#faf9fc;border:1px solid #e9e2f1">${breakdown.map(line => `<tr><td style="padding:8px 12px;color:#403849;font-size:14px">${html(line)}</td></tr>`).join("")}${!pass && text(p.membershipStartsAt) ? `<tr><td style="padding:8px 12px;color:#403849;font-size:14px">Membership starts: ${html(text(p.membershipStartsAt))}</td></tr>` : ""}</table><p style="color:#625a6c;font-size:12px;line-height:1.5">Stripe will send the payment receipt for this card payment separately.</p><h3 style="margin:22px 0 8px;color:#211a2b;font-size:13px">YOUR ACCESS</h3><p style="color:#403849;font-size:14px;line-height:1.65">${accessHtml}</p>${appDownloadHtml()}<h3 style="margin:22px 0 8px;color:#211a2b;font-size:13px">PRIVACY AND SERVICE TERMS</h3><p style="color:#403849;font-size:13px;line-height:1.6">Madhouse Privacy Notice: ${safePrivacyUrl ? `<a href="${html(safePrivacyUrl)}">Read the privacy notice</a>` : "Please contact Madhouse for the current privacy notice."}<br>R12 Terms of Use: <a href="${html(link("/terms"))}">Read the R12 Terms of Use</a></p>${agreementHtmlSection}<p style="color:#403849;font-size:14px;line-height:1.6">Need help? <a href="mailto:${madhouseSupport}">${madhouseSupport}</a><br>The Madhouse Gym Team</p>`;
   return {
-    subject: `Welcome to Madhouse Gym — ${productName} confirmed`,
+    subject,
     text: `${testMode ? "TEST EMAIL — nothing will be changed.\n\n" : ""}${copy}`,
     html: emailShell(htmlContent, testMode, `<strong style="color:#211a2b">Madhouse Gym, Rotherham · Carlton</strong><br><a href="https://madhousegym.online" style="color:#5c2bbd">madhousegym.online</a> · <a href="mailto:${madhouseSupport}" style="color:#5c2bbd">${madhouseSupport}</a>`),
     termsValid,

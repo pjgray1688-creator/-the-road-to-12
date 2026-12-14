@@ -21,11 +21,12 @@ export default async function GymJoinPage({ params, searchParams }: { params: Pr
   const org = (Array.isArray(orgs) ? orgs as Array<{ id: string; name: string; slug: string }> : []).find(item => item.slug === slug);
   if (!org) notFound();
   if (org.slug === "madhouse-gym" && madhousePublicJoiningEnabled() && org.id !== madhousePublicJoiningOrganisationId()) notFound();
-  const [{ data: productData }, { data: locationData }, stateResult, healthResult] = await Promise.all([
+  const [{ data: productData }, { data: locationData }, stateResult, healthResult, screeningResult] = await Promise.all([
     supabase.rpc("club_list_joinable_memberships", { p_organisation_id: org.id }),
     supabase.rpc("club_list_join_locations", { p_organisation_id: org.id }),
     user ? supabase.rpc("club_get_my_join_state", { p_organisation_id: org.id }) : Promise.resolve({ data: null }),
     user?.email_confirmed_at ? supabase.rpc("club_get_current_join_health_declaration", { p_organisation_id: org.id }) : Promise.resolve({ data: null }),
+    user?.email_confirmed_at && org.slug === "madhouse-gym" ? supabase.rpc("club_get_current_madhouse_health_screening", { p_organisation_id: org.id }) : Promise.resolve({ data: null }),
   ]);
   const productRows = (Array.isArray(productData) ? productData : []).map(value => { const item = value as Record<string, unknown>; const name = String(item.name); const fixedTermUnit = item.fixed_term_unit === "day" || item.fixed_term_unit === "week" || item.fixed_term_unit === "month" ? item.fixed_term_unit as "day" | "week" | "month" : undefined; return { id: String(item.id), name, priceMinor: Number(item.price_minor), joiningFeeMinor: Number(item.joining_fee_minor ?? 0), joiningFeeConfigured: item.joining_fee_configured !== false, checkoutKind: String(item.checkout_kind ?? "one_off"), billing: String(item.billing), terms: membershipRuleSummary(name), ...(item.duration_days != null ? { durationDays: Number(item.duration_days) } : {}), ...(item.fixed_term_value != null ? { fixedTermValue: Number(item.fixed_term_value) } : {}), ...(fixedTermUnit ? { fixedTermUnit } : {}) }; });
   const paypalReadyIds = await listPayPalCheckoutReadyProductIds(org.id, productRows.map(product => product.id));
@@ -34,6 +35,10 @@ export default async function GymJoinPage({ params, searchParams }: { params: Pr
   const healthValue = healthResult.data && typeof healthResult.data === "object" ? healthResult.data as Record<string, unknown> : null;
   const healthDeclaration = healthValue && typeof healthValue.id === "string" && typeof healthValue.title === "string" && typeof healthValue.body === "string"
     ? { id: healthValue.id, title: healthValue.title, body: healthValue.body, required: healthValue.required_for_joining === true }
+    : undefined;
+  const screeningValue = screeningResult.data && typeof screeningResult.data === "object" ? screeningResult.data as Record<string, unknown> : null;
+  const screening = screeningValue && typeof screeningValue.id === "string" && typeof screeningValue.declaration_id === "string" && Array.isArray(screeningValue.questions)
+    ? { id: screeningValue.id, version: String(screeningValue.version ?? ""), title: String(screeningValue.title ?? ""), questions: screeningValue.questions.filter((q): q is { key: string; text: string } => Boolean(q && typeof q === "object" && typeof (q as { key?: unknown }).key === "string" && typeof (q as { text?: unknown }).text === "string")), declarationId: String(screeningValue.declaration_id), sourceReference: String(screeningValue.source_reference ?? ""), storageAllowed: screeningValue.encrypted_answer_storage_enabled === true }
     : undefined;
   if (org.slug === "madhouse-gym" && madhousePublicJoiningEnabled()) {
     const publicProducts = productRows.filter(product => !/family/i.test(product.name));
@@ -49,7 +54,7 @@ export default async function GymJoinPage({ params, searchParams }: { params: Pr
       lastName: typeof user.user_metadata?.last_name === "string" ? user.user_metadata.last_name : "",
     } : undefined;
     const membershipTerms = readMadhouseMembershipAgreement() ?? undefined;
-    return <MadhousePublicJoin organisationId={org.id} products={publicProducts} locations={locations} initialState={currentState} billing={publicSearch?.billing} account={account} healthDeclaration={healthDeclaration} membershipTerms={membershipTerms} />;
+    return <MadhousePublicJoin organisationId={org.id} products={publicProducts} locations={locations} initialState={currentState} billing={publicSearch?.billing} account={account} healthDeclaration={healthDeclaration} screening={screening} membershipTerms={membershipTerms} />;
   }
   if (user?.email_confirmed_at) await autoLinkVerifiedMadhouseMember(supabase, org, user);
   const returnTo = `/join/${encodeURIComponent(org.slug)}`;

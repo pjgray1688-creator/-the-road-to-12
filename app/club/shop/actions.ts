@@ -8,12 +8,53 @@ import { normalizeBarcode, OpenFoodFactsBarcodeProvider } from "@/lib/club-barco
 import { searchStaffMemberRecords, type StaffMemberSearchResult } from "@/lib/club-member-search";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { siteUrl } from "@/lib/site-url";
-import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
+import { readStripeMerchantConfig, stripeMerchantRequest, verifyStripeMerchantAccount } from "@/lib/stripe-merchant";
 import { createStripeCommerceCheckoutSession, expireStripeCommerceCheckoutSession, retrieveStripeCommerceCheckoutSession, retrieveStripeCommercePaymentIntent } from "@/lib/stripe-commerce-provider";
 import { memberCardEligibilityFailure } from "@/lib/member-shop-card-eligibility";
 import { validateStripeCommerceRecoveryEvidence } from "@/lib/stripe-commerce-recovery-evidence";
+import { assertStripeLiveCheckoutEnabled } from "@/lib/stripe-routing-policy";
+import { assertMadhouseStripeEnvironment } from "@/lib/madhouse-payment-safety";
 
 type Result = { ok: true; status: string; orderId: string } | { ok: false; error: string };
+
+/** Card top-ups use the Products & Services merchant and a dedicated stored-value
+ * liability ledger. No order or sales payment is created by this flow. */
+export async function beginMadhouseBalanceCardTopupAction(input: { organisationId: string; customerId: string; amountMinor: number; idempotencyKey: string }): Promise<{ok:true;url:string}|{ok:false;error:string}> {
+  try {
+    const client = await serverSupabase(); const {data:{user}} = await client.auth.getUser();
+    if (!user?.email_confirmed_at) return {ok:false,error:"Use a confirmed R12 account to continue."};
+    const value = await context(input.organisationId);
+    let organisationId = value?.organisation.id;
+    if (!organisationId) {
+      // Member Shop buyers do not need an operational Club role. Verify their
+      // existing organisation link here; the RPC still enforces account ownership.
+      const {data: memberships,error: membershipError}=await client.rpc("club_list_my_memberships");
+      const linkedOrg=Array.isArray(memberships)?memberships.map(row=>(row as Record<string,unknown>).organisation as Record<string,unknown>|undefined).find(org=>org?.id===input.organisationId&&org.slug==="madhouse-gym"):undefined;
+      if(membershipError||!linkedOrg)return{ok:false,error:"A linked Madhouse member account is required."};
+      organisationId=String(linkedOrg.id);
+    }
+    if (!organisationId || !input.customerId || ![500,1000,2000,5000,10000].includes(input.amountMinor) || !input.idempotencyKey.trim()) return {ok:false,error:"Card top-up is unavailable."};
+    const config = readStripeMerchantConfig("madhouse_products_services");
+    assertMadhouseStripeEnvironment(organisationId,"madhouse_products_services",config.mode);
+    await verifyStripeMerchantAccount("madhouse_products_services");
+    const {data,error} = await client.rpc("club_begin_madhouse_balance_card_topup",{
+      p_organisation_id:organisationId,p_customer_id:input.customerId,p_amount_minor:input.amountMinor,p_idempotency_key:input.idempotencyKey,
+    });
+    if(error||!data||typeof data!=="object") return {ok:false,error:"A card top-up could not be prepared. Please check for a pending top-up and retry."};
+    const attempt=data as Record<string,unknown>; const attemptId=String(attempt.id??""); const ownerId=String(attempt.user_id??"");
+    if(attempt.status!=="pending") return {ok:false,error:"This Balance top-up has already been processed. Check your Balance before starting another."};
+    const owner=ownerId?await adminSupabase().auth.admin.getUserById(ownerId):{data:null,error:new Error("missing owner")};
+    const ownerEmail=owner.data?.user?.email; const ownerConfirmed=Boolean(owner.data?.user?.email_confirmed_at);
+    if(!attemptId||!ownerEmail||!ownerConfirmed) return {ok:false,error:"The member's confirmed account could not be matched."};
+    const body=new URLSearchParams({mode:"payment",success_url:`${siteUrl()}/member-hub/shop?org=${encodeURIComponent(organisationId)}&balance_topup=processing`,cancel_url:`${siteUrl()}/member-hub/shop?org=${encodeURIComponent(organisationId)}&balance_topup=cancelled`,customer_email:ownerEmail,client_reference_id:attemptId,"payment_method_types[0]":"card","line_items[0][price_data][currency]":"gbp","line_items[0][price_data][unit_amount]":String(input.amountMinor),"line_items[0][price_data][product_data][name]":"Madhouse Balance top-up","line_items[0][quantity]":"1","metadata[merchant_entity]":"madhouse_products_services","metadata[balance_topup_id]":attemptId,"metadata[organisation_id]":organisationId,"payment_intent_data[metadata][merchant_entity]":"madhouse_products_services","payment_intent_data[metadata][balance_topup_id]":attemptId,"payment_intent_data[metadata][organisation_id]":organisationId});
+    const session=await stripeMerchantRequest<{id:string;url:string|null;mode:string;amount_total:number|null;payment_intent:string|{id:string}|null}>("madhouse_products_services","/checkout/sessions",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":`r12-balance-topup-${attemptId}`},body});
+    if(session.mode!=="payment"||!session.id||!session.url||session.amount_total!==input.amountMinor) throw new Error("Stripe top-up session does not match the requested amount");
+    const paymentIntent=typeof session.payment_intent==="string"?session.payment_intent:session.payment_intent?.id??null;
+    const stored=await adminSupabase().rpc("club_store_madhouse_balance_card_topup_session",{p_attempt_id:attemptId,p_account_id:config.accountId,p_session_id:session.id,p_payment_intent_id:paymentIntent});
+    if(stored.error) throw new Error("Top-up session could not be linked");
+    return {ok:true,url:session.url};
+  } catch { return {ok:false,error:"Secure card top-up could not be opened. No Balance credit has been added."}; }
+}
 function checkoutFailure(input: { organisationId: string; attemptId?: string }, error: unknown) {
   const reference = crypto.randomUUID().slice(0, 8).toUpperCase();
   console.error("[club-shop] Stripe checkout start failed", {
@@ -80,8 +121,10 @@ export async function beginExternalPaymentAttemptAction(input: { organisationId:
   let attemptId: string | undefined; let sessionId: string | undefined;
   try {
     const value = await context(input.organisationId);
-    if (!value || !input.items.length || input.items.some(line => !line.productId || !Number.isSafeInteger(line.quantity) || line.quantity < 1 || line.quantity > 50) || !input.idempotencyKey.trim() || input.idempotencyKey.length > 160 || input.externalMethod !== "card" || input.balanceAmountMinor !== 0) return { ok: false, error: "This payment method or Balance split is not available for this basket." };
+    if (!value || !input.items.length || input.items.some(line => !line.productId || !Number.isSafeInteger(line.quantity) || line.quantity < 1 || line.quantity > 50) || !input.idempotencyKey.trim() || input.idempotencyKey.length > 160 || input.externalMethod !== "card" || !Number.isSafeInteger(input.balanceAmountMinor) || input.balanceAmountMinor < 0) return { ok: false, error: "This payment method or Balance split is not available for this basket." };
     const config = readStripeMerchantConfig("madhouse_products_services");
+    if(value.organisation.slug==="madhouse-gym") assertMadhouseStripeEnvironment(value.organisation.id,"madhouse_products_services",config.mode);
+    else assertStripeLiveCheckoutEnabled("madhouse_products_services",config.mode);
     const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser();
     if (!user?.email || !user.email_confirmed_at) return { ok: false, error: "Sign in with a confirmed email to pay by card." };
     const productIds = [...new Set(input.items.map(line => line.productId))];
@@ -104,9 +147,9 @@ export async function beginExternalPaymentAttemptAction(input: { organisationId:
       console.warn("[member-shop-card] item eligibility rejected", { organisationId: value.organisation.id, itemCount: productIds.length, reason: eligibility });
       return { ok: false, error };
     }
-    const { data, error } = await client.rpc("club_begin_stripe_commerce_attempt", {
+    const { data, error } = await client.rpc("club_begin_stripe_commerce_split_attempt", {
       p_organisation_id: value.organisation.id, p_location_id: input.locationId ?? null,
-      p_items: input.items.map(line => ({ product_id: line.productId, quantity: line.quantity })), p_idempotency_key: input.idempotencyKey.trim(),
+      p_items: input.items.map(line => ({ product_id: line.productId, quantity: line.quantity })), p_balance_amount_minor: input.balanceAmountMinor, p_idempotency_key: input.idempotencyKey.trim(),
     });
     if (error || !data || typeof data !== "object") {
       const reference = crypto.randomUUID().slice(0, 8).toUpperCase();
@@ -125,9 +168,10 @@ export async function beginExternalPaymentAttemptAction(input: { organisationId:
       return { ok: false, error: errorMessage };
     }
     const payload = data as Record<string, unknown>; const order = payload.order as Record<string, unknown> | undefined; const attempt = payload.attempt as Record<string, unknown> | undefined;
+    if (attempt?.status !== "pending") return { ok: false, error: "This payment has already been processed. Check the order status before starting another payment." };
     attemptId = String(attempt?.id ?? ""); const orderId = String(order?.id ?? "");
     const linesRaw = Array.isArray(payload.lines) ? payload.lines as Array<Record<string, unknown>> : [];
-    const totalMinor = Number(order?.total_minor); const currency = String(order?.currency ?? "").toUpperCase();
+    const totalMinor = Number(attempt?.external_amount_minor); const currency = String(order?.currency ?? "").toUpperCase();
     if (!attemptId || !orderId || !Number.isSafeInteger(totalMinor) || totalMinor <= 0 || !linesRaw.length) throw new Error("Stripe order details are incomplete");
     const lines = linesRaw.map(line => ({ productId: String(line.product_id), productName: String(line.product_name ?? "Club product"), stripeProductId: typeof line.stripe_product_id === "string" ? line.stripe_product_id : undefined, stripePriceId: typeof line.stripe_price_id === "string" ? line.stripe_price_id : undefined, quantity: Number(line.quantity), unitPriceMinor: Number(line.unit_price_minor), currency: String(line.currency).toUpperCase() }));
     const session = await createStripeCommerceCheckoutSession({ attemptId, orderId, userId: user.id, customerEmail: user.email, totalMinor, currency,
@@ -145,6 +189,25 @@ export async function beginExternalPaymentAttemptAction(input: { organisationId:
     if (attemptId) { try { await adminSupabase().rpc("club_abort_stripe_commerce_attempt", { p_attempt_id: attemptId, p_reason: "Checkout could not be linked" }); } catch {} }
     return checkoutFailure({ organisationId: input.organisationId, attemptId }, error);
   }
+}
+
+export async function beginStaffExternalPaymentAttemptAction(input:{organisationId:string;locationId:string;customerId:string;items:Array<{productId:string;quantity:number}>;balanceAmountMinor:number;idempotencyKey:string}):Promise<{ok:true;orderId:string;url:string}|{ok:false;error:string}>{
+ let attemptId="";let sessionId="";
+ try{
+  const value=await context(input.organisationId);if(!value||!input.customerId||!input.items.length||!input.idempotencyKey.trim()||!Number.isSafeInteger(input.balanceAmountMinor)||input.balanceAmountMinor<0||!(await locationAuthorized(value.organisation.id,input.locationId))||!(await value.repository.hasCapability(value.organisation.id,value.userId,"payments.record_cash")))return{ok:false,error:"Authorised staff card checkout is unavailable."};
+  const client=await serverSupabase();const config=readStripeMerchantConfig("madhouse_products_services");if(value.organisation.slug==="madhouse-gym")assertMadhouseStripeEnvironment(value.organisation.id,"madhouse_products_services",config.mode);else assertStripeLiveCheckoutEnabled("madhouse_products_services",config.mode);const{data,error}=await client.rpc("club_begin_staff_stripe_commerce_split_attempt",{p_organisation_id:value.organisation.id,p_location_id:input.locationId,p_customer_id:input.customerId,p_items:input.items.map(row=>({product_id:row.productId,quantity:row.quantity})),p_balance_minor:input.balanceAmountMinor,p_idempotency_key:input.idempotencyKey});
+  if(error||!data||typeof data!=="object")return{ok:false,error:"The member's card payment could not be prepared. Check the item route and Balance amount."};
+  const payload=data as Record<string,unknown>;const attempt=payload.attempt as Record<string,unknown>|undefined;const order=payload.order as Record<string,unknown>|undefined;const linesRaw=Array.isArray(payload.lines)?payload.lines as Array<Record<string,unknown>>:[];
+  if(attempt?.status!=="pending")return{ok:false,error:"This payment has already been processed. Check the order status before starting another payment."};
+  attemptId=String(attempt?.id??"");const userId=String(attempt?.user_id??"");const orderId=String(order?.id??"");const total=Number(attempt?.external_amount_minor);const currency=String(order?.currency??"").toUpperCase();
+  if(!attemptId||!userId||!orderId||!Number.isSafeInteger(total)||total<=0||!linesRaw.length)throw new Error("Incomplete stored payment attempt");
+  const accountUser=await adminSupabase().auth.admin.getUserById(userId);const email=accountUser.data?.user?.email;if(!email||!accountUser.data?.user?.email_confirmed_at)throw new Error("Member account email is not confirmed");
+  const lines=linesRaw.map(line=>({productId:String(line.product_id),productName:String(line.product_name??"Club product"),stripeProductId:String(line.stripe_product_id),stripePriceId:String(line.stripe_price_id),quantity:Number(line.quantity),unitPriceMinor:Number(line.unit_price_minor),currency:String(line.currency).toUpperCase()}));
+  const base=siteUrl();const session=await createStripeCommerceCheckoutSession({attemptId,orderId,userId,customerEmail:email,totalMinor:total,currency,successUrl:`${base}/member-hub/shop?org=${encodeURIComponent(value.organisation.id)}&payment=processing&attempt_id=${encodeURIComponent(attemptId)}`,cancelUrl:`${base}/member-hub/shop?org=${encodeURIComponent(value.organisation.id)}&payment=cancelled&attempt_id=${encodeURIComponent(attemptId)}`,lines});
+  sessionId=session.id;const bound=await adminSupabase().rpc("club_bind_stripe_commerce_account",{p_attempt_id:attemptId,p_account_id:config.accountId});if(bound.error)throw new Error("Stripe merchant binding failed");
+  const stored=await adminSupabase().rpc("club_store_stripe_commerce_session",{p_attempt_id:attemptId,p_account_id:config.accountId,p_session_id:session.id,p_customer_id:typeof session.customer==="string"?session.customer:session.customer?.id??null});
+  if(stored.error||!session.url)throw new Error("Stripe Checkout session was not linked");return{ok:true,orderId,url:session.url};
+ }catch{if(sessionId)try{await expireStripeCommerceCheckoutSession(sessionId)}catch{}if(attemptId)try{await adminSupabase().rpc("club_abort_stripe_commerce_attempt",{p_attempt_id:attemptId,p_reason:"Staff Checkout could not be linked"})}catch{}return{ok:false,error:"Secure member card Checkout could not be opened. Any held Balance will be released on expiry."};}
 }
 
 export async function resumeStripeCommerceCheckoutAction(attemptId: string): Promise<{ ok: true; state: "open" | "pending" | "expired" | "recovered"; url?: string } | { ok: false; error: string }> {

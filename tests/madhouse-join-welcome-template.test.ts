@@ -39,13 +39,41 @@ test("Madhouse paid-join welcome includes payment detail and the complete exact 
   assert.equal(message.senderName, "Madhouse Gym");
   assert.deepEqual(message.replyTo, { name: "Madhouse Gym", address: "contact@madhousegym.online" });
   const pass = renderNotification({ templateKey: "madhouse_join_welcome", payload: {
-    name: "Casey", productName: "Day Pass", checkoutKind: "day_pass", amountMinor: 500,
-    currency: "GBP", membershipEndsAt: "2026-12-14T10:00:00.000Z", termsVersion: "TEST-ONLY-1",
+    name: "Casey", productName: "Gym Day Pass", checkoutKind: "day_pass", amountMinor: 500,
+    currency: "GBP", membershipStartsAt: "2026-12-13T10:00:00.000Z", membershipEndsAt: "2026-12-14T10:00:00.000Z",
+    eligibleVenues: ["Rotherham", "Carlton"], termsVersion: "TEST-ONLY-1",
     termsAcceptedAt: "2026-12-13T10:00:00.000Z", termsContent: acceptedTerms, termsSha256: acceptedDigest,
     privacyNoticeUrl: "https://madhousegym.online/privacy", accessUrl: "/member-hub/access",
   } });
-  assert.match(pass.text, /Your pass credential is available now from your authenticated access page: https:\/\/app\.r12\.live\/member-hub\/access/);
-  assert.match(pass.html, /authenticated access page/);
+  assert.equal(pass.subject, "Your Madhouse Gym Day Pass is confirmed");
+  assert.match(pass.text, /Payment received today: £5\.00/);
+  assert.match(pass.text, /Pass starts: Sunday, 13 December 2026/);
+  assert.match(pass.text, /Pass expires: Monday, 14 December 2026/);
+  assert.match(pass.text, /eligible at Rotherham and Carlton/);
+  assert.match(pass.text, /one-off pass is valid/);
+  assert.match(pass.text, /buy another Day Pass or Week Pass from the Member app without registering again/);
+  assert.match(pass.text, /R12 digital doors are not active yet/);
+  assert.match(pass.text, /Open the secure access page while signed in to view the current pass credential/);
+  assert.match(pass.html, /Day Pass is confirmed/);
+  assert.match(pass.html, /Payment received today: £5\.00/);
+  assert.match(pass.html, /Pass starts: Sunday, 13 December 2026/);
+  assert.match(pass.html, /Pass expires: Monday, 14 December 2026/);
+  assert.match(pass.html, /Rotherham and Carlton/);
+  assert.match(pass.html, /buy another Day Pass or Week Pass from the Member app without registering again/);
+  assert.match(pass.html, /R12 digital doors are not active yet/);
+
+  const weekPass = renderNotification({ templateKey: "madhouse_join_welcome", payload: {
+    name: "Casey", productName: "Gym Week Pass", checkoutKind: "week_pass", amountMinor: 1200,
+    currency: "GBP", membershipStartsAt: "2026-12-13T10:00:00.000Z", membershipEndsAt: "2026-12-20T10:00:00.000Z",
+    eligibleVenues: ["Rotherham", "Carlton"], termsVersion: "TEST-ONLY-1", termsAcceptedAt: "2026-12-13T10:00:00.000Z",
+    termsContent: acceptedTerms, termsSha256: acceptedDigest, privacyNoticeUrl: "https://madhousegym.online/privacy",
+    accessUrl: "/member-hub/access",
+  } });
+  assert.equal(weekPass.subject, "Your Madhouse Gym Week Pass is confirmed");
+  assert.match(weekPass.text, /Payment received today: £12\.00/);
+  assert.match(weekPass.text, /Pass expires: Sunday, 20 December 2026/);
+  assert.match(weekPass.html, /Week Pass is confirmed/);
+  assert.match(weekPass.html, /Payment received today: £12\.00/);
 });
 
 test("welcome preview reports missing terms clearly and failsafe validation rejects a changed snapshot", () => {
@@ -59,4 +87,21 @@ test("welcome preview reports missing terms clearly and failsafe validation reje
   assert.match(worker, /digest !== expectedDigest/);
   assert.match(migration, /create trigger club_madhouse_agreement_snapshot_immutable/);
   assert.match(migration, /'madhouse-join-welcome:'\|\|new\.id/);
+  assert.match(worker, /renderNotification\(\{ templateKey: row\.template_key, payload \}\)/);
+});
+
+test("pass email venue scope comes from active locations in the purchased product's persisted entitlements", () => {
+  const migration = readFileSync("supabase/migrations/2026-12-14-madhouse-pass-confirmation-venues.sql", "utf8");
+  const manifest = readFileSync("supabase/deployment/2026-12-13-consolidated-production-release-manifest.md", "utf8");
+  const checksum = createHash("sha256").update(migration).digest("hex");
+  assert.match(migration, /where l\.organisation_id=new\.organisation_id and l\.active/);
+  assert.match(migration, /g\.entitlement_key='gym_access'/);
+  assert.match(migration, /g\.scope in \('organisation','future_locations'\)/);
+  assert.match(migration, /e\.entitlement_key='gym_access'/);
+  assert.match(migration, /e\.scope in \('organisation','future_locations'\)/);
+  assert.ok(migration.indexOf('from public.club_entitlement_grants') < migration.indexOf('from public.club_product_entitlements'));
+  assert.match(migration, /if not exists\(select 1 from public\.club_entitlement_grants g where g\.organisation_id=new\.organisation_id[\s\S]*g\.entitlement_key='gym_access'\) then/);
+  assert.match(migration, /'eligibleVenues',to_jsonb\(v_venues\)/);
+  assert.doesNotMatch(migration, /pin|qr_code|secret/i);
+  assert.ok(manifest.includes(`2026-12-14-madhouse-pass-confirmation-venues.sql','${checksum}'`));
 });

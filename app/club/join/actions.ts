@@ -7,11 +7,15 @@ import { assertGoCardlessConfiguration, createGoCardlessRedirectFlow, retrieveGo
 import { siteUrl } from "@/lib/site-url";
 import { createStripeCheckoutSession, retrieveStripeCheckoutSession } from "@/lib/stripe-join-provider";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
+import { assertMadhouseStripeEnvironment } from "@/lib/madhouse-payment-safety";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { serverSupabase } from "@/lib/supabase-server";
 import { MADHOUSE_PRODUCTION_ORGANISATION_ID, MADHOUSE_PUBLIC_JOINING_TEST_ORGANISATION_ID, isMadhousePublicJoiningTestRecipient, madhousePublicJoiningEnabled, madhousePublicJoiningMode, madhousePublicJoiningOrganisationId, madhousePublicJoiningRequested } from "@/lib/madhouse-public-joining";
 import { readMadhouseMembershipAgreement, readMadhousePrivacyNoticeUrl } from "@/lib/madhouse-membership-agreement";
 import { madhouseCustomerEmailAvailable } from "@/lib/notification-provider";
+import { encryptReadinessAnswers, healthAnswerEncryptionReady, validReadinessAnswers } from "@/lib/madhouse-health-screening";
+import { readinessGuidance, readinessNeedsAdvice } from "@/lib/madhouse-health-screening-content";
+import type { ReadinessAnswers } from "@/lib/madhouse-health-screening-content";
 
 export type JoiningActionResult = { ok: true; requestId: string; status: string; paymentState: string; productName: string; amountMinor: number; upfrontAmountMinor: number; checkoutKind: string; billing: string; durationDays?: number } | { ok: false; error: string; existingMember?: boolean };
 export type JoinDetails = {
@@ -23,6 +27,8 @@ export type JoinDetails = {
   membershipTermsSha256?: string;
   privacyNoticeUrl?: string;
   healthDeclarationVersionId?: string; healthDeclarationAccepted?: boolean;
+  screeningVersionId?: string; declarationVersionId?: string; screeningAnswers?: ReadinessAnswers;
+  storeHealthAnswers?: boolean; explicitHealthDataConsent?: boolean; screeningRequiresAdvice?: boolean; healthAdviceAcknowledged?: boolean;
   paymentMethod: "card" | "direct_debit" | "card_and_direct_debit" | "staff_manual"; idempotencyKey: string;
 };
 
@@ -35,6 +41,21 @@ export async function getCurrentJoinHealthDeclaration(organisationId: string) {
   const declaration = data as Record<string, unknown>;
   if (typeof declaration.id !== "string" || typeof declaration.title !== "string" || typeof declaration.body !== "string") return null;
   return { id: declaration.id, title: declaration.title, body: declaration.body, required: declaration.required_for_joining === true };
+}
+
+export async function getCurrentMadhouseHealthScreening(organisationId: string) {
+  const supabase = await serverSupabase();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user?.email_confirmed_at) return null;
+  const { data, error } = await supabase.rpc("club_get_current_madhouse_health_screening", { p_organisation_id: organisationId });
+  if (error || !data || typeof data !== "object") return null;
+  const row = data as Record<string, unknown>;
+  if (typeof row.id !== "string" || typeof row.declaration_id !== "string" || !Array.isArray(row.questions)) return null;
+  return {
+    id: row.id, version: String(row.version ?? ""), title: String(row.title ?? ""),
+    questions: row.questions.filter((q): q is {key:string;text:string} => Boolean(q && typeof q === "object" && typeof (q as {key?:unknown}).key === "string" && typeof (q as {text?:unknown}).text === "string")),
+    declarationId: row.declaration_id as string, sourceReference: String(row.source_reference ?? ""), storageAllowed: row.encrypted_answer_storage_enabled === true,
+  };
 }
 
 export async function startClubJoiningAction(input: JoinDetails): Promise<JoiningActionResult> {
@@ -88,6 +109,43 @@ export async function startClubJoiningAction(input: JoinDetails): Promise<Joinin
     } else if (!healthError && input.healthDeclarationAccepted) {
       return { ok: false, error: "The health declaration is unavailable. Refresh the page and try again." };
     }
+    const isMadhousePublic = publicMadhouseAgreement !== null;
+    let screeningRecordId: string | undefined;
+    if (isMadhousePublic) {
+      const current = await getCurrentMadhouseHealthScreening(input.organisationId);
+      if (!current || input.screeningVersionId !== current.id || input.declarationVersionId !== current.declarationId
+        || input.healthDeclarationVersionId !== current.declarationId || !input.healthDeclarationAccepted
+        || !validReadinessAnswers(input.screeningAnswers)) {
+        return { ok: false, error: "Complete the current health screening and declaration before continuing." };
+      }
+      const adviceRecommended = readinessNeedsAdvice(input.screeningAnswers);
+      if (adviceRecommended && input.healthAdviceAcknowledged !== true) {
+        return { ok: false, error: readinessGuidance(input.screeningAnswers) };
+      }
+      const storeAnswers = input.storeHealthAnswers === true;
+      if (storeAnswers && !input.explicitHealthDataConsent) return { ok: false, error: "Confirm optional health-answer storage or continue without saving your answers." };
+      if (storeAnswers && !healthAnswerEncryptionReady()) {
+        return { ok: false, error: "Secure health-answer storage is unavailable. Choose private self-screening to continue without saving your answers." };
+      }
+      const encrypted = storeAnswers ? encryptReadinessAnswers({ userId: user.id, version: current.version, answers: input.screeningAnswers! }) : null;
+      const screening = await adminSupabase().rpc("club_record_madhouse_health_screening", {
+        p_user_id: user.id,
+        p_organisation_id: input.organisationId,
+        p_screening_version_id: current.id,
+        p_declaration_version_id: current.declarationId,
+        p_idempotency_key: input.idempotencyKey,
+        p_answers_stored: storeAnswers,
+        p_storage_consent: storeAnswers && input.explicitHealthDataConsent === true,
+        p_answers_ciphertext: encrypted?.ciphertext ?? null,
+        p_answers_iv: encrypted?.iv ?? null,
+        p_answers_tag: encrypted?.tag ?? null,
+      });
+      if (screening.error || !screening.data || typeof screening.data !== "object") return { ok: false, error: "Your screening could not be securely recorded. No payment was started." };
+      screeningRecordId = String((screening.data as Record<string, unknown>).id ?? "");
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(screeningRecordId)) {
+        return { ok: false, error: "Your screening could not be linked securely. No payment was started." };
+      }
+    }
     const rpcArgs = {
       p_organisation_id: input.organisationId, p_product_id: input.productId, p_home_location_id: input.locationId || null,
       p_first_name: input.firstName, p_last_name: input.lastName, p_email: input.email, p_phone: input.phone,
@@ -124,6 +182,10 @@ export async function startClubJoiningAction(input: JoinDetails): Promise<Joinin
       });
       if (snapshotError) return { ok: false, error: "The accepted membership agreement could not be safely recorded. No payment was started." };
     }
+    if (screeningRecordId) {
+      const { error: attachError } = await supabase.rpc("club_attach_madhouse_health_screening_to_join", { p_record_id: screeningRecordId, p_join_request_id: String(request.id) });
+      if (attachError) return { ok: false, error: "Your health documents could not be linked to the saved application. No payment was started." };
+    }
     let status = String(request.status); let paymentState = String(request.payment_state);
     if (status === "ready_to_activate") {
       const activation = await supabase.rpc("club_activate_no_payment_join", { p_request_id: String(request.id) });
@@ -143,6 +205,73 @@ export async function claimExistingMemberAction(organisationId: string, customer
   if (error) return { ok: false as const, error: "This membership could not be safely matched. Ask Madhouse staff to verify and link it." };
   revalidatePath("/member-hub");
   return { ok: true as const };
+}
+
+/** Repeat-pass renewal always performs a fresh private self-screen. Answers are
+ * never stored here; the customer must re-screen after annual expiry and affirm
+ * whether their circumstances have changed before the server prepares Checkout. */
+export async function startMadhouseRepeatPassAction(input: { organisationId:string; productId?:string; idempotencyKey:string; answers:ReadinessAnswers; healthCircumstancesConfirmed:boolean; healthChanged:boolean; adviceAcknowledged:boolean; renewalOnly?:boolean }): Promise<ProviderActionResult> {
+  try {
+    const supabase=await serverSupabase(); const {data:{user}}=await supabase.auth.getUser();
+    if(!user?.email_confirmed_at||!user.email) return {ok:false,error:"Sign in with a confirmed email to buy another pass."};
+    if(!validReadinessAnswers(input.answers)||input.healthCircumstancesConfirmed!==true||!/^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(input.idempotencyKey)) return {ok:false,error:"Complete the exercise readiness questions and health confirmation."};
+    if(readinessNeedsAdvice(input.answers)&&!input.adviceAcknowledged) return {ok:false,error:readinessGuidance(input.answers)};
+    const status=await supabase.rpc("club_get_my_madhouse_health_screening_status",{p_organisation_id:input.organisationId});
+    if(status.error||!status.data||typeof status.data!=="object"||(status.data as Record<string,unknown>).eligible!==true) return {ok:false,error:"A linked Madhouse member or pass account is required."};
+    if(!input.renewalOnly){
+      const options=await supabase.rpc("club_list_my_madhouse_repeat_pass_options",{p_organisation_id:input.organisationId});
+      const data=options.data&&typeof options.data==="object"?options.data as Record<string,unknown>:undefined;
+      const products=Array.isArray(data?.products)?data.products as Array<Record<string,unknown>>:[];
+      if(options.error||data?.eligible!==true||!products.some(product=>product.id===input.productId)) return {ok:false,error:"This account is not eligible to buy that Madhouse pass."};
+    }
+    const franchiseConfig=input.renewalOnly?undefined:readStripeMerchantConfig("madhouse_franchise");
+    if(franchiseConfig) assertMadhouseStripeEnvironment(input.organisationId,"madhouse_franchise",franchiseConfig.mode);
+    const screening=await getCurrentMadhouseHealthScreening(input.organisationId);
+    if(!screening) return {ok:false,error:"The current Madhouse screening is unavailable."};
+    if(input.renewalOnly){
+      const status=await supabase.rpc("club_get_my_madhouse_health_screening_status",{p_organisation_id:input.organisationId});
+      if(status.error||!status.data||typeof status.data!=="object") return {ok:false,error:"Your screening renewal status could not be checked."};
+      if((status.data as Record<string,unknown>).due!==true&&!input.healthChanged) return {ok:false,error:"Your annual screening is not due yet. If your circumstances have changed, record a new screening using the changed-health option."};
+    }
+    const saved=await adminSupabase().rpc("club_record_madhouse_health_screening",{
+      p_user_id:user.id,p_organisation_id:input.organisationId,p_screening_version_id:screening.id,p_declaration_version_id:screening.declarationId,
+      p_idempotency_key:input.idempotencyKey,p_answers_stored:false,p_storage_consent:false,p_answers_ciphertext:null,p_answers_iv:null,p_answers_tag:null,
+    });
+    if(saved.error) return {ok:false,error:"Your private screening could not be recorded. No payment was started."};
+    const savedRecord=saved.data as Record<string,unknown>;
+    if(typeof savedRecord.id!=="string") return {ok:false,error:"Your private screening could not be confirmed. No payment was started."};
+    const {error:changeAuditError}=await adminSupabase().from("club_madhouse_health_screening_records").update({circumstances_changed:input.healthChanged}).eq("id",savedRecord.id).eq("organisation_id",input.organisationId).eq("user_id",user.id);
+    if(changeAuditError) return {ok:false,error:"Your health-change confirmation could not be recorded. No payment was started."};
+    const declaration=await supabase.rpc("club_accept_join_health_declaration",{p_organisation_id:input.organisationId,p_version_id:screening.declarationId});
+    if(declaration.error) return {ok:false,error:"Your current health declaration could not be recorded. No payment was started."};
+    if(input.renewalOnly) return {ok:true,message:"Your updated exercise readiness screening and declaration are recorded privately. No answers were saved."};
+    if(!input.productId) return {ok:false,error:"Choose a Day Pass or Week Pass."};
+    const prepared=await supabase.rpc("club_prepare_madhouse_repeat_pass",{p_organisation_id:input.organisationId,p_product_id:input.productId,p_idempotency_key:input.idempotencyKey});
+    const request=prepared.data&&typeof prepared.data==="object"?((prepared.data as Record<string,unknown>).request as Record<string,unknown>|undefined):undefined;
+    const requestId=String(request?.id??"");
+    if(prepared.error||!requestId) return {ok:false,error:"This account is not eligible to buy that pass, or a previous purchase is still active."};
+    let provider=await prepareProvider(requestId,"stripe"); const config=franchiseConfig;
+    if(!config) throw new Error("Madhouse Franchise Stripe configuration is unavailable");
+    if(provider.stripe_account_id&&provider.stripe_account_id!==config.accountId) throw new Error("Stripe account does not match the saved pass attempt");
+    if(provider.stripe_checkout_session_id){
+      const prior=await retrieveStripeCheckoutSession(provider.stripe_checkout_session_id);
+      if(prior.status==="open"&&prior.url) return {ok:true,url:prior.url};
+      if(prior.status==="complete") return {ok:true,pending:true,message:"Stripe is confirming the paid pass. Access will appear after its signed confirmation."};
+      provider=await prepareProvider(requestId,"stripe",provider.stripe_checkout_session_id);
+    }
+    const bound=await adminSupabase().rpc("club_bind_stripe_join_account",{p_request_id:requestId,p_account_id:config.accountId});
+    if(bound.error) throw new Error("Stripe pass merchant could not be bound");
+    const base=siteUrl();
+    const session=await createStripeCheckoutSession({requestId,generation:provider.stripe_checkout_generation,membershipProductId:provider.membership_product_id,email:user.email,
+      productName:provider.product_name,stripeCustomerId:provider.stripe_customer_id,checkoutKind:provider.checkout_kind,joiningFeeMinor:0,
+      recurringAmountMinor:provider.first_period_minor,upfrontAmountMinor:provider.upfront_amount_minor,currency:provider.currency,
+      successUrl:`${base}/member-hub/shop?payment=processing&attempt_id=${encodeURIComponent(requestId)}`,
+      cancelUrl:`${base}/member-hub/shop?payment=cancelled&attempt_id=${encodeURIComponent(requestId)}`});
+    if(!session.url||session.amount_total!==provider.upfront_amount_minor) throw new Error("Stripe pass amount did not match the saved product price");
+    const stored=await storeProviderResource({requestId,provider:"stripe",primaryReference:session.id,paymentReference:session.payment_intent,customerReference:session.customer,mandateReference:session.subscription});
+    void stored;
+    return {ok:true,url:session.url};
+  } catch { return {ok:false,error:"Another pass could not be started. No charge was made unless Stripe Checkout was opened."}; }
 }
 
 type ProviderContext = {
