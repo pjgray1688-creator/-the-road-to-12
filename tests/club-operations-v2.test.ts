@@ -33,7 +33,7 @@ test("desktop Club navigation gates management destinations through resolved cap
   assert.match(shell, /access\.finance \? \[\{ label: "Finance & sales"/);
   assert.match(shell, /access\.memberships \? \[\{ label: "Membership administration"/);
   assert.match(shell, /access\.staff \? \[\{ label: "Staff & permissions"/);
-  assert.match(shell, /access\.management \? <div className=\{styles\.managementGroup\}/);
+  assert.match(shell, /access\.management \|\| selected\.systemAdministrator \? <div className=\{styles\.managementGroup\}/);
   assert.match(shell, /<Link href=\{`\/club\/more\$\{q\}`\}[^>]*title="Management"/);
   assert.match(shell, /if \(!selected \|\| !operational\) return \[\] as Item\[\]/);
   assert.doesNotMatch(shell, /role === "owner" \? \[.*Management/s);

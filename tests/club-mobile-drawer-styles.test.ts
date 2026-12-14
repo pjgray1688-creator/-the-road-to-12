@@ -25,7 +25,7 @@ test("Club native menu uses the shared permission-filtered sidebar and Member ta
   assert.match(clubShell, /import styles from "\.\/club-desktop-shell\.module\.css"/);
   assert.match(clubShell, /className=\{styles\.sidebar\}/);
   assert.match(clubShell, /mobileNavigation\.map/);
-  assert.match(clubShell, /access\.management \?/);
+  assert.match(clubShell, /access\.management \|\| selected\.systemAdministrator/);
   assert.match(clubShell, /access\.dailyChecks \?/);
   assert.match(clubShell, /<Link[\s\S]*className=\{activePath\(pathname, item\) \? styles\.active/);
   assert.match(memberNav, /className=\{selected \? "selected" : ""\}/);
