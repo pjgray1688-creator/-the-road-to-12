@@ -115,6 +115,19 @@ test("Madhouse member invitation readiness checks the branded sender and the SMT
   assert.doesNotMatch(JSON.stringify(launchReadiness(configured)), /secret-user|secret-password/);
 });
 
+test("Madhouse health document keys and encrypted email gate are validated without disclosing secrets", () => {
+  const key = Buffer.alloc(32, 3).toString("base64");
+  const missing = launchReadiness(env());
+  assert.equal(missing.find(check => check.key === "madhouseHealthAnswerEncryption")?.state, "missing");
+  assert.equal(missing.find(check => check.key === "madhouseHealthDocumentEmail")?.state, "disabled");
+  const configured = launchReadiness(env({ R12_MADHOUSE_HEALTH_ENCRYPTION_KEY: key, R12_MADHOUSE_HEALTH_DOCUMENT_PASSWORD_KEY: key, R12_MADHOUSE_HEALTH_DOCUMENT_EMAIL_ENABLED: "true" }));
+  assert.equal(configured.find(check => check.key === "madhouseHealthAnswerEncryption")?.state, "configured");
+  assert.equal(configured.find(check => check.key === "madhouseHealthDocumentPassword")?.state, "configured");
+  assert.equal(configured.find(check => check.key === "madhouseHealthDocumentEmail")?.state, "configured");
+  assert.equal(launchReadiness(env({ R12_MADHOUSE_HEALTH_ENCRYPTION_KEY: "not-a-key" })).find(check => check.key === "madhouseHealthAnswerEncryption")?.state, "invalid");
+  assert.doesNotMatch(JSON.stringify(configured), /AwMDAwMDAwMDAw/);
+});
+
 test("SMTP readiness distinguishes missing required config and malformed host, port, and TLS mode", () => {
   assert.equal(inspectSmtpConfiguration(env()).checks.find(check => check.key === "smtpHost")?.state, "missing");
   for (const port of ["abc", "0", "65536"]) {

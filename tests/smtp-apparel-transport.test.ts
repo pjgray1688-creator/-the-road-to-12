@@ -113,6 +113,19 @@ test("all Madhouse SMTP mail enforces the approved sender name, address and repl
   assert.doesNotMatch(transcript, /wrong@example\.test|Untrusted override/);
 }));
 
+test("SMTP includes encrypted PDF attachments in multipart/mixed without changing the branded sender", () => withSmtpEnvironment(async () => {
+  const socket = new FakeSmtpSocket("apparel-user", "apparel-password");
+  process.env.MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED = "true";
+  await sendSmtpMessage({ id: "health-pdf-test", recipientEmail: "member@example.test", sender: "apparel", subject: "Your Madhouse documents", text: "Documents attached", html: "<p>Documents attached</p>", attachments: [{ filename: "Completed PAR-Q.pdf", contentType: "application/pdf", content: Buffer.from("encrypted-pdf-bytes") }] }, inspectSmtpConfiguration(process.env, "apparel").configuration!, fakeConnector(socket));
+  const transcript = socket.writes.join("");
+  assert.match(transcript, /Content-Type: multipart\/mixed; boundary=/);
+  assert.match(transcript, /Content-Type: application\/pdf; name="Completed PAR-Q\.pdf"/);
+  assert.match(transcript, /Content-Disposition: attachment; filename="Completed PAR-Q\.pdf"/);
+  assert.match(transcript, /Content-Transfer-Encoding: base64/);
+  assert.match(transcript, /ZW5jcnlwdGVkLXBkZi1ieXRlcw==/);
+  assert.match(transcript, /From: =\?UTF-8\?B\?TWFkaG91c2UgR3lt\?= <contact@madhousegym\.online>/);
+}));
+
 test("Apparel outbox delivery cannot be marked sent through the mock transport", () => withSmtpEnvironment(async () => {
   const previousProvider = process.env.R12_EMAIL_PROVIDER;
   const previousGate = process.env.MADHOUSE_APPAREL_EMAIL_SENDER_VERIFIED;
