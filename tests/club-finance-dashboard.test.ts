@@ -63,9 +63,9 @@ test("R12 receipts exclude wallet redemptions and non-GBP events from fresh cash
 test("Finance reads the imported Stripe provider ledger through a finance-gated RPC", () => {
   const page=readFileSync("app/club/payments/page.tsx","utf8");
   assert.match(page,/rpc\("club_list_stripe_finance_transactions"/);
-  assert.match(page,/STRIPE PROVIDER FINANCIAL HISTORY/);
-  assert.match(page,/Verified business income/);
-  assert.match(page,/unclassified amounts|Unresolved and excluded amounts/);
+  assert.match(page,/Imported Stripe activity/);
+  assert.match(page,/Total successful provider payments/);
+  assert.match(page,/Unlinked Stripe payments remain provisional historical Franchise membership/);
   const correction=readFileSync("supabase/migrations/2026-12-14-madhouse-finance-classification-acceptance.sql","utf8");
   assert.match(correction,/club_capability_allowed\(p_organisation_id,auth\.uid\(\),'finance\.view'\)/);
   assert.match(correction,/t\.provider_type='stripe'/);

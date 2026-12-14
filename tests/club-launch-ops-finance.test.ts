@@ -26,10 +26,11 @@ test("Glow Zone finance reporting uses an organisation and capability guarded pr
 test("finance headline shows the known verified subtotal and retains diagnostics", async () => {
   const page = await read("app/club/payments/page.tsx");
   assert.match(page, /R12_FINANCE_READ_FAILED/);
-  assert.match(page, /Verified business income/);
+  assert.match(page, /Total successful provider payments/);
+  assert.match(page, /Total business income/);
   assert.match(page, /Franchise income/);
-  assert.match(page, /known verified subtotal/);
-  assert.match(page, /Unresolved and excluded amounts/);
+  assert.match(page, /provisional historical membership classification/);
+  assert.match(page, /Classification and date exceptions/);
   assert.match(page, /title: "Glow Zone sales"/);
   assert.match(page, /Joining fees/);
   assert.match(page, /Day and week passes/);
@@ -41,11 +42,11 @@ test("Glow Zone is a headline KPI and is excluded from commerce income without a
   const [page, styles] = await Promise.all([read("app/club/payments/page.tsx"), read("app/globals.css")]);
   assert.match(page, /title: "Glow Zone sales", value: glowSalesUnavailable \? "Unavailable" : `£\$\{\(glowSalesMinor \/ 100\)\.toFixed\(2\)\}`/);
   assert.match(page, /Products & Services net sales/);
-  assert.match(page, /R12\/GoCardless membership receipts/);
-  assert.match(page, /Unclassified provider payment/);
-  assert.match(page, /goCardlessUnclassifiedMinor/);
+  assert.match(page, /Historical GoCardless membership collections use the verified scheduled charge date/);
+  assert.match(page, /GoCardless chargebacks/);
+  assert.match(page, /goCardlessChargebackMinor/);
   assert.doesNotMatch(page, /Glow Zone sales · Products &amp; Services/);
-  assert.match(page, /title: "Verified business income"/);
+  assert.match(page, /title: "Total business income"/);
   assert.match(page, /\{!attemptsOnly \? <>.*club-profile-grid club-finance-kpis.*cards\.map\(card=>/s);
   assert.doesNotMatch(page, /Glow Zone sales are unavailable because their secure report did not load/);
   assert.match(styles, /\.club-finance-kpis>section\{min-width:0\}/);

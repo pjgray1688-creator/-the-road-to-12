@@ -63,6 +63,7 @@ test("finance classification keeps unpaid attempts out of sales", () => {
   assert.deepEqual(result.sales.map(order => order.status), ["paid", "fulfilled", "refunded"]);
   assert.deepEqual(result.attempts.map(order => order.status), ["draft", "pending_payment", "cancelled", "failed"]);
   const finance = read("app/club/payments/page.tsx");
-  assert.match(finance, /showAttempts=\{attemptsOnly\}/);
+  assert.match(finance, /ClubFinanceActivityHistory rows=\{financeExportRows\}/);
+  assert.match(finance, /ClubFinanceTransactionTables organisationId=\{context\.organisation\.id\} sales=\{salesRows\} attempts=\{attemptRows\} showSales=\{false\} showAttempts/);
   assert.doesNotMatch(finance, /CASH VERIFICATION|Cash collections/);
 });

@@ -182,6 +182,7 @@ supabase/migrations/2026-11-13-club-finance-revenue-breakdowns.sql
 supabase/migrations/2027-03-03-madhouse-finance-reporting-rpcs.sql
 supabase/migrations/2026-12-14-madhouse-finance-classification-acceptance.sql
 supabase/migrations/2026-12-15-madhouse-finance-actual-transaction-dates.sql
+supabase/migrations/2026-12-15-madhouse-finance-gocardless-charge-date-repair.sql
 supabase/migrations/2026-12-14-madhouse-system-administrator-database-guard.sql
 supabase/migrations/2026-12-15-madhouse-price-match-workflow.sql
 supabase/migrations/2026-12-16-madhouse-active-sports-cycle-exceptions.sql

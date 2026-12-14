@@ -89,7 +89,7 @@ test("finance reporting distinguishes balance spending, top-ups and point-in-tim
   assert.match(reportsSql,/entry_type='top_up'/);
   assert.match(reportsSql,/unspent_minor/);
   assert.match(reportsSql,/venue_scoped',false/);
-  assert.match(finance,/MADHOUSE BALANCE/);
+  assert.match(finance,/<h2>Madhouse Balance<\/h2>/);
   assert.match(finance,/not new cash income/);
   assert.match(finance,/not profit/);
 });

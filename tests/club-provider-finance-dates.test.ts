@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { goCardlessFinancePeriodDate } from "../lib/club-provider-finance.ts";
-const migration = readFileSync("supabase/migrations/2026-12-15-madhouse-finance-actual-transaction-dates.sql", "utf8");
+const migration = readFileSync("supabase/migrations/2026-12-15-madhouse-finance-gocardless-charge-date-repair.sql", "utf8");
 
-test("GoCardless schedule, creation and provider-paid dates retain distinct period semantics", () => {
+test("GoCardless historical payments use charge dates when provider status dates are absent", () => {
   const scheduled = goCardlessFinancePeriodDate({ provider_status: "pending_submission", charge_date: "2026-12-08",
     provider_created_at: "2026-12-02T10:00:00Z", provider_status_updated_at: "2026-12-02T10:00:00Z" });
   assert.equal(scheduled, "2026-12-08", "a future collection belongs to its scheduled collection period");
@@ -12,8 +12,8 @@ test("GoCardless schedule, creation and provider-paid dates retain distinct peri
     provider_created_at: "2026-11-28T10:00:00Z", provider_status_updated_at: "2026-12-03T14:00:00Z" });
   assert.equal(receivedByProvider, "2026-12-03", "provider-paid amount follows its status update date");
   assert.equal(goCardlessFinancePeriodDate({ provider_status: "paid_out", charge_date: "2026-11-30",
-    provider_created_at: "2026-12-02T10:00:00Z", provider_status_updated_at: null }), null,
-  "the scheduled collection date cannot be reused as a later provider-paid date");
+    provider_created_at: "2026-12-02T10:00:00Z", provider_status_updated_at: null }), "2026-11-30",
+  "historical membership reporting uses the verified charge date where status time is unavailable");
   assert.equal(goCardlessFinancePeriodDate({ provider_status: "paid_out", charge_date: null,
     provider_created_at: "2026-12-02T10:00:00Z", provider_status_updated_at: null }), null,
   "provider creation/import date is never substituted for missing payment evidence");
@@ -31,16 +31,12 @@ test("GoCardless schedule, creation and provider-paid dates retain distinct peri
   "refunds without a transaction timestamp remain explicitly undated");
 });
 
-test("finance RPC uses receipts and refunds on their actual transaction dates", () => {
+test("finance RPC uses charge dates only for paid collections and requires separate reversal dates", () => {
   assert.match(migration, /charge_date::timestamp at time zone 'Europe\/London'/);
-  assert.match(migration, /window_from:=p_from;\s*window_to:=p_to;/);
-  assert.match(migration, /provider_status in \('paid_out','refunded','partially_refunded','charged_back'\)\s+then t\.provider_status_updated_at/);
-  assert.doesNotMatch(migration, /coalesce\(t\.provider_status_updated_at,t\.charge_date/);
-  assert.match(migration, /coalesce\(p\.received_at,p\.created_at\)>=p_from and coalesce\(p\.received_at,p\.created_at\)<=p_to/);
-  assert.match(migration, /created_at\x27,coalesce\(p\.received_at,p\.created_at\)/);
-  assert.match(migration, /r\.created_at>=p_from and r\.created_at<=p_to/);
-  assert.match(migration, /r12_membership_paid_minor/);
+  assert.match(migration, /when t\.provider_status='paid_out'[\s\S]*coalesce\(t\.provider_status_updated_at,t\.charge_date::timestamp at time zone 'Europe\/London'\)/);
+  assert.match(migration, /when t\.provider_status in \('refunded','partially_refunded','charged_back'\)\s*then t\.provider_status_updated_at/);
+  assert.match(migration, /provider_chargebacks_minor/);
+  assert.match(migration, /provider_refunds_minor/);
   assert.match(migration, /provider_paid_out_undated_count/);
-  assert.match(migration, /Missing transaction dates remain unresolved and are excluded from dated totals/);
-  assert.match(migration, /Provider-paid status does not verify bank settlement/);
+  assert.match(migration, /not the provider payout date or bank settlement date/);
 });

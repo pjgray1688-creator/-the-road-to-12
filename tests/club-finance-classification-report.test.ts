@@ -23,8 +23,8 @@ test("provider revenue is evidence-linked, deduplicated, and unresolved records 
   assert.match(migration, /else 'unclassified'/);
   assert.match(migration, /where income_eligible and not source_duplicate/);
   assert.match(migration, /'total_fee_minor'/);
-  assert.match(page, /Unresolved provider income/);
-  assert.match(page, /Verified business income/);
+  assert.match(page, /Classification exceptions/);
+  assert.match(page, /Total business income/);
   const registration = readFileSync("supabase/deployment/2026-12-14-madhouse-final-production-ledger-registration.sql", "utf8");
   const checksum = createHash("sha256").update(migration).digest("hex");
   assert.match(registration, new RegExp(`supabase/migrations/2026-12-14-madhouse-finance-classification-acceptance\\.sql'[\\s\\S]*?'${checksum}'`));
