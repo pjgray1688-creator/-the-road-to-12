@@ -62,7 +62,7 @@ test("add staff, email preview, own permissions and owner controls are progressi
   assert.match(form, /Send staff invite/);
   assert.match(form, /nextRole === "trainer"\) setCoachRequested\(true\)/);
   assert.doesNotMatch(page, /Email preview \/ test/);
-  assert.match(readFileSync("app/club/management/system-administration/page.tsx", "utf8"), /Email preview and delivery tests/);
+  assert.match(readFileSync("app/club/management/system-administration/page.tsx", "utf8"), /Email templates and delivery tests/);
   assert.match(page, /<details className="staff-own-permissions">/);
   assert.match(page, /context\.role === "owner" \? <details className="staff-owner-control">/);
   assert.match(page, /<ClubOwnerTransfer/);

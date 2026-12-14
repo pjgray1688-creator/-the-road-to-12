@@ -8,7 +8,7 @@ import type { ClubRole, Organisation } from "@/lib/club";
 import styles from "./club-desktop-shell.module.css";
 
 type NavAccess = { members: boolean; payments: boolean; management?: boolean; finance?: boolean; cashControls?: boolean; cashTill?: boolean; balanceTopUp?: boolean; collections?: boolean; classSetup?: boolean; memberships?: boolean; memberImports?: boolean; promotions?: boolean; suppliers?: boolean; supplierOrders?: boolean; staff?: boolean; stationAdmin?: boolean; venues?: boolean; reports?: boolean; services?: boolean; workSubmit?: boolean; workReview?: boolean; dailyChecks?: boolean; glowZone?: boolean; classReports?: boolean; coachDiary?: boolean; induction?: boolean; doorAccess?: boolean };
-export type DesktopClubContext = { organisation: Organisation; role: ClubRole; navigation: NavAccess; accent?: string };
+export type DesktopClubContext = { organisation: Organisation; role: ClubRole; navigation: NavAccess; accent?: string; systemAdministrator?: boolean };
 export type DesktopClubLocation = { id: string; name: string; active: boolean };
 type Props = { contexts: DesktopClubContext[]; locationsByOrganisation: Record<string, DesktopClubLocation[]>; identityControl?: ReactNode; children: ReactNode };
 
@@ -65,7 +65,7 @@ export function ClubDesktopShell({ contexts, locationsByOrganisation, identityCo
   const mobileOpen = mobileOpenPath === pathname;
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [managementOverride, setManagementOverride] = useState<{ pathname: string; open: boolean } | null>(null);
-  const routeInManagement = pathname.startsWith("/club/more") || pathname.startsWith("/club/members/import") || pathname.startsWith("/club/staff") || pathname.startsWith("/club/memberships") || pathname.startsWith("/club/promotions") || pathname.startsWith("/club/website-shop") || pathname.startsWith("/club/locations") || pathname.startsWith("/club/stations") || pathname.startsWith("/club/reports") || pathname.startsWith("/club/services") || pathname.startsWith("/club/payments") || pathname.startsWith("/club/membership-billing") || pathname.startsWith("/club/classes/setup") || pathname.startsWith("/club/products") || pathname.startsWith("/club/shop/supplier-catalogue") || pathname.startsWith("/club/work/review") || pathname.startsWith("/club/sunbeds") && searchParams.get("view") === "management" || pathname.startsWith("/club/shop") && (searchParams.get("view") === "cash-review" || searchParams.get("till") === "close");
+  const routeInManagement = pathname.startsWith("/club/more") || pathname.startsWith("/club/management/system-administration") || pathname.startsWith("/club/members/import") || pathname.startsWith("/club/staff") || pathname.startsWith("/club/memberships") || pathname.startsWith("/club/promotions") || pathname.startsWith("/club/website-shop") || pathname.startsWith("/club/locations") || pathname.startsWith("/club/stations") || pathname.startsWith("/club/reports") || pathname.startsWith("/club/services") || pathname.startsWith("/club/payments") || pathname.startsWith("/club/membership-billing") || pathname.startsWith("/club/classes/setup") || pathname.startsWith("/club/products") || pathname.startsWith("/club/shop/supplier-catalogue") || pathname.startsWith("/club/work/review") || pathname.startsWith("/club/sunbeds") && searchParams.get("view") === "management" || pathname.startsWith("/club/shop") && (searchParams.get("view") === "cash-review" || searchParams.get("till") === "close");
   const managementOpen = managementOverride?.pathname === pathname ? managementOverride.open : routeInManagement;
 
   useEffect(() => {
@@ -153,32 +153,33 @@ export function ClubDesktopShell({ contexts, locationsByOrganisation, identityCo
     ] },
     { label: "Membership Administration", items: [
       ...(access.memberships ? [{ label: "Membership administration", href: `/club/memberships${q}`, icon: "members", match: (path: string) => path.startsWith("/club/memberships") }] : []),
-      ...(access.memberImports ? [{ label: "Member imports", href: `/club/members/import${q}`, icon: "members", match: (path: string) => path.startsWith("/club/members/import") }] : []),
+      ...(access.memberImports && selected.organisation.slug !== "madhouse-gym" ? [{ label: "Member imports", href: `/club/members/import${q}`, icon: "members", match: (path: string) => path.startsWith("/club/members/import") }] : []),
     ] },
     { label: "Shop Administration", items: [
       ...(access.promotions ? [{ label: "Promotions & pricing", href: `/club/promotions${q}`, icon: "management", match: (path: string) => path.startsWith("/club/promotions") }] : []),
       ...(access.promotions ? [{ label: "Products & pricing", href: `/club/products${q}`, icon: "shop", match: (path: string) => path.startsWith("/club/products") }] : []),
       ...(access.promotions ? [{ label: "Website Shop", href: `/club/website-shop${q}`, icon: "shop", match: (path: string) => path.startsWith("/club/website-shop") }] : []),
-      ...(access.suppliers ? [{ label: "Supplier catalogue", href: `/club/shop/supplier-catalogue${q}`, icon: "shop", match: (path: string) => path.startsWith("/club/shop/supplier-catalogue") }] : []),
+      ...(access.suppliers && selected.organisation.slug !== "madhouse-gym" ? [{ label: "Supplier catalogue", href: `/club/shop/supplier-catalogue${q}`, icon: "shop", match: (path: string) => path.startsWith("/club/shop/supplier-catalogue") }] : []),
     ] },
     { label: "Venues & Settings", items: [
       ...(access.venues ? [{ label: "Venues & settings", href: `/club/locations${q}`, icon: "management", match: (path: string) => path.startsWith("/club/locations") }] : []),
-      ...(access.stationAdmin ? [{ label: "Shared stations", href: `/club/stations${q}`, icon: "operations", match: (path: string) => path.startsWith("/club/stations") }] : []),
+      ...(access.stationAdmin && selected.organisation.slug !== "madhouse-gym" ? [{ label: "Shared stations", href: `/club/stations${q}`, icon: "operations", match: (path: string) => path.startsWith("/club/stations") }] : []),
       ...(access.doorAccess ? [{ label: "Door access administration", href: `/club/access${q}`, icon: "operations", match: (path: string) => path.startsWith("/club/access") }] : []),
       ...(access.services ? [{ label: "Services & configuration", href: `/club/services${q}`, icon: "management", match: (path: string) => path.startsWith("/club/services") }] : []),
     ] },
   ];
   const managementLinks = managementGroups.flatMap(group => group.items);
-  const activeManagement = managementLinks.some(item => activePath(pathname, item));
-  const managementCategoryRoutes = [
+  const activeManagement = managementLinks.some(item => activePath(pathname, item)) || pathname.startsWith("/club/management/system-administration");
+  const managementCategoryRoutes: Array<readonly [string, string, string?]> = [
     ["Finance & Payments", "finance"],
     ["Staff & Rota", "staff"],
     ["Membership Administration", "membership"],
     ["Shop Administration", "shop"],
     ["Venues & Settings", "venues"],
-  ] as const;
+    ...(selected.systemAdministrator ? [["System Administration", "system-administration", `/club/management/system-administration${q}`] as const] : []),
+  ];
   const managementCategoryHref = (section: string) => `/club/more${q}&section=${section}`;
-  const managementCategoryActive = (section: string) => pathname === "/club/more" && searchParams.get("section") === section;
+  const managementCategoryActive = (section: string) => section === "system-administration" ? pathname.startsWith("/club/management/system-administration") : pathname === "/club/more" && searchParams.get("section") === section;
   const venueOptions = (locationsByOrganisation[selected.organisation.id] ?? []).filter(location => location.active);
   const canAggregate = access.venues === true;
   const currentLocation = searchParams.get("location") ?? (canAggregate ? "all" : venueOptions[0]?.id ?? "");
@@ -284,10 +285,10 @@ export function ClubDesktopShell({ contexts, locationsByOrganisation, identityCo
             }
             return <Link key={item.label} href={item.href} onClick={() => setMobileOpenPath(null)} className={activePath(pathname, item) ? styles.active : undefined} aria-current={activePath(pathname, item) ? "page" : undefined} title={item.label}><Icon name={item.icon} /><span>{item.label}</span></Link>;
           })}
-          {access.management ? <div className={styles.managementGroup}>
+          {access.management || selected.systemAdministrator ? <div className={styles.managementGroup}>
             <div className={styles.groupRow}><Link href={`/club/more${q}`} onClick={() => setMobileOpenPath(null)} className={pathname.startsWith("/club/more") || activeManagement ? styles.active : undefined} aria-current={pathname === "/club/more" && !searchParams.has("section") ? "page" : undefined} title="Management"><Icon name="management"/><span>Management</span></Link><button type="button" aria-label={`${managementOpen ? "Collapse" : "Expand"} Management links`} aria-expanded={managementOpen} aria-controls="club-mobile-management-links" onClick={toggleManagement}>⌄</button></div>
             {managementOpen ? <div id="club-mobile-management-links" className={styles.subNavigation}>
-              {managementCategoryRoutes.map(([label, section]) => <Link key={section} href={managementCategoryHref(section)} onClick={() => setMobileOpenPath(null)} className={managementCategoryActive(section) ? styles.subActive : undefined} aria-current={managementCategoryActive(section) ? "page" : undefined}>{label}</Link>)}
+              {managementCategoryRoutes.map(([label, section, href]) => <Link key={section} href={href ?? managementCategoryHref(section)} onClick={() => setMobileOpenPath(null)} className={managementCategoryActive(section) ? styles.subActive : undefined} aria-current={managementCategoryActive(section) ? "page" : undefined}>{label}</Link>)}
             </div> : null}
           </div> : null}
         </> : links.map(item => {
@@ -306,10 +307,10 @@ export function ClubDesktopShell({ contexts, locationsByOrganisation, identityCo
           }
           return <Link key={item.label} href={item.href} className={activePath(pathname, item) ? styles.active : undefined} aria-current={activePath(pathname, item) ? "page" : undefined} title={item.label}><Icon name={item.icon} /><span>{item.label}</span></Link>;
         })}
-        {!mobileOpen && access.management ? <div className={styles.managementGroup}>
+        {!mobileOpen && (access.management || selected.systemAdministrator) ? <div className={styles.managementGroup}>
           <div className={styles.groupRow}><Link href={`/club/more${q}`} className={activeManagement || pathname.startsWith("/club/more") ? styles.active : undefined} aria-current={pathname === "/club/more" && !searchParams.has("section") ? "page" : undefined} title="Management"><Icon name="management"/><span>Management</span></Link><button type="button" aria-label={`${managementOpen ? "Collapse" : "Expand"} Management links`} aria-expanded={managementOpen} aria-controls="club-management-links" onClick={toggleManagement}>⌄</button></div>
           {managementOpen ? <div id="club-management-links" className={styles.subNavigation}>
-            {managementCategoryRoutes.map(([label, section]) => <Link key={section} href={managementCategoryHref(section)} className={managementCategoryActive(section) ? styles.subActive : undefined} aria-current={managementCategoryActive(section) ? "page" : undefined}>{label}</Link>)}
+            {managementCategoryRoutes.map(([label, section, href]) => <Link key={section} href={href ?? managementCategoryHref(section)} className={managementCategoryActive(section) ? styles.subActive : undefined} aria-current={managementCategoryActive(section) ? "page" : undefined}>{label}</Link>)}
           </div> : null}
         </div> : null}
       </nav>

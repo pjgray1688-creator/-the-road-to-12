@@ -8,7 +8,7 @@ const styles = readFileSync("components/club-desktop-shell.module.css", "utf8") 
 
 test("desktop shell is capability-driven and does not expand role permissions", () => {
   for (const capability of ["finance", "memberships", "promotions", "suppliers", "staff", "venues", "reports", "services", "workReview"]) assert.match(shell, new RegExp(`access\\.${capability}`));
-  assert.match(shell, /access\.management \?/);
+  assert.match(shell, /access\.management \|\| selected\.systemAdministrator/);
   assert.match(shell, /const operationalRoles = new Set/);
   assert.equal(resolveClubCapabilities("owner").includes("staff.permissions_manage"), true);
   assert.equal(resolveClubCapabilities("gym_admin").includes("staff.permissions_manage"), true);

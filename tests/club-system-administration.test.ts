@@ -20,3 +20,32 @@ test("named admins receive Management navigation while other gym roles do not in
   assert.match(management, /systemAdministrator=\{Boolean\(systemAdminContext\)\}/);
   assert.match(readFileSync("lib/club-system-administration.ts", "utf8"), /\["owner", "gym_admin", "gym_staff", "trainer"\]\.includes\(context\.role\)/);
 });
+
+test("System Administration is a silent, identity-verified destination at the end of Management", () => {
+  const layout = readFileSync("app/club/layout.tsx", "utf8");
+  const shell = readFileSync("components/club-desktop-shell.tsx", "utf8");
+  const page = readFileSync("app/club/management/system-administration/page.tsx", "utf8");
+  const management = readFileSync("app/club/more/page.tsx", "utf8");
+  assert.match(layout, /resolveMadhouseSystemAdministratorContext\(client,user,context\.organisation\.id\)/);
+  assert.match(shell, /selected\.systemAdministrator/);
+  assert.match(shell, /pathname\.startsWith\("\/club\/management\/system-administration"\)/);
+  assert.match(shell, /\["System Administration", "system-administration"/);
+  assert.match(management, /club-system-admin-entry/);
+  assert.ok(management.indexOf("club-management-groups") < management.indexOf("club-system-admin-entry"));
+  assert.match(page, /if \(!context\) notFound\(\)/);
+  assert.doesNotMatch(page, /Restricted to Peter|Open restricted tools|SYSTEM ADMINISTRATION/);
+});
+
+test("Madhouse technical import and station controls are kept out of ordinary navigation", () => {
+  const shell = readFileSync("components/club-desktop-shell.tsx", "utf8");
+  const more = readFileSync("app/club/more/page.tsx", "utf8");
+  const systemAdmin = readFileSync("app/club/management/system-administration/page.tsx", "utf8");
+  assert.match(shell, /access\.memberImports && selected\.organisation\.slug !== "madhouse-gym"/);
+  assert.match(shell, /access\.suppliers && selected\.organisation\.slug !== "madhouse-gym"/);
+  assert.match(shell, /access\.stationAdmin && selected\.organisation\.slug !== "madhouse-gym"/);
+  assert.match(systemAdmin, /Supplier catalogue imports/);
+  assert.match(systemAdmin, /Legacy membership imports/);
+  assert.match(systemAdmin, /Email templates and delivery tests/);
+  assert.match(systemAdmin, /Door hardware configuration/);
+  assert.doesNotMatch(more, /Active Sports stock exception history/);
+});

@@ -10,6 +10,7 @@ import { CLUB_STATION_COOKIE, stationCookieValue, stationSessionTtlSeconds } fro
 import { headers } from "next/headers";
 import { hasPlayReviewerEntitlement } from "@/lib/play-reviewer";
 import { listLinkedInstructorIdentities } from "@/lib/club-instructor-name";
+import { resolveMadhouseSystemAdministratorContext } from "@/lib/club-system-administration";
 import { safeLoadFailureFields } from "@/lib/club-load-state";
 import "@/components/club-desktop-shell.global.css";
 
@@ -54,7 +55,7 @@ export default async function ClubLayout({ children }: Readonly<{ children: Reac
       glowZoneAccess.set(context.organisation.id,authorisedLocationIds.has(carlton.id));
     }
   }));
-  const navContexts=toClubNavContexts(staffContexts).map(context=>({ ...context, navigation:{...context.navigation,glowZone:glowZoneAccess.get(context.organisation.id)===true}, accent: resolveOrganisationTheme(context.organisation).primaryAccent }));
+  const navContexts=await Promise.all(toClubNavContexts(staffContexts).map(async context=>({ ...context, systemAdministrator: user ? Boolean(await resolveMadhouseSystemAdministratorContext(client,user,context.organisation.id)) : false, navigation:{...context.navigation,glowZone:glowZoneAccess.get(context.organisation.id)===true}, accent: resolveOrganisationTheme(context.organisation).primaryAccent })));
   const identity=user&&!(station&&lockRoute)?<ClubIdentityControl firstName={firstName} fullName={fullName} photoUrl={typeof user.user_metadata?.avatar_url==="string"?user.user_metadata.avatar_url:undefined}/>:null;
   const content=staffContexts.length&&!reviewer? <ClubDesktopShell contexts={navContexts} locationsByOrganisation={locationsByOrganisation} identityControl={identity}>{children}</ClubDesktopShell>:children;
   return <><div className="club-desktop-mobile-identity">{identity}</div><ClubStationTimeout enabled={Boolean(station&&user&&!lockRoute)} timeoutMinutes={stationSessionTtlSeconds()/60}/>{content}</>;

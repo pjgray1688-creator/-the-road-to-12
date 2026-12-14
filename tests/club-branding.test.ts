@@ -15,7 +15,9 @@ test("Club operations and member Android install identities remain separate", ()
 
 test("Club title architecture is generic and tenant-safe", () => {
   const layout = readFileSync(new URL("../app/club/layout.tsx", import.meta.url), "utf8");
-  assert.match(layout, /R12 Club/); assert.doesNotMatch(layout, /Madhouse/);
+  assert.match(layout, /R12 Club/);
+  assert.match(layout, /resolveMadhouseSystemAdministratorContext/);
+  assert.doesNotMatch(layout, /fa44592a-1593-4ad3-a621-63a4a4bcbceb|slug === "madhouse-gym"/);
 });
 
 test("Club tenant title helper uses the multiplication mark", () => {

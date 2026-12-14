@@ -14,7 +14,7 @@ const supplierOrders = readFileSync("app/club/shop/supplier-orders/page.tsx", "u
 
 test("operational Shop navigation stays available while catalogue administration remains under Management", () => {
   for (const label of ["Shop", "Stock", "Cash & till", "Balance top-up", "Supplier orders", "Collections", "Offers"]) assert.match(shell, new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-  assert.match(shell, /access\.suppliers \? \[\{ label: "Supplier catalogue"/);
+  assert.match(shell, /access\.suppliers && selected\.organisation\.slug !== "madhouse-gym" \? \[\{ label: "Supplier catalogue"/);
   assert.doesNotMatch(shell.slice(shell.indexOf("const shopNavigation"), shell.indexOf("const classesNavigation")), /Supplier catalogue/);
   assert.match(shell, /const shopRoutes = pathname\.startsWith\("\/club\/shop"\) && !pathname\.startsWith\("\/club\/shop\/supplier-catalogue"\)/);
   assert.match(shell, /shopRoutes && pathname === "\/club\/shop"/);

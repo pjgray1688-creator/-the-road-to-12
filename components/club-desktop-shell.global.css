@@ -14,6 +14,57 @@
 .club-page .club-management-description { margin:-5px 0 2px; color:#746a7d; font-size:12px; line-height:1.45; }
 .club-page .club-management-card-staff h2,.club-page .club-management-card-membership h2,.club-page .club-management-card-shop h2,.club-page .club-management-card-venues h2 { margin:0; color:#34283d; font-size:15px; letter-spacing:-.01em; }
 .club-page .club-management-card-staff .club-management-links,.club-page .club-management-card-membership .club-management-links,.club-page .club-management-card-shop .club-management-links,.club-page .club-management-card-venues .club-management-links { border-color:#e6dfeb; box-shadow:0 1px 2px rgb(37 25 47 / 3%); }
+.club-page .club-system-admin-entry { margin-top:14px; padding:16px!important; border-color:#ded3e8; background:linear-gradient(145deg,#fff,#f8f3fb); }
+.club-page .club-system-admin-entry h2 { margin:0; color:#34283d; font-size:15px; }
+.club-page .club-system-admin-entry > a { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:46px; margin-top:8px; padding:8px 11px; border:1px solid #e6dfeb; border-radius:9px; background:#fff; color:#3d3047; font-size:13px; font-weight:700; text-decoration:none; }
+.club-page .club-system-admin-entry > a svg { width:16px; fill:none; stroke:#795a8d; stroke-width:1.8; }
+.club-system-admin-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr)); gap:14px; }
+.club-page .club-system-admin-group { min-width:0; padding:18px!important; border-color:#e5deeb; background:linear-gradient(155deg,#fff,#fbf9fd); }
+.club-system-admin-group h2 { margin:0 0 12px; color:#34283d; font-size:16px; }
+.club-system-admin-links { display:grid; gap:9px; }
+.club-system-admin-links a { position:relative; display:grid; gap:5px; min-height:74px; padding:13px 40px 13px 14px; border:1px solid #e6dfeb; border-radius:10px; background:#fff; color:#34283d; text-decoration:none; }
+.club-system-admin-links a:hover { border-color:#c7add9; background:#fcf9fe; }
+.club-system-admin-links a:focus-visible { outline:3px solid #b68bd0; outline-offset:2px; }
+.club-system-admin-links a strong { font-size:13px; }
+.club-system-admin-links a span { color:#746a7d; font-size:12px; line-height:1.45; }
+.club-system-admin-links a b { position:absolute; top:50%; right:14px; transform:translateY(-50%); color:#795a8d; font-size:20px; }
+.member-link-page { width:min(100% - 32px,720px); margin-inline:auto; padding-top:calc(24px + env(safe-area-inset-top)); }
+.member-link-page > .page-header { margin:0 0 22px; text-align:left; }
+.member-link-page > .page-header h1 { font-size:clamp(28px,5vw,38px); letter-spacing:-.035em; }
+.member-link-page > section { margin:0 0 14px; padding:20px!important; border:1px solid #e5deeb!important; border-radius:15px!important; background:linear-gradient(155deg,#fff,#fbf9fd)!important; box-shadow:0 5px 20px rgb(39 25 53 / 5%); }
+.member-link-page > section,.member-link-page > section :is(h2,strong,p,a,button) { color:#34283d; }
+.member-link-page > section .muted { color:#746a7d!important; }
+.member-link-page .member-link-card h2,.member-link-page .member-link-help h2 { margin:0 0 13px; color:#34283d; font-size:17px; }
+.member-claim-state { display:grid; justify-items:start; gap:9px; }
+.member-claim-state > * { margin:0; }
+.member-claim-state .primary,.member-claim-support { min-height:44px; display:inline-flex; align-items:center; justify-content:center; padding:10px 16px; border-radius:9px; text-decoration:none; }
+.member-claim-state .primary { color:#fff!important; }
+.member-link-help p { margin:0 0 13px; line-height:1.55; }
+.madhouse-invitation-preview { display:grid; gap:16px; color:#34283d; }
+.madhouse-invitation-preview .section-heading { margin:0; }
+.madhouse-invitation-preview .section-heading h2 { margin:0 0 6px; font-size:18px; }
+.madhouse-invitation-preview .section-heading p { margin:0; max-width:780px; line-height:1.5; }
+.madhouse-invitation-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(132px,1fr)); gap:9px; }
+.madhouse-invitation-metrics article { display:grid; align-content:start; gap:7px; min-height:78px; padding:13px 14px; border:1px solid #e6dfeb; border-radius:10px; background:linear-gradient(145deg,#fff,#faf8fc); }
+.madhouse-invitation-metrics strong { color:#33283c; font-size:24px; line-height:1; font-variant-numeric:tabular-nums; }
+.madhouse-invitation-metrics span { color:#716878; font-size:11px; line-height:1.35; }
+.madhouse-invitation-toolbar { display:flex; align-items:end; gap:10px; flex-wrap:wrap; }
+.madhouse-invitation-toolbar label { display:grid; gap:5px; min-width:min(100%,220px); color:#5d5365; font-size:11px; font-weight:700; }
+.madhouse-invitation-toolbar input,.madhouse-invitation-toolbar select { min-height:40px; padding:8px 10px; border:1px solid #d9d3df; border-radius:8px; background:#fff; color:#302638; font:inherit; }
+.madhouse-invitation-toolbar > span { margin-left:auto; padding-bottom:10px; color:#746a7d; font-size:11px; }
+.madhouse-invitation-table-wrap { overflow:auto; border:1px solid #e6dfeb; border-radius:11px; background:#fff; }
+.madhouse-invitation-table-wrap table { width:100%; min-width:680px; border-collapse:collapse; text-align:left; color:#34283d; font-size:12px; }
+.madhouse-invitation-table-wrap th,.madhouse-invitation-table-wrap td { padding:12px 14px; border-bottom:1px solid #eeeaf1; vertical-align:top; line-height:1.45; }
+.madhouse-invitation-table-wrap th { background:#f8f6fa; color:#655a6d; font-size:10px; font-weight:750; }
+.madhouse-invitation-table-wrap tr:last-child td { border-bottom:0; }
+.madhouse-invitation-table-wrap td:first-child { min-width:155px; }
+.madhouse-invitation-table-wrap td:nth-child(2) { min-width:145px; }
+.madhouse-invitation-table-wrap td:last-child { display:grid; gap:5px; min-width:205px; }
+.madhouse-invitation-table-wrap a { color:#613580; font-weight:750; text-decoration:none; }
+.madhouse-invitation-table-wrap a:hover { text-decoration:underline; }
+.madhouse-invitation-status { display:inline-flex; max-width:190px; padding:5px 8px; border:1px solid #e6dfeb; border-radius:999px; background:#f7f4f9; color:#5d5365; font-size:10px; font-weight:700; }
+.madhouse-invitation-status.is-ready { border-color:#c8e5d3; background:#f0faf3; color:#27623a; }
+@media(max-width:600px){.member-link-page{width:min(100% - 24px,720px);padding-top:calc(16px + env(safe-area-inset-top))}.member-link-page>section{padding:16px!important}.madhouse-invitation-toolbar{display:grid;grid-template-columns:1fr;width:100%}.madhouse-invitation-toolbar label{width:100%}.madhouse-invitation-toolbar>span{margin:0;padding:0}.madhouse-invitation-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 @media (min-width: 1100px) {
   .club-camera-scan { display:none!important; }

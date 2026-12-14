@@ -49,7 +49,7 @@ test("desktop and mobile navigation expose management destinations only through 
   assert.match(shell, /access\.finance \? \[\{ label: "Finance & sales"/);
   assert.match(shell, /access\.staff \? \[\{ label: "Staff & permissions"/);
   assert.match(shell, /access\.glowZone \? \[\{ label: "Glow Zone"/);
-  assert.match(shell, /!mobileOpen && access\.management/);
+  assert.match(shell, /!mobileOpen && \(access\.management \|\| selected\.systemAdministrator\)/);
   assert.match(context, /"staff\.work_review"/);
   assert.match(context, /dailyChecks: workSubmit \|\| workReview/);
   assert.match(context, /management: finance \|\| cashControls[\s\S]*workReview \}/);
@@ -60,19 +60,19 @@ test("desktop and mobile navigation expose management destinations only through 
   assert.doesNotMatch(mobileBlock, /label: "My Rota"/);
   assert.doesNotMatch(mobileBlock, /Glow Zone|Door access|Check-in station|Member imports|Supplier catalogue/);
   const mobileRender = shell.slice(shell.indexOf("{mobileOpen ? <>"), shell.indexOf("</> : links.map"));
-  assert.match(mobileRender, /access\.management \? <div className=\{styles\.managementGroup\}/);
+  assert.match(mobileRender, /access\.management \|\| selected\.systemAdministrator/);
   assert.match(mobileRender, /club-mobile-management-links/);
   assert.match(mobileRender, /managementCategoryRoutes\.map/);
   assert.match(mobileRender, /shopNavigation, \(\) => setMobileOpenPath\(null\)/);
   for (const label of ["Finance & Payments", "Staff & Rota", "Membership Administration", "Shop Administration", "Venues & Settings"]) {
     assert.ok(shell.includes(`"${label}"`), `management destination exists: ${label}`);
   }
-  assert.match(shell, /managementCategoryRoutes = \[/);
+  assert.match(shell, /managementCategoryRoutes: Array<readonly \[string, string, string\?\]> = \[/);
   assert.match(context, /management: finance \|\| cashControls[\s\S]*workReview \}/);
   const css = read("components/club-desktop-shell.module.css");
   assert.match(css, /@media \(max-width: 1099px\)[\s\S]*?\.managementGroup > button/);
   assert.match(css, /\.subNavigation > a:focus-visible/);
-  assert.match(shell, /access\.stationAdmin \? \[\{ label: "Shared stations"/);
+  assert.match(shell, /access\.stationAdmin && selected\.organisation\.slug !== "madhouse-gym" \? \[\{ label: "Shared stations"/);
   assert.match(shell, /access\.doorAccess \? \[\{ label: "Door access administration"/);
   assert.match(shell, /pathname\.startsWith\("\/club\/shop\/supplier-catalogue"\)/);
   assert.match(css, /@media \(max-width: 1099px\)/);
@@ -88,7 +88,7 @@ test("mobile manager routes and everyday Shop destinations remain reachable with
   for (const route of ["view=sell", "view=stock", "view=cash", "view=offers", "/club/shop/supplier-orders", "/club/shop/collections"]) {
     assert.ok(shell.includes(route), `Shop destination exists: ${route}`);
   }
-  assert.match(shell, /access\.management \? <div className=\{styles\.managementGroup\}/);
+  assert.match(shell, /\(access\.management \|\| selected\.systemAdministrator\) \? <div className=\{styles\.managementGroup\}/);
   assert.match(shell, /access\.cashTill \? \[\{ label: "Cash & till"/);
   assert.match(shell, /access\.staff \? \[\{ label: "Staff & permissions"/);
 });
