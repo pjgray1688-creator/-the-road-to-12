@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { filterProviderFinanceTransactions, goCardlessFinanceDateBasis, goCardlessFinancePeriodDate, historicalStripeClassification, providerFinancePage, type ProviderFinanceTransaction } from "@/lib/club-provider-finance";
 import { ClubProviderClassificationControl } from "@/components/club-provider-classification-control";
 
-const classificationLabels: Record<string, string> = { franchise_membership: "Franchise membership", products_services: "Products & Services", glow_zone: "Glow Zone", unclassified: "Unclassified" };
+const classificationLabels: Record<string, string> = { franchise_membership: "Franchise membership", products_services: "Products & Services", glow_zone: "Glow Zone", unclassified: "Unclassified", commerce_unmatched: "R12 order linked; no matching paid card payment" };
 
 const statusLabels: Record<string, string> = {
   paid_out: "Paid out by provider", confirmed: "Confirmed, awaiting settlement", pending_submission: "Scheduled payment",
