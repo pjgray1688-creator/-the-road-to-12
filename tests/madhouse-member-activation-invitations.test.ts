@@ -89,7 +89,7 @@ test("hash-only tokens are single-invitation bound; outbox has explicit delivery
   assert.match(migration, /create trigger club_sync_madhouse_member_invitation_delivery_state[\s\S]*after update of state/);
   assert.match(migration, /set status='expired',updated_at=now\(\) where id=i\.id/);
   assert.match(migration, /set status='exception',failure_code='identity_changed'/);
-  assert.match(worker, /R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED/);
+  assert.match(worker, /madhouseInvitationDeliveryMode\(\)/);
   assert.match(worker, /p_include_madhouse_member_invitations: includeMadhouseInvitations/);
   assert.match(worker, /club_get_madhouse_member_activation_delivery_context/);
   const previewPage = readFileSync("app/club/staff/email-preview/page.tsx", "utf8");
@@ -108,7 +108,7 @@ test("hash-only tokens are single-invitation bound; outbox has explicit delivery
 
 test("management sending requires explicit confirmation and worker configuration; member flow keeps Glow verification separate", () => {
   assert.match(actions, /\["owner", "gym_admin"\]/);
-  assert.match(actions, /R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED/);
+  assert.match(actions, /madhouseInvitationDeliveryMode\(\)\.enabled/);
   assert.match(actions, /madhouseCustomerEmailAvailable\(\)/);
   assert.match(worker, /madhouseCustomerEmailAvailable\(\)/);
   assert.match(actions, /nudgeNotificationWorker\(\)/);

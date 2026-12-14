@@ -164,6 +164,10 @@ The Production environment-variable listing previously inspected did not include
 
 No secret values or recipient addresses belong in this manifest. Do not set the Production public-joining flag or test-recipient allowlist. Keep `R12_GOCARDLESS_COLLECTIONS_ENABLED` false/unset and verify its effective value before release; do not start recurring collections. The notification code routes Madhouse member invitations through the dedicated apparel sender and fixes From and Reply-to to `contact@madhousegym.online` / `Madhouse Gym`.
 
+## Controlled OTP acceptance adjunct (not part of the consolidated release)
+
+`supabase/migrations/2026-12-14-production-madhouse-controlled-acceptance.sql` is a separate, **not yet applied** operator-acceptance migration. SHA-256: `f501e54cc7d7fd33774cda8a7c04ba61c54d0b0e866f9ae493089e2cbecc75e2`. It creates synthetic-record flags and an exact two-address allowlist for `testing@r12.live` and `testing2@r12.live`; `testing3@r12.live` is not included. Database acceptance is disabled by default and expires unless an operator explicitly opens a bounded window. Unrestricted invitation delivery and public joining remain separate gates. Verify the file checksum and postflight query in the supplied deployment SQL before registering it. Do not apply this adjunct as part of the consolidated Production release without Peter’s separate go-ahead.
+
 ## Prior manifest disposition
 
 - This file and `2026-12-13-consolidated-production-migration-ledger-readonly.sql` are the sole Production migration authority for this candidate.
