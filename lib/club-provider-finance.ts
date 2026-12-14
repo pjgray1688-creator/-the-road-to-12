@@ -23,7 +23,11 @@ export type ProviderFinanceTransaction = {
 };
 
 export function goCardlessFinancePeriodDate(row: Pick<ProviderFinanceTransaction, "provider_status" | "charge_date" | "provider_status_updated_at" | "provider_created_at">) {
-  if (row.provider_status === "paid_out") return row.provider_status_updated_at?.slice(0, 10) ?? row.charge_date ?? null;
+  // charge_date is the scheduled/collection date. Once a record is paid out
+  // or refunded, it cannot stand in for the later transaction date.
+  if (["paid_out", "refunded", "partially_refunded", "charged_back"].includes(row.provider_status)) {
+    return row.provider_status_updated_at?.slice(0, 10) ?? null;
+  }
   return row.charge_date ?? null;
 }
 
