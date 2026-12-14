@@ -26,18 +26,18 @@ test("staff claim destination preserves the exact grant through signup and the S
 });
 
 test("new-account verification is explicit, resend keeps the original safe destination", () => {
-  assert.match(account, /router\.replace\(`\/account\/verify\?app=\$\{context\.app\}&next=/);
-  assert.match(verify, /Check your email/i);
-  assert.match(verify, /Your Club staff access is waiting/);
+  assert.match(account, /window\.location\.replace\(authVerificationHref\(context\.app, context\.next, email\)\)/);
+  assert.match(verify, /Verify your email address/);
+  assert.doesNotMatch(verify, /Check your email|verification link/i);
   assert.match(verify, /auth\.resend\(\{ type: "signup"/);
   assert.match(verify, /authCallbackUrl\(window\.location\.origin, next, app\)/);
   assert.match(verify, /Change email address/);
-  assert.match(verify, /junk or spam/);
+  assert.match(verify, /RESEND_COOLDOWN_SECONDS/);
   assert.match(verifyPage, /authDestination\(params, true\)/);
 });
 
 test("sign-in returns to its requested destination without forcing optional programme onboarding", () => {
-  assert.match(account, /else continueToAuthDestination\(context\.next\)/);
+  assert.match(account, /if \(authMode === "signUp"\)[\s\S]*?window\.location\.replace\(authVerificationHref\(context\.app, context\.next, email\)\);[\s\S]*?return;[\s\S]*?continueToAuthDestination\(context\.next\);/);
   assert.doesNotMatch(account, /authMode === "signIn"[^;]*router\.replace\("\/onboarding"\)/);
 });
 

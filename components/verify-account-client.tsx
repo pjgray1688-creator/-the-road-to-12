@@ -5,7 +5,7 @@ import Link from "next/link";
 import { AuthBrand } from "@/components/auth-brand";
 import { browserSupabase } from "@/lib/supabase-browser";
 import { authCallbackUrl } from "@/lib/auth-return";
-import { authAccountHref, authApps, type AuthApp } from "@/lib/auth-app";
+import { authAccountHref, type AuthApp } from "@/lib/auth-app";
 
 function maskEmail(value: string) {
   const [name, domain] = value.split("@");
@@ -23,8 +23,6 @@ export default function VerifyAccountClient({ app, next, initialEmail = "" }: { 
   const [secondsUntilResend, setSecondsUntilResend] = useState(0);
   const [cooldownLoaded, setCooldownLoaded] = useState(false);
   const [verified, setVerified] = useState(false);
-  const isStaff = next.startsWith("/club/staff/claim");
-  const isMemberLink = next === "/member-hub/link";
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -76,21 +74,19 @@ export default function VerifyAccountClient({ app, next, initialEmail = "" }: { 
 
   return <main className={`legal-page account-page auth-page verification-page auth-product-page auth-product-page-${app}`}>
     <AuthBrand app={app} logoOnly />
-    <h1>{verified ? "Email verified" : "Check your email"}</h1>
-    <p className="verification-copy">We’ve sent a six-digit verification code to:</p>
+    <h1>Verify your email address</h1>
+    <p className="verification-copy">Enter the six-digit code sent to:</p>
     <strong className="verification-email">{email ? maskEmail(email) : "the email address you entered"}</strong>
-    <p className="verification-copy">Enter the code here to verify your address. {isStaff ? "Your Club staff access is waiting; once verified, we’ll bring you straight back to finish activating it." : isMemberLink ? "Once verified, we’ll return you to link your existing membership." : `Once verified, continue in ${authApps[app].name}.`}</p>
-    <p className="muted">If it’s not in your inbox, check your junk or spam folder.</p>
+    <p className="verification-copy">Your code expires. You can request another after the resend timer.</p>
     {!verified ? <>
       <label htmlFor="signup-otp">Six-digit code</label>
-      <input id="signup-otp" name="token" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} aria-describedby="signup-otp-help" />
-      <p id="signup-otp-help" className="muted">The code expires. If it does, request a new one.</p>
+      <input id="signup-otp" name="token" type="text" inputMode="numeric" autoComplete="one-time-code" enterKeyHint="done" pattern="[0-9]{6}" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} onPaste={event => { event.preventDefault(); setCode(event.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6)); setMessage(""); }} aria-describedby="signup-otp-help" />
+      <p id="signup-otp-help" className="sr-only">Enter all six numbers, including any zero at the start.</p>
       <button className="primary" type="button" disabled={busy || code.length !== 6} onClick={() => void verify()}>{busy ? "Verifying…" : "Verify email"}</button>
       <button className="secondary" type="button" disabled={busy || !cooldownLoaded || secondsUntilResend > 0} onClick={() => void resend()}>{busy ? "Working…" : secondsUntilResend > 0 ? `Resend code in ${secondsUntilResend}s` : "Resend verification code"}</button>
     </> : null}
     {message ? <p role="status" className="verification-status">{message}</p> : null}
     <Link className="verification-back" href={`${authAccountHref(app, "signUp", next)}&email=${encodeURIComponent(email)}`}>Change email address</Link>
     <Link className="verification-back" href={authAccountHref(app, "signIn", next)}>Already verified? Sign in</Link>
-    <p className="verification-footer">You can close this screen after verifying your email.</p>
   </main>;
 }

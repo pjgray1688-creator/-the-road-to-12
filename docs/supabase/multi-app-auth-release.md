@@ -14,15 +14,19 @@ An unallowlisted `emailRedirectTo` is silently replaced by the Supabase Site URL
 
 ## Confirm-signup email
 
-In **Authentication → Email Templates → Confirm signup**, use the subject:
+In **Authentication → Email Templates → Confirm signup**, set the subject to exactly:
 
 ```text
-Confirm your {{ if eq .Data.origin_app "glow" }}Glow Zone{{ else if eq .Data.origin_app "club" }}R12 Club{{ else if eq .Data.origin_app "coach" }}R12 Coach{{ else }}R12 Training{{ end }} account
+Your R12 verification code
 ```
 
-Use the HTML in [`supabase-confirm-signup.html`](./supabase-confirm-signup.html). Hosted Supabase Auth evaluates the body as a Go HTML template; `.Data` is the signup `user_metadata`, and conditional `if`/`else if` blocks provide the four app-specific identities. The template displays Supabase's six-digit `.Token`; it contains no verification URL. The signup page stores the email and sends the customer to `/account/verify`, where they enter the code and the browser calls `verifyOtp({ email, token, type: "signup" })`. Resend uses Supabase Auth's signup resend operation and is subject to cooldown and Supabase rate limits. Existing `/auth/confirm` and `/auth/verify` routes remain for previously issued links and other explicitly link-based confirmation flows; new standard signups do not use them.
+Set the body to the complete HTML in [`supabase-confirm-signup.html`](./supabase-confirm-signup.html). It intentionally uses the shared R12 Training app icon and `{{ .Token }}`, with no confirmation URL, Club emblem, app-specific label, or repeated wordmark. Keep the hosted Email OTP length at **6 digits**. The normal web and native WebView registration entry points share `/account`; once `signUp` succeeds, that page immediately navigates to `/account/verify` and the customer enters the code there. The browser verifies it using `verifyOtp({ email, token, type: "signup" })`, then continues to the already validated app destination. Resend uses Supabase Auth's signup resend operation and the application applies a 60-second cooldown. The old `/auth/confirm` route remains only for confirmation links already issued before the template change and unrelated explicitly link-based workflows.
 
-Send test messages for all four `origin_app` values after saving both the subject and body. Confirm the hosted dashboard renders, rather than prints, the conditional subject; if that project version does not template subjects, use the neutral subject `Confirm your R12 account` while retaining per-app branding in the supported HTML body. Configure a production custom SMTP provider, disable provider link tracking, and verify SPF, DKIM and DMARC before release; Supabase's default SMTP service is not suitable for customer delivery.
+After saving the hosted template, test a fresh registration from the normal R12 welcome screen and confirm the message contains a six-digit code and no clickable confirmation link. Repeat from each app context to verify the in-form continuation destination. Supabase OTP length configuration alone does not replace the Confirm signup email body; both need to agree.
+
+## Password policy
+
+After deploying the release, in **Authentication → Sign In / Providers → Email**, set minimum password length to **12** and password requirements to **lowercase + uppercase + numbers + symbols**. The application enforces the same requirements on new registration, reset, staff password changes, invitation activation, and controlled joining; sign-in remains unchanged. Do not require existing users to reset passwords solely because this setting changes. Test one accepted password and one rejection for each missing character class before opening new registrations.
 
 ## Reset-password email
 

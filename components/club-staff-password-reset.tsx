@@ -2,7 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { changeStaffPassword, sendStaffPasswordReset } from "@/app/club/staff/password-actions";
-import { AUTH_PASSWORD_MAX_LENGTH, AUTH_PASSWORD_MIN_LENGTH } from "@/lib/auth-password-policy";
+import { AUTH_PASSWORD_MAX_LENGTH, AUTH_PASSWORD_MIN_LENGTH, validateAuthPassword } from "@/lib/auth-password-policy";
+import { PasswordRequirements } from "@/components/password-requirements";
 
 export function ClubStaffPasswordReset({ organisationId, targetUserId, name }: { organisationId: string; targetUserId: string; name: string }) {
   const [pending, startTransition] = useTransition();
@@ -14,7 +15,7 @@ export function ClubStaffPasswordReset({ organisationId, targetUserId, name }: {
 
   const savePassword = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (password !== confirmation || password.length < AUTH_PASSWORD_MIN_LENGTH || password.length > AUTH_PASSWORD_MAX_LENGTH) return;
+    if (validateAuthPassword(password, confirmation)) return;
     if (!window.confirm(`Change ${name}'s password now? Supabase will revoke existing refresh sessions; already-issued access tokens may remain valid until they expire.`)) return;
     startTransition(async () => {
       setMessage("");
@@ -26,8 +27,8 @@ export function ClubStaffPasswordReset({ organisationId, targetUserId, name }: {
       } else if (result.ok) {
         setMessage("Password changed and existing refresh sessions revoked. Already-issued access tokens remain valid until they expire; the staff member should sign in again with the new password.");
         setFormOpen(false);
-      } else if (result.code === "invalid_length") {
-        setMessage(`Use a password between ${AUTH_PASSWORD_MIN_LENGTH} and ${AUTH_PASSWORD_MAX_LENGTH} characters.`);
+      } else if (result.code === "invalid_length" || result.code === "missing_lowercase" || result.code === "missing_uppercase" || result.code === "missing_digit" || result.code === "missing_special") {
+        setMessage("Choose a password that meets all of the requirements shown.");
       } else if (result.code === "mismatch") {
         setMessage("The passwords do not match.");
       } else if (result.code === "not_authorized") {
@@ -60,13 +61,14 @@ export function ClubStaffPasswordReset({ organisationId, targetUserId, name }: {
         {pending ? "Working…" : "Send Password Reset Email"}
       </button>
     </div>
-    {formOpen ? <form onSubmit={savePassword} autoComplete="off">
+    {formOpen ? <form onSubmit={savePassword}>
       <label>New password<input type="password" autoComplete="new-password" minLength={AUTH_PASSWORD_MIN_LENGTH} maxLength={AUTH_PASSWORD_MAX_LENGTH} required value={password} onChange={event => setPassword(event.target.value)} /></label>
+      <PasswordRequirements password={password} />
       <label>Confirm new password<input type="password" autoComplete="new-password" minLength={AUTH_PASSWORD_MIN_LENGTH} maxLength={AUTH_PASSWORD_MAX_LENGTH} required value={confirmation} onChange={event => setConfirmation(event.target.value)} /></label>
-      <p className="muted">Use at least {AUTH_PASSWORD_MIN_LENGTH} characters. Supabase Auth also enforces the project’s configured password policy.</p>
+      {confirmation ? <p role="status" aria-live="polite">{password === confirmation ? "Passwords match." : "Passwords do not match."}</p> : null}
       <label><input type="checkbox" checked={requirePasswordChange} onChange={event => setRequirePasswordChange(event.target.checked)} /> Require the staff member to choose a new password at next sign-in</label>
       <p className="muted">When selected, R12 blocks access to Member, Coach and Club until they change the password. They will need to sign in again afterward.</p>
-      <button className="primary" type="submit" disabled={pending || password.length < AUTH_PASSWORD_MIN_LENGTH || password.length > AUTH_PASSWORD_MAX_LENGTH || password !== confirmation}>
+      <button className="primary" type="submit" disabled={pending || validateAuthPassword(password, confirmation) !== null}>
         {pending ? "Changing password…" : "Save Password"}
       </button>
     </form> : null}

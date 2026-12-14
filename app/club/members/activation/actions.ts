@@ -8,6 +8,7 @@ import { hashMemberInvitationToken, deriveMemberInvitationToken, validInvitation
 import { deliverNotification, madhouseCustomerEmailAvailable } from "@/lib/notification-provider";
 import { nudgeNotificationWorker } from "@/lib/notification-nudge";
 import { adminSupabase } from "@/lib/supabase-admin";
+import { authPasswordIssueMessage, validateAuthPassword } from "@/lib/auth-password-policy";
 import { serverSupabase } from "@/lib/supabase-server";
 import { madhouseServerOrganisationId } from "@/lib/madhouse-server-tenant";
 import { isMadhouseAcceptanceRecipient, madhouseInvitationDeliveryMode } from "@/lib/madhouse-acceptance";
@@ -37,7 +38,11 @@ export async function requestMadhouseMemberActivationOtpAction(input: { invitati
     const invitation = await currentInvitation(input.invitationId, input.token);
     if (!invitation) return { ok: false as const, error: "This invitation could not be verified. Reopen the original email or contact Madhouse staff." };
     if (input.accountType !== "existing" && input.accountType !== "new") return { ok: false as const, error: "Choose an R12 account option to continue." };
-    if (input.accountType === "new" && (typeof input.password !== "string" || input.password.length < 10 || input.password.length > 128)) return { ok: false as const, error: "Use a password with at least 10 characters for your new R12 account." };
+    if (input.accountType === "new") {
+      if (typeof input.password !== "string") return { ok: false as const, error: "Choose a password for your new R12 account." };
+      const passwordIssue = validateAuthPassword(input.password);
+      if (passwordIssue) return { ok: false as const, error: authPasswordIssueMessage(passwordIssue) };
+    }
     if (process.env.R12_EMAIL_PROVIDER !== "smtp" || !madhouseCustomerEmailAvailable()) return { ok: false as const, error: "Email verification is temporarily unavailable. Please try again later." };
     const client = await serverSupabase();
     const { data: { user } } = await client.auth.getUser();

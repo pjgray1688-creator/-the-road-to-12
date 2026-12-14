@@ -49,10 +49,14 @@ test("only the two immutable management identities may change staff passwords, i
   assert.equal(canManagerChangeStaffPassword("staff", "gym_staff", "coach-1", "trainer"), false);
 });
 
-test("manual password validation matches the shared eight-character reset rule", () => {
-  assert.equal(validateAuthPassword("eight888"), null);
+test("shared password validation requires length and all four character classes", () => {
+  assert.equal(validateAuthPassword("ValidPassword1!"), null);
   assert.equal(validateAuthPassword("short"), "invalid_length");
-  assert.equal(validateAuthPassword("validpass", "different"), "mismatch");
+  assert.equal(validateAuthPassword("validpassword1!"), "missing_uppercase");
+  assert.equal(validateAuthPassword("VALIDPASSWORD1!"), "missing_lowercase");
+  assert.equal(validateAuthPassword("ValidPassword!"), "missing_digit");
+  assert.equal(validateAuthPassword("ValidPassword1"), "missing_special");
+  assert.equal(validateAuthPassword("ValidPassword1!", "DifferentPassword1!"), "mismatch");
   assert.equal(validateAuthPassword("x".repeat(1025)), "invalid_length");
   assert.match(passwordComponent, /New password/);
   assert.match(passwordComponent, /Confirm new password/);

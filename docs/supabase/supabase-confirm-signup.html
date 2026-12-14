@@ -1,17 +1,20 @@
 <!doctype html>
 <html lang="en">
-  <body style="margin:0;background:#09090c;color:#f7f5fb;font-family:Arial,sans-serif">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#09090c;padding:32px 16px">
+  <body style="margin:0;padding:0;background:#f4f2f8;color:#1d1924;font-family:Arial,Helvetica,sans-serif">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;background:#f4f2f8;padding:24px 12px">
       <tr><td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#15131a;border:1px solid #332a43;border-radius:18px;padding:32px">
-          <tr><td>
-            <p style="margin:0 0 10px;color:{{ if eq .Data.origin_app "glow" }}#b7ff3c{{ else if eq .Data.origin_app "coach" }}#72e5af{{ else }}#b783ff{{ end }};font-weight:800;letter-spacing:.12em;text-transform:uppercase">
-              {{ if eq .Data.origin_app "glow" }}Glow Zone{{ else if eq .Data.origin_app "club" }}R12 Club{{ else if eq .Data.origin_app "coach" }}R12 Coach{{ else }}R12 Training{{ end }}
-            </p>
-            <h1 style="margin:0 0 18px;font-size:30px">Verify your email</h1>
-            <p style="line-height:1.6;color:#d8d2df">Hello {{ if .Data.first_name }}{{ .Data.first_name }}{{ else }}there{{ end }}, enter this six-digit code in the R12 signup screen to verify your email address:</p>
-            <p style="margin:28px 0;padding:18px;text-align:center;background:#211b2b;border:1px solid #49355e;border-radius:12px;color:#ffffff;font-size:34px;line-height:1.2;font-weight:800;letter-spacing:.28em">{{ .Token }}</p>
-            <p style="line-height:1.6;color:#a9a3b1;font-size:14px">This code expires. If it does, return to the signup screen and request a new one. Never share this code. If you did not create this R12 account, you can safely ignore this email.</p>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;max-width:560px;background:#ffffff;border:1px solid #e7e2ed;border-radius:14px;overflow:hidden">
+          <tr><td align="center" style="padding:20px 24px;background:#17131f;border-bottom:3px solid #8b55d6">
+            <img src="https://app.r12.live/r12-app-assets/icon-192.png" width="64" height="64" alt="R12" style="display:block;width:64px;height:64px;border:0;border-radius:12px">
+          </td></tr>
+          <tr><td style="padding:28px 28px 30px">
+            <h1 style="margin:0 0 20px;color:#211b2b;font-size:25px;line-height:1.25;font-weight:700">Verify your email address</h1>
+            <p style="margin:0 0 14px;color:#393341;font-size:16px;line-height:1.6">Hi {{ if .Data.first_name }}{{ .Data.first_name }}{{ else }}there{{ end }},</p>
+            <p style="margin:0 0 12px;color:#393341;font-size:16px;line-height:1.6">Enter the following code to verify your R12 account:</p>
+            <p style="margin:22px 0;padding:16px 12px;border:1px solid #e5d9f3;border-radius:10px;background:#f7f2fc;color:#472477;text-align:center;font-size:32px;line-height:1.2;font-weight:700;letter-spacing:0.24em">{{ .Token }}</p>
+            <p style="margin:0 0 12px;color:#514b59;font-size:14px;line-height:1.6">If your code expires, you can request a new one in the app.</p>
+            <p style="margin:0 0 20px;color:#514b59;font-size:14px;line-height:1.6">If you didn't create an R12 account, you can ignore this email.</p>
+            <p style="margin:0;color:#393341;font-size:15px;line-height:1.6">The R12 Team</p>
           </td></tr>
         </table>
       </td></tr>

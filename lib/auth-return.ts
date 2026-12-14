@@ -15,6 +15,14 @@ export function authCallbackUrl(origin: string, next: string | null | undefined,
   return `${origin}/auth/callback?${params.toString()}`;
 }
 
+export function authVerificationHref(app: AuthApp, next: string, email: string) {
+  const destination = authDestination({ app, next }, true);
+  const params = new URLSearchParams({ app: destination.app, next: destination.next });
+  const address = email.trim().slice(0, 254);
+  if (address) params.set("email", address);
+  return `/account/verify?${params.toString()}`;
+}
+
 export function authDestination(input: { app?: string | null; privacyApp?: string | null; next?: string | null }, registration = false): { app: AuthApp; next: string } {
   const safeNext = safeInternalReturnTo(input.next);
   const app = resolveAuthApp({ app: input.app, privacyApp: input.privacyApp, next: safeNext });

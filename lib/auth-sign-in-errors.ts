@@ -21,7 +21,7 @@ export function isStaleAuthSessionError(error: AuthErrorLike) {
 
 export function signInErrorMessage(error: AuthErrorLike) {
   if (isInvalidCredentialsError(error)) return "That email and password don’t match. Check them and try again.";
-  if (isUnverifiedEmailError(error)) return "Your email address still needs verification. Check your inbox for the verification link before signing in.";
+  if (isUnverifiedEmailError(error)) return "Your email address still needs verification. Enter the six-digit code from your latest R12 email, or request another code.";
   if (isStaleAuthSessionError(error)) return "Your previous sign-in session is no longer valid. We’ve cleared it; please sign in again.";
   return "R12 couldn’t complete sign-in just now. Please try again in a moment.";
 }

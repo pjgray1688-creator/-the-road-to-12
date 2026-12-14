@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { authAccountHref, resolveAuthApp, returnToForApp } from "../lib/auth-app";
-import { authCallbackUrl, authDestination } from "../lib/auth-return";
+import { authCallbackUrl, authDestination, authVerificationHref } from "../lib/auth-return";
 
 test("auth context is derived from a validated product destination", () => {
   assert.equal(resolveAuthApp({ app: "training", next: "/glow-zone/buy" }), "glow");
@@ -16,9 +16,13 @@ test("callback and account links preserve app and safe internal continuation", (
   assert.equal(authCallbackUrl("https://app.r12.live", "/glow-zone/buy", "glow"), "https://app.r12.live/auth/callback?app=glow&next=%2Fglow-zone%2Fbuy");
   assert.equal(authDestination({ app: "coach", next: "https://evil.test" }, true).next, "/coach");
   assert.equal(authAccountHref("club", "signIn", "/club/reception"), "/account?app=club&mode=signIn&next=%2Fclub%2Freception");
+  assert.equal(authVerificationHref("coach", "/coach/diary", "peter+test@example.com"), "/account/verify?app=coach&next=%2Fcoach%2Fdiary&email=peter%2Btest%40example.com");
 });
 
-test("new signup uses a six-digit in-form OTP while legacy link confirmation remains available", () => {
+test("normal account creation leads directly to the six-digit OTP screen and preserves the app destination", () => {
+  const welcome = readFileSync("components/authenticated-home.tsx", "utf8");
+  const nativeConfig = readFileSync("ios/Shared/AppConfiguration.swift", "utf8");
+  const nativeShell = readFileSync("ios/Shared/RouteWebScreen.swift", "utf8");
   const route = readFileSync("app/auth/verify/route.ts", "utf8");
   const confirmationPage = readFileSync("app/auth/confirm/page.tsx", "utf8");
   const account = readFileSync("app/account/page.tsx", "utf8");
@@ -26,30 +30,64 @@ test("new signup uses a six-digit in-form OTP while legacy link confirmation rem
   const authBrand = readFileSync("components/auth-brand.tsx", "utf8");
   const legalCss = readFileSync("app/legal.css", "utf8");
   const template = readFileSync("docs/supabase/supabase-confirm-signup.html", "utf8");
+  const deploymentInstructions = readFileSync("docs/supabase/multi-app-auth-release.md", "utf8");
   assert.match(route, /verifyOtp/);
   assert.match(route, /export async function POST/);
   assert.doesNotMatch(route, /export async function GET/);
   assert.match(route, /allowedTypes/);
   assert.match(confirmationPage, /action="\/auth\/verify" method="post"/);
+  assert.match(welcome, /href="\/account\?mode=signUp"/);
   assert.match(account, /auth\.signUp\(/);
-  assert.match(account, /account\/verify\?app=\$\{context\.app\}/);
+  assert.match(account, /window\.location\.replace\(authVerificationHref\(context\.app, context\.next, email\)\)/);
   assert.match(account, /result\.data\.session && result\.data\.user\?\.email_confirmed_at/);
-  assert.match(account, /Enter or resend verification code/);
+  assert.match(nativeConfig, /path: "\/account\?app=training"/);
+  assert.match(nativeShell, /"\/account\/verify"/);
+  assert.match(account, /PasswordRequirements password=\{password\}/);
+  assert.match(account, /validateAuthPassword\(password\)/);
   assert.match(verify, /verifyOtp\(\{ email, token: code, type: "signup" \}\)/);
   assert.match(verify, /auth\.resend\(\{ type: "signup"/);
   assert.match(verify, /RESEND_COOLDOWN_SECONDS/);
   assert.match(verify, /Change email address/);
   assert.match(verify, /autoComplete="one-time-code"/);
+  assert.match(verify, /onPaste=/);
+  assert.match(verify, /pattern="\[0-9\]\{6\}"/);
+  assert.match(verify, /Verify your email address/);
+  assert.doesNotMatch(verify, /Check your email|R12 TRAINING/);
   assert.match(verify, /<AuthBrand app=\{app\} logoOnly \/>/);
   assert.doesNotMatch(verify, /authApps\[app\]\.eyebrow/);
   assert.match(authBrand, /logoOnly \|\| app === "club" \? null : <span>\{brand\.name\}<\/span>/);
   assert.match(legalCss, /\.verification-page \.auth-product-brand\{justify-content:center/);
   assert.match(legalCss, /\.auth-product-page\.verification-page :is\(\.primary,\.secondary\)\{display:flex;align-items:center;justify-content:center/);
-  for (const brand of ["Glow Zone", "R12 Club", "R12 Coach", "R12 Training"]) assert.ok(template.includes(brand));
+  assert.match(template, /src="https:\/\/app\.r12\.live\/r12-app-assets\/icon-192\.png"/);
+  assert.match(template, /Verify your email address/);
+  assert.match(template, /verify your R12 account/i);
+  assert.doesNotMatch(template, /R12 Club|Glow Zone|R12 Coach|R12 Training/);
   assert.match(template, /\{\{ \.Token \}\}/);
   assert.doesNotMatch(template, /TokenHash|ConfirmationURL|auth\/confirm/);
   assert.doesNotMatch(template, /R12 × Madhouse/i);
+  assert.match(deploymentInstructions, /Your R12 verification code/);
+  assert.match(deploymentInstructions, /lowercase \+ uppercase \+ numbers \+ symbols/);
   assert.match(account, /verification === "expired"/);
+});
+
+test("all account-creating password workflows share the stronger password policy", () => {
+  const passwordPolicy = readFileSync("lib/auth-password-policy.ts", "utf8");
+  const resetPage = readFileSync("components/reset-password-client.tsx", "utf8");
+  const activationPage = readFileSync("components/member-activation-claim.tsx", "utf8");
+  const activationAction = readFileSync("app/club/members/activation/actions.ts", "utf8");
+  const publicJoin = readFileSync("components/madhouse-public-join.tsx", "utf8");
+  const publicJoinRoute = readFileSync("app/api/public/madhouse/join/otp/route.ts", "utf8");
+  assert.match(passwordPolicy, /AUTH_PASSWORD_MIN_LENGTH = 12/);
+  assert.match(passwordPolicy, /missing_lowercase/);
+  assert.match(passwordPolicy, /missing_uppercase/);
+  assert.match(passwordPolicy, /missing_digit/);
+  assert.match(passwordPolicy, /missing_special/);
+  assert.match(resetPage, /PasswordRequirements password=\{password\}/);
+  assert.match(activationPage, /PasswordRequirements password=\{password\}/);
+  assert.match(activationAction, /validateAuthPassword\(input\.password\)/);
+  assert.match(publicJoin, /validateAuthPassword\(fields\.password/);
+  assert.match(publicJoinRoute, /validateAuthPassword\(password\)/);
+  assert.match(publicJoinRoute, /\^\\d\{6\}\$/);
 });
 
 test("Glow Zone setup preserves records and grants no membership or credit", () => {

@@ -56,7 +56,7 @@ test("sign-in errors distinguish credentials, unverified email, stale session, a
   assert.equal(isUnverifiedEmailError(unverified), true);
   assert.equal(isStaleAuthSessionError(stale), true);
   assert.match(signInErrorMessage(invalid), /email and password don’t match/i);
-  assert.match(signInErrorMessage(unverified), /verification/i);
+  assert.match(signInErrorMessage(unverified), /six-digit code/i);
   assert.match(signInErrorMessage(stale), /previous sign-in session is no longer valid/i);
   assert.match(signInErrorMessage({ status: 503, message: "upstream unavailable" }), /try again in a moment/i);
   assert.doesNotMatch(signInErrorMessage(stale), /PGRST303|JWT issued at future/i);

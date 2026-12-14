@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { requestMadhouseMemberActivationOtpAction, verifyMadhouseMemberActivationOtpAction } from "@/app/club/members/activation/actions";
+import { AUTH_PASSWORD_MAX_LENGTH, AUTH_PASSWORD_MIN_LENGTH, validateAuthPassword } from "@/lib/auth-password-policy";
+import { PasswordRequirements } from "@/components/password-requirements";
 
 const TOKEN = /^[a-f0-9]{64}$/i;
 type AccountType = "existing" | "new";
@@ -71,8 +73,8 @@ export function MemberActivationClaim({ invitationId, signedIn, emailVerified }:
         <label><input type="radio" name="account" checked={accountType === "existing"} onChange={() => setAccountType("existing")} /> I already have an R12 account</label>
         <label><input type="radio" name="account" checked={accountType === "new"} onChange={() => setAccountType("new")} /> I need to create an R12 account</label>
       </fieldset>
-      {accountType === "new" && !requested ? <label>Choose an R12 password<input type="password" autoComplete="new-password" minLength={10} maxLength={128} value={password} onChange={event => setPassword(event.target.value)} /></label> : null}
-      {!requested ? <button className="primary" type="button" disabled={busy || (accountType === "new" && password.length < 10)} onClick={() => void sendCode()}>{busy ? "Sending code…" : "Email me a six-digit code"}</button> : <form onSubmit={verifyCode}>
+      {accountType === "new" && !requested ? <><label>Choose an R12 password<input type="password" autoComplete="new-password" minLength={AUTH_PASSWORD_MIN_LENGTH} maxLength={AUTH_PASSWORD_MAX_LENGTH} value={password} onChange={event => setPassword(event.target.value)} /></label><PasswordRequirements password={password} /></> : null}
+      {!requested ? <button className="primary" type="button" disabled={busy || (accountType === "new" && validateAuthPassword(password) !== null)} onClick={() => void sendCode()}>{busy ? "Sending code…" : "Email me a six-digit code"}</button> : <form onSubmit={verifyCode}>
         <label htmlFor="activation-code">Six-digit code</label>
         <input id="activation-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} required />
         <button className="primary" type="submit" disabled={busy || code.length !== 6}>{busy ? "Verifying…" : "Verify and connect membership"}</button>
