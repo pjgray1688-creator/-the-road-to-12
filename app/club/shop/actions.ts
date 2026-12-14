@@ -9,9 +9,10 @@ import { searchStaffMemberRecords, type StaffMemberSearchResult } from "@/lib/cl
 import { adminSupabase } from "@/lib/supabase-admin";
 import { siteUrl } from "@/lib/site-url";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
-import { createStripeCommerceCheckoutSession, expireStripeCommerceCheckoutSession, retrieveStripeCommerceCheckoutSession, retrieveStripeCommercePaymentIntent } from "@/lib/stripe-commerce-provider";
+import { createStripeCommerceCheckoutSession, createStripePriceMatchCheckoutSession, expireStripeCommerceCheckoutSession, retrieveStripeCommerceCheckoutSession, retrieveStripeCommercePaymentIntent } from "@/lib/stripe-commerce-provider";
 import { memberCardEligibilityFailure } from "@/lib/member-shop-card-eligibility";
 import { validateStripeCommerceRecoveryEvidence } from "@/lib/stripe-commerce-recovery-evidence";
+import { isMadhouseSystemAdministrator } from "@/lib/club-system-administration";
 
 type Result = { ok: true; status: string; orderId: string } | { ok: false; error: string };
 function checkoutFailure(input: { organisationId: string; attemptId?: string }, error: unknown) {
@@ -69,6 +70,83 @@ export async function evaluateCommercePromotionsAction(input: { organisationId: 
     console.error("[club-shop] promotion evaluation exception", { operation: "club_evaluate_commerce_promotions", reference, organisationId: input.organisationId, locationId: input.locationId ?? null, itemCount: input.items.length, error: error instanceof Error ? error.message.slice(0, 300) : "unknown" });
     return { ok: false, error: `Price calculation unavailable — please retry. Ref: ${reference}` };
   }
+}
+
+export async function submitPriceMatchRequestAction(input: { organisationId: string; productId: string; variant?: string; retailerName: string; productUrl: string; totalPrice: string; additionalInformation?: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const value = await context(input.organisationId);
+    const totalMinor = parseMinorUnits(input.totalPrice);
+    if (!value || !input.productId || totalMinor === undefined || totalMinor <= 0 || input.retailerName.trim().length < 2 || input.retailerName.length > 120 || input.additionalInformation && input.additionalInformation.length > 1000) return { ok: false, error: "Check the product, retailer, total price and optional information." };
+    const url = new URL(input.productUrl);
+    if (url.protocol !== "https:" || url.href.length > 1000) return { ok: false, error: "Enter a secure direct link to the product." };
+    const { error } = await (await serverSupabase()).rpc("club_submit_price_match_request", {
+      p_organisation_id: value.organisation.id, p_product_id: input.productId,
+      p_variant: input.variant?.trim() ? { selected: input.variant.trim() } : {},
+      p_retailer_name: input.retailerName.trim(), p_product_url: url.href,
+      p_competitor_total_minor: totalMinor, p_additional_information: input.additionalInformation?.trim() || null,
+    });
+    if (error) return { ok: false, error: "Your request could not be submitted. Check the details and try again." };
+    revalidatePath("/club"); revalidatePath("/member-hub/shop");
+    return { ok: true };
+  } catch { return { ok: false, error: "Your request could not be submitted. Check the secure product link and try again." }; }
+}
+
+export async function decidePriceMatchRequestAction(input: { organisationId: string; requestId: string; decision: "approve" | "counter" | "decline"; price: string; competitorAvailable: boolean; explanation: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const value = await context(input.organisationId);
+    if (!value || !isMadhouseSystemAdministrator(value.userId, value.organisation.id)) return { ok: false, error: "Price match management is restricted." };
+    const priceMinor = input.decision === "decline" ? null : parseMinorUnits(input.price);
+    if (input.decision !== "decline" && (!priceMinor || priceMinor <= 0)) return { ok: false, error: "Enter a valid offer price." };
+    const { error } = await (await serverSupabase()).rpc("club_decide_price_match_request", { p_request_id: input.requestId, p_decision: input.decision, p_price_minor: priceMinor, p_competitor_available: input.competitorAvailable, p_explanation: input.explanation.trim() });
+    if (error) return { ok: false, error: "The request could not be updated. Refresh the page and try again." };
+    revalidatePath("/club"); revalidatePath("/club/price-matches"); revalidatePath("/member-hub/shop");
+    return { ok: true };
+  } catch { return { ok: false, error: "The request could not be updated." }; }
+}
+
+export async function decidePriceMatchRequestFormAction(formData: FormData) {
+  const result = await decidePriceMatchRequestAction({ organisationId: String(formData.get("organisationId") ?? ""), requestId: String(formData.get("requestId") ?? ""), decision: String(formData.get("decision") ?? "decline") as "approve" | "counter" | "decline", price: String(formData.get("price") ?? ""), competitorAvailable: formData.get("competitorAvailable") === "on", explanation: String(formData.get("explanation") ?? "") });
+  if (!result.ok) throw new Error(result.error);
+  revalidatePath("/club");
+}
+
+export async function beginApprovedPriceMatchCheckoutAction(input: { organisationId: string; requestId: string; locationId: string; idempotencyKey: string }): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  let attemptId = ""; let sessionId = "";
+  try {
+    const value = await context(input.organisationId);
+    if (!value || !input.requestId || !input.locationId || !input.idempotencyKey || input.idempotencyKey.length > 160) return { ok: false, error: "This approved offer is unavailable." };
+    const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser();
+    if (!user?.email || !user.email_confirmed_at) return { ok: false, error: "Sign in with a verified email to continue." };
+    const { data, error } = await client.rpc("club_begin_price_match_checkout", { p_request_id: input.requestId, p_location_id: input.locationId, p_idempotency_key: input.idempotencyKey });
+    if (error || !data || typeof data !== "object") return { ok: false, error: "This approved offer could not be used. It may have expired or already been redeemed." };
+    const payload = data as Record<string, unknown>; const order = payload.order as Record<string, unknown>; const attempt = payload.attempt as Record<string, unknown>;
+    attemptId = String(attempt.id ?? ""); const orderId = String(order.id ?? ""); const amountMinor = Number(payload.price_minor); const productName = String(payload.product_name ?? "");
+    if (!attemptId || !orderId || !Number.isSafeInteger(amountMinor) || amountMinor <= 0 || !productName) throw new Error("Invalid server checkout records");
+    const config = readStripeMerchantConfig("madhouse_products_services");
+    const checkout = await createStripePriceMatchCheckoutSession({ attemptId, orderId, requestId: input.requestId, userId: user.id, customerEmail: user.email, productName, amountMinor, currency: "GBP",
+      successUrl: `${siteUrl()}/member-hub/shop?org=${encodeURIComponent(value.organisation.id)}&payment=processing&attempt_id=${encodeURIComponent(attemptId)}`,
+      cancelUrl: `${siteUrl()}/member-hub/shop?org=${encodeURIComponent(value.organisation.id)}&payment=cancelled&attempt_id=${encodeURIComponent(attemptId)}` });
+    sessionId = checkout.id;
+    const admin = adminSupabase();
+    const bound = await admin.rpc("club_bind_stripe_commerce_account", { p_attempt_id: attemptId, p_account_id: config.accountId });
+    if (bound.error) throw new Error("Stripe account binding failed");
+    const stored = await admin.rpc("club_store_stripe_commerce_session", { p_attempt_id: attemptId, p_account_id: config.accountId, p_session_id: checkout.id, p_customer_id: typeof checkout.customer === "string" ? checkout.customer : checkout.customer?.id ?? null });
+    if (stored.error || !checkout.url) throw new Error("Stripe session linking failed");
+    return { ok: true, url: checkout.url };
+  } catch {
+    if (sessionId) { try { await expireStripeCommerceCheckoutSession(sessionId); } catch {} }
+    if (attemptId) { try { await adminSupabase().rpc("club_abort_stripe_commerce_attempt", { p_attempt_id: attemptId, p_reason: "Price-match checkout could not be linked" }); } catch {} }
+    return { ok: false, error: "Secure checkout could not be started. No payment was confirmed." };
+  }
+}
+
+export async function listMemberPriceMatchOffersAction(organisationId: string): Promise<Array<{ id: string; productName: string; variant: string; priceMinor: number; status: string }>> {
+  try {
+    const value = await context(organisationId); if (!value) return [];
+    const { data, error } = await (await serverSupabase()).rpc("club_list_member_price_match_offers", { p_organisation_id: value.organisation.id });
+    if (error || !Array.isArray(data)) return [];
+    return data.map((row: Record<string, unknown>) => ({ id: String(row.id), productName: String(row.product_name ?? "Product"), variant: typeof row.variant === "object" && row.variant ? String((row.variant as Record<string, unknown>).selected ?? "") : "", priceMinor: Number(row.price_minor), status: String(row.status) })).filter(row => Number.isSafeInteger(row.priceMinor) && row.priceMinor > 0);
+  } catch { return []; }
 }
 async function locationAuthorized(organisationId: string, locationId: string) { const client = await serverSupabase(); const { data, error } = await client.rpc("club_location_authorized", { p_organisation_id: organisationId, p_location_id: locationId }); return !error && data === true; }
 export async function purchaseAction(input: { organisationId: string; productId?: string; items?: Array<{ productId: string; quantity: number }>; locationId?: string; quantity?: number; payment: "balance" | "cash_box"; idempotencyKey?: string }): Promise<Result> {
