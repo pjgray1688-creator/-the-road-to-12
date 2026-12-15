@@ -13,6 +13,7 @@ test("acceptance recipient matching is exact, normalized, and rejects aliases no
   assert.equal(isMadhouseAcceptanceRecipient("TESTING@R12.LIVE", allowlist), true);
   assert.equal(isMadhouseAcceptanceRecipient("testing+2@r12.live", allowlist), false);
   assert.equal(isMadhouseAcceptanceRecipient("someone@example.com", allowlist), false);
+  assert.equal(isMadhouseAcceptanceRecipient("someone@example.com", "testing@r12.live,testing2@r12.live,someone@example.com"), false);
   assert.equal(isMadhouseAcceptanceRecipient(null, allowlist), false);
 });
 

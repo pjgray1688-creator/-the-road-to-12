@@ -22,7 +22,7 @@ with expected(migration_name, checksum) as (
     ('supabase/migrations/2026-12-15-madhouse-balance-card-split.sql','9b54b0aec0e070a6669ef2381a77b690eb4833c0bd76832e4003479f9ca3e6e3'),
     ('supabase/migrations/2026-12-16-madhouse-repeat-passes-and-card-balance.sql','9be6e538e35ba10f56f48586be358cd6901f06c707a1a0dfbff76ea9d8ed046f'),
     ('supabase/migrations/2026-12-14-production-madhouse-controlled-acceptance.sql','f835851432c950ef967e855e1c9c8c7a456dbc06d419c570a5ef24c18fc5e286'),
-    ('supabase/migrations/2026-12-15-production-madhouse-day-pass-acceptance.sql','4fe98f504ff096b071d546fd6e7db62c1bba7147d5d4e6d17c1de83f4c3bbc40')
+    ('supabase/migrations/2026-12-18-production-madhouse-day-pass-acceptance.sql','6410b1a0bb5ea0b5941e1f62847a816c9357c4a1c98068ee8f94413a37ee0611')
 ), checks(category, item, result, details) as (
   select 'migration', e.migration_name,
     case

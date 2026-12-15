@@ -87,11 +87,11 @@ declare v_definition text; v_old text; v_new text; v_count integer;
 begin
   v_definition:=pg_get_functiondef('public.club_guard_madhouse_acceptance_customer()'::regprocedure);
   v_old:='select enabled and expires_at>now\(\) into controlled from public\.club_madhouse_acceptance_control[[:space:]]+where organisation_id=new\.organisation_id;';
-  v_new:='select coalesce((select enabled and expires_at>now() from public.club_madhouse_acceptance_control where organisation_id=new.organisation_id),false) or exists(select 1 from public.club_madhouse_day_pass_acceptance_window w where w.organisation_id=new.organisation_id and w.recipient_email=normalized_email and w.enabled and w.expires_at>now()) into controlled;';
+  v_new:='select coalesce((select enabled and expires_at>now() from public.club_madhouse_acceptance_control where organisation_id=new.organisation_id),false) or exists(select 1 from public.club_madhouse_day_pass_acceptance_window w where w.organisation_id=new.organisation_id and w.recipient_email=normalized_email and w.enabled and w.expires_at>now()) or exists(select 1 from public.club_membership_join_requests j where j.organisation_id=new.organisation_id and j.customer_id=new.id and j.checkout_kind=''day_pass'' and j.upfront_amount_minor=500 and j.upfront_payment_state=''confirmed'' and not coalesce(j.stripe_initial_charge_reversed,false)) into controlled;';
   v_definition:=regexp_replace(v_definition,v_old,v_new,'g');
   if position('club_madhouse_day_pass_acceptance_window' in v_definition)=0 then raise exception 'Acceptance customer window was not installed'; end if;
   v_old:='not exists\([[:space:]]*select 1 from public\.club_madhouse_acceptance_recipients r[[:space:]]+where r\.organisation_id=new\.organisation_id[[:space:]]+and r\.active and r\.email=normalized_email\)';
-  v_new:='not exists(select 1 from public.club_madhouse_acceptance_recipients r where r.organisation_id=new.organisation_id and r.active and r.email=normalized_email) and not exists(select 1 from public.club_madhouse_day_pass_acceptance_window w where w.organisation_id=new.organisation_id and w.recipient_email=normalized_email and w.enabled and w.expires_at>now())';
+  v_new:='not exists(select 1 from public.club_madhouse_acceptance_recipients r where r.organisation_id=new.organisation_id and r.active and r.email=normalized_email) and not exists(select 1 from public.club_madhouse_day_pass_acceptance_window w where w.organisation_id=new.organisation_id and w.recipient_email=normalized_email and w.enabled and w.expires_at>now()) and not exists(select 1 from public.club_membership_join_requests j where j.organisation_id=new.organisation_id and j.customer_id=new.id and j.checkout_kind=''day_pass'' and j.upfront_amount_minor=500 and j.upfront_payment_state=''confirmed'' and not coalesce(j.stripe_initial_charge_reversed,false))';
   v_definition:=regexp_replace(v_definition,v_old,v_new,'g');
   if position('r.email=normalized_email) and not exists(select 1 from public.club_madhouse_day_pass_acceptance_window' in v_definition)=0 then raise exception 'Acceptance customer recipient guard was not extended'; end if;
   execute v_definition;
@@ -143,20 +143,20 @@ begin
   v_definition:=pg_get_functiondef('public.club_start_membership_joining(uuid,uuid,uuid,text,text,text,text,date,text,text,text,text,text,text,boolean,boolean,boolean,text,text)'::regprocedure);
   v_old:='v_fee_configured boolean:=false;';
   if position(v_old in v_definition)=0 then raise exception 'Unexpected joining RPC declaration; no patch made'; end if;
-  v_definition:=replace(v_definition,v_old,v_old||' v_acceptance_test boolean:=false;');
   v_old:='if v_auth.email is distinct from lower(btrim(p_email)) then raise exception ''Joining email must match the signed-in account'' using errcode=''42501''; end if;';
   if position(v_old in v_definition)=0 then raise exception 'Unexpected joining identity check; no patch made'; end if;
-  v_definition:=replace(v_definition,v_old,v_old||E'\n  v_acceptance_test:=public.club_madhouse_day_pass_acceptance_allowed(p_organisation_id,p_product_id,v_user);');
   v_old:='o.active and o.member_joinable;';
   if position(v_old in v_definition)=0 then raise exception 'Unexpected joining tenant gate; no patch made'; end if;
   v_definition:=replace(v_definition,v_old,'o.active and (o.member_joinable or public.club_madhouse_day_pass_acceptance_allowed(p_organisation_id,p_product_id,v_user));');
   v_old:='insert into public.club_customers(organisation_id,user_id,display_name,email,phone,status) values(p_organisation_id,v_user,btrim(p_first_name)||'' ''||btrim(p_last_name),v_auth.email,btrim(p_phone),''customer'') returning * into v_customer;';
-  v_new:='insert into public.club_customers(organisation_id,user_id,display_name,email,phone,status,acceptance_test) values(p_organisation_id,v_user,btrim(p_first_name)||'' ''||btrim(p_last_name),v_auth.email,btrim(p_phone),''customer'',v_acceptance_test) returning * into v_customer;';
+  -- The synthetic classification is applied only after signed Stripe success,
+  -- by the service-role fulfilment function. Authenticated signup cannot self-label.
+  v_new:='insert into public.club_customers(organisation_id,user_id,display_name,email,phone,status,acceptance_test) values(p_organisation_id,v_user,btrim(p_first_name)||'' ''||btrim(p_last_name),v_auth.email,btrim(p_phone),''customer'',false) returning * into v_customer;';
   if position(v_old in v_definition)=0 then raise exception 'Unexpected customer creation statement; no patch made'; end if;
   v_definition:=replace(v_definition,v_old,v_new);
   v_old:='update public.club_customers set display_name=';
   if position(v_old in v_definition)=0 then raise exception 'Unexpected customer update statement; no patch made'; end if;
-  v_definition:=replace(v_definition,v_old,'update public.club_customers set acceptance_test=acceptance_test or v_acceptance_test,display_name=');
+  v_definition:=replace(v_definition,v_old,'update public.club_customers set display_name=');
   execute v_definition;
 
   v_definition:=pg_get_functiondef('public.club_start_madhouse_public_joining_optional_home_location(uuid,uuid,uuid,text,text,text,text,date,text,text,text,text,text,text,boolean,boolean,boolean,text,text,text,text,text,text)'::regprocedure);
@@ -176,10 +176,54 @@ begin
   v_definition:=pg_get_functiondef('public.club_activate_verified_stripe_join(uuid)'::regprocedure);
   v_old:='insert into public.club_membership_holders(id,membership_id,organisation_id,user_id) values(gen_random_uuid(),m.id,r.organisation_id,r.user_id) on conflict do nothing;';
   if position(v_old in v_definition)=0 then raise exception 'Unexpected Stripe join holder assignment; no patch made'; end if;
-  v_definition:=replace(v_definition,v_old,v_old||E'\n  update public.club_memberships set acceptance_test=true where id=m.id and organisation_id=r.organisation_id and exists(select 1 from public.club_customers c where c.id=r.customer_id and c.organisation_id=r.organisation_id and c.acceptance_test);');
+  v_definition:=replace(v_definition,v_old,v_old||E'\n  update public.club_customers set acceptance_test=true where id=r.customer_id and organisation_id=r.organisation_id and lower(btrim(email))=''testing3@r12.live'' and r.checkout_kind=''day_pass'' and r.upfront_amount_minor=500 and p.currency=''GBP'' and r.stripe_subscription_id is null and m.ends_at=m.starts_at+interval ''1 day'' and exists(select 1 from public.club_madhouse_day_pass_acceptance_window w where w.organisation_id=r.organisation_id and w.recipient_email=''testing3@r12.live'');\n  update public.club_memberships set acceptance_test=true where id=m.id and organisation_id=r.organisation_id and exists(select 1 from public.club_customers c where c.id=r.customer_id and c.organisation_id=r.organisation_id and c.acceptance_test);');
   execute v_definition;
 end;
 $patch_activation$;
+
+-- Preserve the access-guard branch's privilege boundary: ordinary authenticated
+-- members cannot self-classify customers or alter synthetic membership status.
+create or replace function public.club_guard_madhouse_acceptance_classification()
+returns trigger language plpgsql security definer set search_path=pg_catalog,public as $$
+begin
+  if new.organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'
+     and new.acceptance_test
+     and auth.role()='authenticated'
+     and not public.club_capability_allowed(new.organisation_id,auth.uid(),'memberships.assign') then
+    raise exception 'Synthetic customer classification is restricted to authorised membership staff' using errcode='42501';
+  end if;
+  if new.acceptance_test and auth.role()='anon' then
+    raise exception 'Anonymous users cannot classify acceptance identities' using errcode='42501';
+  end if;
+  return new;
+end; $$;
+revoke all on function public.club_guard_madhouse_acceptance_classification() from public,anon,authenticated;
+drop trigger if exists club_guard_madhouse_acceptance_classification on public.club_customers;
+create trigger club_guard_madhouse_acceptance_classification before insert or update of acceptance_test
+on public.club_customers for each row execute function public.club_guard_madhouse_acceptance_classification();
+
+create or replace function public.club_guard_madhouse_acceptance_membership_privilege()
+returns trigger language plpgsql security definer set search_path=pg_catalog,public as $$
+begin
+  if new.organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb' and auth.role()='authenticated' then
+    if tg_op='INSERT' and new.acceptance_test
+       and not public.club_capability_allowed(new.organisation_id,auth.uid(),'memberships.assign') then
+      raise exception 'Synthetic membership creation is restricted to authorised membership staff' using errcode='42501';
+    elsif tg_op='UPDATE' and (old.acceptance_test or new.acceptance_test)
+       and (new.acceptance_test is distinct from old.acceptance_test or new.status is distinct from old.status)
+       and not public.club_capability_allowed(new.organisation_id,auth.uid(),'memberships.assign') then
+      raise exception 'Synthetic membership status is restricted to authorised membership staff' using errcode='42501';
+    end if;
+  end if;
+  if new.acceptance_test and auth.role()='anon' then
+    raise exception 'Anonymous users cannot create synthetic memberships' using errcode='42501';
+  end if;
+  return new;
+end; $$;
+revoke all on function public.club_guard_madhouse_acceptance_membership_privilege() from public,anon,authenticated;
+drop trigger if exists club_guard_madhouse_acceptance_membership_privilege on public.club_memberships;
+create trigger club_guard_madhouse_acceptance_membership_privilege before insert or update of acceptance_test,status
+on public.club_memberships for each row execute function public.club_guard_madhouse_acceptance_membership_privilege();
 
 -- Synthetic Day Pass purchase may receive only the catalogue-defined, verified
 -- one-day entitlement set. All other synthetic entitlement writes remain
@@ -243,6 +287,12 @@ begin
       and tgname='club_guard_madhouse_acceptance_access_credential' and not tgisinternal
       and pg_get_triggerdef(oid) ilike '%credential_type%' and pg_get_triggerdef(oid) ilike '%permanent%' and pg_get_triggerdef(oid) ilike '%status%') then
     raise exception 'Credential guard does not cover all credential mutations';
+  end if;
+  if not exists(select 1 from pg_trigger where tgrelid='public.club_customers'::regclass and tgname='club_guard_madhouse_acceptance_classification' and not tgisinternal)
+     or not exists(select 1 from pg_trigger where tgrelid='public.club_memberships'::regclass and tgname='club_guard_madhouse_acceptance_membership_privilege' and not tgisinternal)
+     or not exists(select 1 from pg_trigger where tgrelid='public.club_membership_billing_arrangements'::regclass and tgname='club_guard_madhouse_acceptance_arrangement' and not tgisinternal)
+     or not exists(select 1 from pg_trigger where tgrelid='public.club_membership_billing_obligations'::regclass and tgname='club_guard_madhouse_acceptance_obligation' and not tgisinternal) then
+    raise exception 'Synthetic classification, status, or recurring billing guards are incomplete';
   end if;
   if (select member_joinable from public.club_organisations where id='fa44592a-1593-4ad3-a621-63a4a4bcbceb') then
     raise exception 'General Madhouse joining must remain disabled';

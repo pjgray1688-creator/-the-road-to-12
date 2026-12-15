@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const migration = readFileSync("supabase/migrations/2026-12-15-production-madhouse-day-pass-acceptance.sql", "utf8");
+const migration = readFileSync("supabase/migrations/2026-12-18-production-madhouse-day-pass-acceptance.sql", "utf8");
 const action = readFileSync("app/club/join/actions.ts", "utf8");
 const page = readFileSync("app/join/[clubSlug]/page.tsx", "utf8");
 
@@ -21,8 +21,12 @@ test("Database permits only an authenticated exact £5 one-day GBP Madhouse prod
   assert.match(migration, /email_confirmed_at is not null[\s\S]*testing3@r12\.live/);
   assert.match(migration, /p\.price_minor=500 and p\.currency='GBP' and p\.duration_days=1 and p\.billing<>'recurring'/);
   assert.match(migration, /o\.active and \(o\.member_joinable or public\.club_madhouse_day_pass_acceptance_allowed/);
-  assert.match(migration, /v_acceptance_test boolean:=false/);
-  assert.match(migration, /acceptance_test=acceptance_test or v_acceptance_test/);
+  assert.match(migration, /acceptance_test\) values\([\s\S]*''customer'',false\) returning \* into v_customer/);
+  assert.match(migration, /update public\.club_customers set acceptance_test=true[\s\S]*r\.checkout_kind=''day_pass'' and r\.upfront_amount_minor=500/);
+  assert.match(migration, /club_guard_madhouse_acceptance_membership_privilege/);
+  assert.match(migration, /new\.status is distinct from old\.status/);
+  assert.match(migration, /club_guard_madhouse_acceptance_classification/);
+  assert.match(migration, /not public\.club_capability_allowed[\s\S]*memberships\.assign/);
 });
 
 test("Verified Stripe fulfilment records the Day Pass but cannot grant physical access or collections", () => {
