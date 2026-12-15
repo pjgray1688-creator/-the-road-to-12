@@ -6,10 +6,11 @@ This guide is for the verified Production project `the-road-to-12` (`app.r12.liv
 
 ### Tuesday ordering list
 
-1. Sign in as Peter or Keenan and open **Club → Shop → Supplier Orders**.
-2. The cycle rollover closes cycles whose cutoff is at or before the invocation and opens the next cycle with a cutoff the following Tuesday at 12:00 Europe/London. The order page itself shows all supplier demand and existing batches, rather than a cycle-filtered list. Batch creation groups outstanding, unbatched demand by supplier product, and includes only customer orders in `paid` or `fulfilled` state; the order status trigger cancels demand when a customer order is cancelled/refunded. Confirm the displayed cycle row and batch breakdown match that rule before ordering.
-3. Compare each row's product, flavour/variant/size, supplier SKU (when present), and aggregated quantity with the customer orders shown by opening the row. Do not order from an ambiguous or unmapped variant; export the list and resolve the mapping first.
-4. Existing `ordered`/`awaiting_delivery` demand and its batches remain visible as previously placed supplier orders; do not order them again. For each batch candidate, verify exact flavour/variant, size, supplier SKU and quantity. Quantity is the sum of each eligible outstanding customer demand row's `quantity_required`; received units are not subtracted until allocation changes its status. R12 does not place supplier orders. Record the supplier order reference against the batch in the app using its normal staff action.
+1. Sign in as Peter or Keenan and open [Supplier Orders](https://app.r12.live/club/shop/supplier-orders?org=fa44592a-1593-4ad3-a621-63a4a4bcbceb).
+2. Review **Current weekly ordering cycle** first. Active Sports' cutoff is Tuesday 12:00 Europe/London and the order date is Tuesday. Before noon, paid demand maps to today's cycle; after noon new demand maps to the next cycle. Prepared batches for today's order stay in today's section after the cutoff. The page separates later-cycle demand and earlier supplier batches.
+3. Check each line's exact product, flavour/variant, size, pack quantity, supplier SKU, available status, supplier cost ex VAT, VAT rate, and estimated order total against its customer/order lines. Export the order CSV for portal entry. Do not include any product with missing/ambiguous identity, missing supplier cost, or unclear availability without confirming it directly with Active Sports.
+4. Select **Prepare this Tuesday order** once. R12 groups paid/fulfilled, outstanding, unbatched customer demand by exact supplier variant. If a new paid order arrives while the weekly order is still an open draft, **Add new demand to this draft order** adds only the rows not already on that batch. Existing order rows are not duplicated. A placed or closed cycle will refuse late demand; the page tells staff to arrange any supplier-approved addition manually rather than create a second weekly order.
+5. Place the order yourself through the existing Active Sports supplier process. Enter the supplier confirmation reference in R12 before **Mark supplier order placed**. The reference locks the batch as ordered, and that demand moves out of the outstanding purchase list. R12 never places supplier orders.
 5. In the Vercel project `the-road-to-12`, inspect Functions logs for `/api/internal/active-sports-cycle-worker` at Tuesday 12:00 London. Its current response explicitly says supplier fetch is unconfigured: the cycle may roll over, but it does not fetch new data from Active Sports. Inspect the resulting list in the app before placing the evening order.
 
 ### Website integration authorization and minimum Peter configuration
@@ -24,7 +25,7 @@ The website terms and public material available to this audit do not expressly g
 - Whether category pagination is complete and how to discover newly listed products/categories.
 - A supplier contact for integration incidents. Active Sports lists `trade@activesportsnutrition.co.uk` and `01484 353588` on its public contact page.
 
-After written authorization and one verified authenticated sample, configure only the named Production secrets through Vercel **Project → Settings → Environment Variables**. Keep the authenticated session ephemeral. Use the existing catalogue importer/mapping and Active Sports scheduled workers; do not introduce an independent catalogue or scrape product pages through an intermediary. Until authorization, account access, stable variant identity, price/VAT rules and parser fixtures are confirmed, the safe state is last-known-good supplier data plus CSV fallback. A failed login, timeout, changed markup, empty page, or parser error must be a failed sync (retain prior values and raise a staff Action), never an out-of-stock update.
+After written authorization and one verified authenticated sample, configure only the named Production secrets through Vercel **Project → Settings → Environment Variables**. Keep the authenticated session ephemeral. Use the existing catalogue importer/mapping and Active Sports scheduled workers; do not introduce an independent catalogue or scrape product pages through an intermediary. Until authorization, account access, stable variant identity, price/VAT rules and parser fixtures are confirmed, the safe state is last-known-good supplier data plus CSV fallback. A failed login, timeout, changed markup, empty page, or parser error must be a failed sync (retain prior values), never an out-of-stock update. The new callback interface for failure notification is not yet connected to the homepage Actions feed.
 
 ### Worker and exception acceptance
 
@@ -36,6 +37,26 @@ After written authorization and one verified authenticated sample, configure onl
 ## Acceptance runs
 
 Use a named staff test account and test data. For any paid path, use the controlled payment workstream's one-off low-value test plan, test card or explicitly approved live test transaction, and refund immediately only if its plan says so. Never toggle broad payment collection as part of this checklist.
+
+## Direct Production acceptance URLs
+
+Use a Peter/Keenan or authorized staff account for Club operations and a separate member test account for member journeys. The `org` query is the Madhouse organisation context.
+
+- Staff supplier ordering: [Supplier Orders](https://app.r12.live/club/shop/supplier-orders?org=fa44592a-1593-4ad3-a621-63a4a4bcbceb)
+- Staff timetable and booking controls: [Classes](https://app.r12.live/club/classes?org=fa44592a-1593-4ad3-a621-63a4a4bcbceb)
+- Member timetable and booking: [Member Classes](https://app.r12.live/member-hub/classes)
+- Staff price-match review: [Price Matches](https://app.r12.live/club/price-matches?org=fa44592a-1593-4ad3-a621-63a4a4bcbceb)
+- Staff till and retail checkout: [Shop / Till](https://app.r12.live/club/shop?org=fa44592a-1593-4ad3-a621-63a4a4bcbceb&view=sell)
+- Member product browsing and apparel: [Member Shop](https://app.r12.live/member-hub/shop)
+- Staff Balance review: [Balance](https://app.r12.live/club/shop/balance?org=fa44592a-1593-4ad3-a621-63a4a4bcbceb)
+- Member Balance top-up: [Member Balance](https://app.r12.live/member-hub/shop)
+- Member Glow Zone: [Glow Zone](https://app.r12.live/glow-zone)
+- Staff Glow Zone operations: [Sunbeds](https://app.r12.live/club/sunbeds?org=fa44592a-1593-4ad3-a621-63a4a4bcbceb)
+- Staff customer order history: [Customer Orders](https://app.r12.live/club/orders?org=fa44592a-1593-4ad3-a621-63a4a4bcbceb)
+- Staff assignments/access: [Staff Operations](https://app.r12.live/club/staff-operations?org=fa44592a-1593-4ad3-a621-63a4a4bcbceb)
+- Technical permissions: [System Administration](https://app.r12.live/club/management/system-administration?org=fa44592a-1593-4ad3-a621-63a4a4bcbceb)
+
+For every paid flow, open and verify the selected merchant before payment, then wait for the matching signed webhook to record the completed transaction. A success redirect alone is not acceptance. Use test mode or the payment workstream's one-time owner test only. Do not use a member's card, enable general collections, or test physical Glow Zone/door activation.
 
 ### Classes and paid bookings
 

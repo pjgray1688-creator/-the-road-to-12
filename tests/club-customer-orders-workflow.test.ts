@@ -31,7 +31,11 @@ test("supplier consolidation groups exact supplier product variants and exposes 
   assert.match(supplierUi, /order_reference/);
   assert.match(supplierUi, /customer_name/);
   assert.match(supplierUi, /Prepare consolidated order/);
-  assert.match(supplierUi, /demand\.filter\(item=>item\.batch_id\)/);
+  assert.match(supplierUi, /demand\.filter\(item => item\.status === "outstanding" && item\.batch_id == null/);
+  assert.match(supplierUi, /Current weekly ordering cycle/);
+  assert.match(supplierUi, /Future cycle demand/);
+  assert.match(supplierUi, /Previous supplier batches/);
+  assert.match(supplierUi, /supplier confirmation reference/i);
   assert.match(migration, /d\.status='outstanding' and d\.batch_id is null and o\.status in \('paid','fulfilled'\)/);
   assert.match(migration, /values\(b\.id,line\.supplier_product_id,line\.quantity,line\.quantity,0\)/);
   assert.match(migration, /set batch_id=b\.id/);

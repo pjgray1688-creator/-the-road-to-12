@@ -8,6 +8,8 @@ export type SupplierSchedule = {
   deliveryEndWeekday?: number;
 };
 
+export type SupplierCycleBucket = "current" | "future" | "previous" | "unscheduled";
+
 const weekdayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 function localParts(date: Date, timezone: string) {
@@ -15,6 +17,35 @@ function localParts(date: Date, timezone: string) {
   const value = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
   const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(value("weekday"));
   return { weekday, date: new Date(Date.UTC(Number(value("year")), Number(value("month")) - 1, Number(value("day")))), minutes: Number(value("hour")) * 60 + Number(value("minute")) };
+}
+
+export function supplierLocalDate(date: Date, timezone: string) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+    const value = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+    const result = `${value("year")}-${value("month")}-${value("day")}`;
+    return /^\d{4}-\d{2}-\d{2}$/.test(result) ? result : undefined;
+  } catch { return undefined; }
+}
+
+export function supplierCycleOrderDate(cycleKey: string | null | undefined) {
+  const date = typeof cycleKey === "string" ? cycleKey.split(":").at(-1) : undefined;
+  return date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined;
+}
+
+export function supplierDemandCycleBucket(date: Date, schedule: SupplierSchedule | undefined): SupplierCycleBucket {
+  if (!schedule) return "unscheduled";
+  const today = supplierLocalDate(date, schedule.timezone);
+  const target = supplierCycleOrderDate(supplierCycleFor(date, schedule).key);
+  if (!today || !target) return "unscheduled";
+  return target === today ? "current" : target > today ? "future" : "previous";
+}
+
+export function supplierBatchCycleBucket(orderDate: string | null | undefined, cycleKey: string | null | undefined, date: Date, schedule: SupplierSchedule | undefined): SupplierCycleBucket {
+  const today = supplierLocalDate(date, schedule?.timezone ?? "Europe/London");
+  const target = (typeof orderDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(orderDate)) ? orderDate : supplierCycleOrderDate(cycleKey);
+  if (!today || !target) return "unscheduled";
+  return target === today ? "current" : target > today ? "future" : "previous";
 }
 
 export function supplierCycleFor(date: Date, schedule: SupplierSchedule) {
