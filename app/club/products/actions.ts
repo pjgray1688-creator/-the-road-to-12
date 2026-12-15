@@ -61,6 +61,16 @@ export async function updateActiveSportsStockActionForm(formData: FormData) {
   revalidatePath("/club"); revalidatePath("/club/supplier-exceptions");
 }
 
+export async function acknowledgeActiveSportsStockActionForm(formData: FormData) {
+  const organisationId=String(formData.get("organisationId") ?? ""); const actionId=String(formData.get("actionId") ?? "");
+  const note=String(formData.get("note") ?? "");
+  const client=await serverSupabase(); const {data:{user}}=await client.auth.getUser(); if(!user) throw new Error("Sign in required.");
+  const context=await resolveClubOrganisationContext(client,user.id,organisationId); if(!context||!(await resolveMadhouseSystemAdministratorContext(client,user,organisationId))) throw new Error("System Administration access required.");
+  const {error}=await client.rpc("club_acknowledge_active_sports_stock_action",{p_action_id:actionId,p_note:note});
+  if(error) throw new Error("Stock exception could not be acknowledged.");
+  revalidatePath("/club"); revalidatePath("/club/supplier-exceptions");
+}
+
 export async function reconcileActiveSportsAction(input: { organisationId: string; csv: string; fileName: string; revision?: string; confirm?: boolean; duplicateChoices?: Record<string, number> }) {
   console.info("[supplier-import] reconcileActiveSportsAction entered", { organisationId: input.organisationId, confirm: input.confirm === true });
   const client = await serverSupabase();

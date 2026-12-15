@@ -3,6 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 
 const migration=readFileSync(new URL("../supabase/migrations/2026-12-16-madhouse-active-sports-cycle-exceptions.sql",import.meta.url),"utf8");
+const acknowledgement=readFileSync(new URL("../supabase/migrations/2026-12-17-madhouse-active-sports-exception-acknowledgement.sql",import.meta.url),"utf8");
 const vercel=JSON.parse(readFileSync(new URL("../vercel.json",import.meta.url),"utf8")) as {crons:Array<{path:string;schedule:string}>};
 const route=readFileSync(new URL("../app/club/supplier-exceptions/page.tsx",import.meta.url),"utf8");
 const importer=readFileSync(new URL("../components/club-supplier-pricing.tsx",import.meta.url),"utf8");
@@ -27,4 +28,17 @@ test("supplier exceptions come from manual imports, deduplicate by demand and re
  assert.match(route,/Agreed alternative product/);
  assert.match(home,/supplier stock \$\{stockActionCount === 1 \? "exception" : "exceptions"\} need action/);
  assert.doesNotMatch(migration,/send.*email|stripe.*charge|cancel.*order|issue.*refund/i);
+});
+
+test("staff can acknowledge an exception once while it stays open until resolved",()=>{
+ assert.match(acknowledgement,/acknowledged_at timestamptz/);
+ assert.match(acknowledgement,/where id=p_action_id[\s\S]*status='open' for update/);
+ assert.match(acknowledgement,/first_ack:=a\.acknowledged_at is null/);
+ assert.match(acknowledgement,/event_type='acknowledged'/);
+ assert.match(acknowledgement,/acknowledged_by_email/);
+ assert.match(acknowledgement,/grant execute on function public\.club_acknowledge_active_sports_stock_action\(uuid,text\) to authenticated/);
+ assert.match(route,/Acknowledge exception/);
+ assert.match(route,/This remains open until staff resolve it/);
+ assert.match(readFileSync(new URL("../app/club/products/actions.ts",import.meta.url),"utf8"),/club_acknowledge_active_sports_stock_action/);
+ assert.doesNotMatch(acknowledgement,/send.*email|stripe.*charge|cancel.*order|issue.*refund|insert into public\.club_orders/i);
 });

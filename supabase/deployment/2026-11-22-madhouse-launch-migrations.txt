@@ -188,3 +188,4 @@ supabase/migrations/2026-12-15-madhouse-finance-membership-cash-history.sql
 supabase/migrations/2026-12-14-madhouse-system-administrator-database-guard.sql
 supabase/migrations/2026-12-15-madhouse-price-match-workflow.sql
 supabase/migrations/2026-12-16-madhouse-active-sports-cycle-exceptions.sql
+supabase/migrations/2026-12-17-madhouse-active-sports-exception-acknowledgement.sql
