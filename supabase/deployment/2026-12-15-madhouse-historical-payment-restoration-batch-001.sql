@@ -585,15 +585,18 @@ begin
         and (t.id is null or t.membership_id is distinct from e.target_id
           or m.ends_at is null or m.ends_at<(e.metadata->>'new_membership_expiry')::timestamptz
           or (coalesce((e.metadata->>'shared_contract_paid_through_updated')::boolean,false)
-            and not exists(select 1 from public.club_membership_shared_contracts sc
+            and not exists (
+              select 1 from public.club_membership_shared_contracts sc
               where sc.organisation_id=v_org and sc.membership_id=e.target_id
-                and sc.paid_through_date>=(((e.metadata->>'coverage_end')::timestamptz at time zone 'Europe/London')::date)))
+                and sc.paid_through_date>=(e.metadata->>'coverage_end_local_date')::date
+            )
+          )
+        )
     ) then
       raise exception 'Previously applied Batch 001 evidence no longer matches linked payments or membership validity; manual review required';
     end if;
-    select count(*)::integer into v_invitation_eligible
-      from jsonb_array_elements(public.club_preview_madhouse_member_activation_invitations(v_org)->'members') x
-      where x->>'state'='eligible' and coalesce((x->>'sendable')::boolean,false);
+    select coalesce((public.club_preview_madhouse_member_activation_invitations(v_org)->>'eligible_count')::integer,0)
+      into v_invitation_eligible;
     insert into _mh_batch_result values
       ('Memberships restored',45,'Batch 001 was already applied; no records changed on this retry.'),
       ('Provider payment associations',45,'Existing imported GoCardless rows remain linked; no new financial transaction was inserted.'),
@@ -690,7 +693,7 @@ begin
        and t.provider_transaction_reference=c.provider_transaction_reference
       where t.id is null or t.provider_status<>'paid_out' or t.currency<>'GBP'
         or t.amount_minor is distinct from c.latest_payment_amount_minor
-        or t.membership_id is not null or t.reconciliation_state not in ('unmatched','ambiguous')
+        or t.membership_id is not null or t.reconciliation_state not in ('unmatched','ambiguous','matched')
         or t.customer_id is distinct from (c.latest_payment_evidence->>'customer_id')::uuid
         or t.charge_date is null
         or (t.charge_date::timestamp at time zone 'Europe/London') is distinct from (c.latest_payment_evidence->>'paid_at')::timestamptz
@@ -709,7 +712,7 @@ begin
                   (c.latest_payment_evidence->>'paid_at')::timestamptz)
             or (later.provider_status in ('charged_back','refunded','partially_refunded')
                 and coalesce(later.charge_date::timestamp at time zone 'Europe/London',later.provider_created_at)<=
-                  (c.latest_payment_evidence->>'paid_at')::timestamptz))))
+                  (c.latest_payment_evidence->>'paid_at')::timestamptz)))
       or coalesce((c.latest_payment_evidence->>'latest_collection_failure_at')::timestamptz,'-infinity'::timestamptz)>
           coalesce((c.latest_payment_evidence->>'latest_success_at')::timestamptz,'-infinity'::timestamptz)
       or coalesce((c.latest_payment_evidence->>'latest_reversal_at')::timestamptz,'-infinity'::timestamptz)>
@@ -728,7 +731,7 @@ begin
   where t.organisation_id=v_org and t.provider_type=c.provider_type
     and t.provider_account_key=c.provider_account_key
     and t.provider_transaction_reference=c.provider_transaction_reference
-    and t.membership_id is null and t.reconciliation_state in ('unmatched','ambiguous');
+    and t.membership_id is null and t.reconciliation_state in ('unmatched','ambiguous','matched');
   get diagnostics v_payment_links=row_count;
   if v_payment_links<>45 then raise exception 'Expected 45 existing payment rows to link, updated %; transaction rolled back',v_payment_links; end if;
 
@@ -759,7 +762,9 @@ begin
       'provider_account_key',c.provider_account_key,'provider_transaction_reference',c.provider_transaction_reference,
       'customer_id',c.latest_payment_evidence->>'customer_id','amount_minor',c.latest_payment_amount_minor,
       'currency','GBP','paid_at',c.latest_payment_evidence->>'paid_at',
-      'coverage_end',c.proposed_paid_through,'match_confidence',c.match_confidence,
+      'coverage_end',c.proposed_paid_through,
+      'coverage_end_local_date',(c.proposed_paid_through at time zone 'Europe/London')::date,
+      'match_confidence',c.match_confidence,
       'previous_membership_expiry',c.current_membership_expiry,
       'new_membership_expiry',greatest(c.current_membership_expiry,c.proposed_membership_expiry),
       'shared_contract_paid_through_updated',exists(select 1 from public.club_membership_shared_contracts sc
