@@ -26,8 +26,8 @@ test("Glow Zone finance reporting uses an organisation and capability guarded pr
 test("finance headline shows the known verified subtotal and retains diagnostics", async () => {
   const page = await read("app/club/payments/page.tsx");
   assert.match(page, /R12_FINANCE_READ_FAILED/);
-  assert.match(page, /Total successful provider payments/);
-  assert.match(page, /Total business income/);
+  assert.match(page, /Recorded customer payments/);
+  assert.match(page, /Classified revenue/);
   assert.match(page, /Franchise income/);
   assert.match(page, /provisional historical membership classification/);
   assert.match(page, /Classification and date exceptions/);
@@ -46,7 +46,7 @@ test("Glow Zone is a headline KPI and is excluded from commerce income without a
   assert.match(page, /GoCardless chargebacks/);
   assert.match(page, /goCardlessChargebackMinor/);
   assert.doesNotMatch(page, /Glow Zone sales · Products &amp; Services/);
-  assert.match(page, /title: "Total business income"/);
+  assert.match(page, /title: "Classified revenue"/);
   assert.match(page, /\{!attemptsOnly \? <>.*club-profile-grid club-finance-kpis.*cards\.map\(card=>/s);
   assert.doesNotMatch(page, /Glow Zone sales are unavailable because their secure report did not load/);
   assert.match(styles, /\.club-finance-kpis>section\{min-width:0\}/);

@@ -1033,7 +1033,7 @@ body:has(.club-desktop-shell-active) .club-desktop-mobile-identity{display:none!
 .club-page .club-finance-stock-values small{font-size:10px;color:#aaa0b5}
 .club-page .club-finance-stock-values strong{font-size:16px;line-height:1.2;overflow-wrap:anywhere}
 .club-page .club-finance-kpi-title + .club-finance-kpi-value{margin-top:0}
-.club-page .club-finance-breakdowns{grid-template-columns:minmax(0,1.35fr) minmax(320px,.85fr)}
+.club-page .club-finance-breakdowns{grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:100%;gap:14px}
 .club-page .club-finance-kpi .club-finance-metric-detail>summary,.club-page .club-finance-stock-card .club-finance-metric-detail>summary{min-height:34px;color:#d7cce2}
 .club-page .club-finance-reconcile-actions a.secondary,.club-page .club-finance-export{color:#f4edfa!important;border-color:#78658b}
 @media(max-width:1050px){.club-page .club-finance-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}

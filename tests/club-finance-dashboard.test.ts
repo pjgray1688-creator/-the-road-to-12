@@ -64,7 +64,7 @@ test("Finance reads the imported Stripe provider ledger through a finance-gated 
   const page=readFileSync("app/club/payments/page.tsx","utf8");
   assert.match(page,/rpc\("club_list_stripe_finance_transactions"/);
   assert.match(page,/Imported Stripe activity/);
-  assert.match(page,/Total successful provider payments/);
+  assert.match(page,/Recorded customer payments/);
   assert.match(page,/Unlinked Stripe payments remain provisional historical Franchise membership/);
   const correction=readFileSync("supabase/migrations/2026-12-14-madhouse-finance-classification-acceptance.sql","utf8");
   assert.match(correction,/club_capability_allowed\(p_organisation_id,auth\.uid\(\),'finance\.view'\)/);
