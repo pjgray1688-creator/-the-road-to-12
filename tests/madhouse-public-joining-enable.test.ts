@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { isMadhousePublicJoiningTestRecipient, madhousePublicJoiningEnabled, madhousePublicJoiningMode, madhousePublicJoiningOrganisationId } from "../lib/madhouse-public-joining";
+import { isMadhousePublicJoiningTestRecipient, madhousePublicJoiningAcceptanceOnly, madhousePublicJoiningEnabled, madhousePublicJoiningMode, madhousePublicJoiningOrganisationId } from "../lib/madhouse-public-joining";
 
 test("Madhouse public joining is gated and uses the configured tenant by environment", () => {
   assert.equal(madhousePublicJoiningEnabled({ NODE_ENV: "production", VERCEL_ENV: "production", MADHOUSE_PUBLIC_JOINING_ENABLED: "true" }), false);
@@ -26,6 +26,17 @@ test("isolated joining recipient allowlist is explicit and case-insensitive", ()
   assert.equal(isMadhousePublicJoiningTestRecipient("qa@example.test", {}), false);
 });
 
+test("Production acceptance mode is exact-recipient, exact-tenant, and Day Pass only", () => {
+  const acceptance = { NODE_ENV: "production", VERCEL_ENV: "production", NEXT_PUBLIC_SUPABASE_URL: "https://fesbwmpmxeqvkqkhigod.supabase.co", R12_MADHOUSE_PUBLIC_JOINING_ACCEPTANCE_ENABLED: "true", R12_MADHOUSE_PUBLIC_JOINING_ACCEPTANCE_RECIPIENT: "testing3@r12.live" } as const;
+  assert.equal(madhousePublicJoiningAcceptanceOnly(acceptance), true);
+  assert.equal(madhousePublicJoiningEnabled(acceptance), true);
+  assert.equal(madhousePublicJoiningAcceptanceOnly({ ...acceptance, R12_MADHOUSE_PUBLIC_JOINING_ACCEPTANCE_RECIPIENT: "testing2@r12.live" }), false);
+  assert.equal(madhousePublicJoiningAcceptanceOnly({ ...acceptance, VERCEL_ENV: "preview", NEXT_PUBLIC_SUPABASE_URL: "https://cpfmddinellyohjcyefu.supabase.co" }), false);
+  assert.equal(madhousePublicJoiningAcceptanceOnly({ ...acceptance, NEXT_PUBLIC_SUPABASE_URL: "https://other-prod.supabase.co" }), false);
+  assert.equal(madhousePublicJoiningAcceptanceOnly({ ...acceptance, MADHOUSE_PUBLIC_JOINING_ENABLED: "true" }), false);
+  assert.equal(madhousePublicJoiningEnabled({ ...acceptance, MADHOUSE_PUBLIC_JOINING_ENABLED: "true" }), true);
+});
+
 test("Madhouse OTP uses the verified Madhouse sender identity and dedicated SMTP profile", () => {
   const route = readFileSync("app/api/public/madhouse/join/otp/route.ts", "utf8");
   const actions = readFileSync("app/club/join/actions.ts", "utf8");
@@ -36,10 +47,18 @@ test("Madhouse OTP uses the verified Madhouse sender identity and dedicated SMTP
   assert.match(route, /senderName: "Madhouse Gym"/);
   assert.match(route, /replyTo: \{ address: "contact@madhousegym\.online", name: "Madhouse Gym" \}/);
   assert.match(actions, /club_start_madhouse_public_joining/);
+  assert.match(actions, /madhousePublicJoiningAcceptanceOnly\(\).*MADHOUSE_DAY_PASS_ACCEPTANCE_RECIPIENT/);
+  assert.match(actions, /context\.checkout_kind !== "day_pass"[\s\S]*context\.upfront_amount_minor !== 500/);
+  assert.match(actions, /Direct Debit and recurring collection are disabled during Day Pass acceptance/);
   assert.match(actions, /membershipTermsVersion !== publicMadhouseAgreement\.version/);
   assert.match(actions, /madhousePublicJoiningMode\(\) === "production" && configuredMode !== "live"/);
   assert.match(actions, /organisation\.id !== madhousePublicJoiningOrganisationId\(\)/);
-  const unavailable = page.indexOf('if (slug === "madhouse-gym" && !madhousePublicJoiningEnabled()) return <AppShell');
-  assert.ok(unavailable > 0 && unavailable < page.indexOf('supabase.rpc("club_list_joinable_memberships"'));
+  assert.match(page, /acceptanceOnly && !acceptanceUserAllowed/);
+  assert.match(page, /product\.priceMinor === 500 && product\.durationDays === 1/);
   assert.match(page, /Online joining is currently unavailable/);
+});
+
+test("Production joining OTP is restricted to the one acceptance recipient", () => {
+  const route = readFileSync("app/api/public/madhouse/join/otp/route.ts", "utf8");
+  assert.match(route, /madhousePublicJoiningAcceptanceOnly\(\) && email !== MADHOUSE_DAY_PASS_ACCEPTANCE_RECIPIENT/);
 });

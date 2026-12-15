@@ -12,14 +12,17 @@ with expected(migration_name, checksum) as (
   values
     ('supabase/migrations/2026-12-14-madhouse-finance-classification-acceptance.sql','01e544440208115495302164783f24a6dd837b3412a7f60308f752a374b6e91a'),
     ('supabase/migrations/2026-12-15-madhouse-finance-actual-transaction-dates.sql','905461ca421438069729e1c85cea8dae65d91cf956ec0887266351715e38e088'),
+    ('supabase/migrations/2026-12-15-madhouse-finance-membership-cash-history.sql','ffb3facbaf516e9d186c866967a044b9edba58e6bf49a395165d472a0e17befe'),
     ('supabase/migrations/2026-12-14-madhouse-system-administrator-database-guard.sql','987ccd4d2f4ffb53b17c67ae28352ebaec591a4f1b003d8538f7d479c6b50251'),
     ('supabase/migrations/2026-12-15-madhouse-price-match-workflow.sql','31a987829d1b387cf5c1a43195a562299ecd4d7a42c46eb24fd3c8e65c555357'),
     ('supabase/migrations/2026-12-16-madhouse-active-sports-cycle-exceptions.sql','58f10d6030ead4c3c0d2f971377a95c38dd0b1e8f2ff0ef4ced83f6244fe06f3'),
+    ('supabase/migrations/2026-12-17-madhouse-active-sports-exception-acknowledgement.sql','28f787941f5d1bc091092fe64d1e9cba90e905a12a7464183e2408b769019595'),
     ('supabase/migrations/2026-12-14-madhouse-pass-confirmation-venues.sql','90a43021edbbe8424cbb954ce9be7e3bc21cfd333ac03f87f0ce016ba33518c3'),
     ('supabase/migrations/2026-12-14-madhouse-health-screening-documents.sql','cca31bcc2bf4588811c22596980670c17ebc1be0c32cf02157b84d563a909473'),
     ('supabase/migrations/2026-12-15-madhouse-balance-card-split.sql','9b54b0aec0e070a6669ef2381a77b690eb4833c0bd76832e4003479f9ca3e6e3'),
     ('supabase/migrations/2026-12-16-madhouse-repeat-passes-and-card-balance.sql','9be6e538e35ba10f56f48586be358cd6901f06c707a1a0dfbff76ea9d8ed046f'),
-    ('supabase/migrations/2026-12-14-production-madhouse-controlled-acceptance.sql','f835851432c950ef967e855e1c9c8c7a456dbc06d419c570a5ef24c18fc5e286')
+    ('supabase/migrations/2026-12-14-production-madhouse-controlled-acceptance.sql','f835851432c950ef967e855e1c9c8c7a456dbc06d419c570a5ef24c18fc5e286'),
+    ('supabase/migrations/2026-12-15-production-madhouse-day-pass-acceptance.sql','4fe98f504ff096b071d546fd6e7db62c1bba7147d5d4e6d17c1de83f4c3bbc40')
 ), checks(category, item, result, details) as (
   select 'migration', e.migration_name,
     case

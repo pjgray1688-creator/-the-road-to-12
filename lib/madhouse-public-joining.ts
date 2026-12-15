@@ -2,10 +2,28 @@ export const MADHOUSE_PUBLIC_JOINING_TEST_PROJECT_REF = "cpfmddinellyohjcyefu";
 export const MADHOUSE_PUBLIC_JOINING_TEST_ORGANISATION_ID = "59a3cef9-13ce-4ce3-b231-8011d3c678d4";
 export const MADHOUSE_PRODUCTION_ORGANISATION_ID = "fa44592a-1593-4ad3-a621-63a4a4bcbceb";
 
-type JoiningEnvironment = Partial<Pick<NodeJS.ProcessEnv, "MADHOUSE_PUBLIC_JOINING_ENABLED" | "MADHOUSE_PUBLIC_JOINING_TEST_RECIPIENTS" | "NODE_ENV" | "VERCEL_ENV" | "NEXT_PUBLIC_SUPABASE_URL">>;
+type JoiningEnvironment = Partial<Pick<NodeJS.ProcessEnv, "MADHOUSE_PUBLIC_JOINING_ENABLED" | "MADHOUSE_PUBLIC_JOINING_TEST_RECIPIENTS" | "R12_MADHOUSE_PUBLIC_JOINING_ACCEPTANCE_ENABLED" | "R12_MADHOUSE_PUBLIC_JOINING_ACCEPTANCE_RECIPIENT" | "NODE_ENV" | "VERCEL_ENV" | "NEXT_PUBLIC_SUPABASE_URL">>;
+export const MADHOUSE_DAY_PASS_ACCEPTANCE_RECIPIENT = "testing3@r12.live";
 
 export function madhousePublicJoiningRequested(env: JoiningEnvironment = process.env) {
-  return env.MADHOUSE_PUBLIC_JOINING_ENABLED === "true";
+  return env.MADHOUSE_PUBLIC_JOINING_ENABLED === "true" || env.R12_MADHOUSE_PUBLIC_JOINING_ACCEPTANCE_ENABLED === "true";
+}
+
+/** Production-only, one-person Day Pass acceptance. This never enables general joining. */
+export function madhousePublicJoiningAcceptanceOnly(env: JoiningEnvironment = process.env) {
+  return madhousePublicJoiningMode(env) === "production"
+    && env.MADHOUSE_PUBLIC_JOINING_ENABLED !== "true"
+    && env.R12_MADHOUSE_PUBLIC_JOINING_ACCEPTANCE_ENABLED === "true"
+    && env.R12_MADHOUSE_PUBLIC_JOINING_ACCEPTANCE_RECIPIENT?.trim().toLowerCase() === MADHOUSE_DAY_PASS_ACCEPTANCE_RECIPIENT
+    && isProductionSupabase(env);
+}
+
+function isProductionSupabase(env: JoiningEnvironment) {
+  try {
+    const url = new URL(env.NEXT_PUBLIC_SUPABASE_URL ?? "");
+    return url.protocol === "https:" && !url.username && !url.password && !url.port && url.pathname === "/" && !url.search && !url.hash
+      && url.hostname.toLowerCase() === "fesbwmpmxeqvkqkhigod.supabase.co";
+  } catch { return false; }
 }
 
 export function madhousePublicJoiningMode(env: JoiningEnvironment = process.env): "preview" | "production" | "local" | null {
@@ -21,6 +39,7 @@ export function madhousePublicJoiningOrganisationId(env: JoiningEnvironment = pr
 }
 
 export function madhousePublicJoiningEnabled(env: JoiningEnvironment = process.env) {
+  if (madhousePublicJoiningAcceptanceOnly(env)) return true;
   if (!madhousePublicJoiningRequested(env)) return false;
   try {
     const url = new URL(env.NEXT_PUBLIC_SUPABASE_URL ?? "");

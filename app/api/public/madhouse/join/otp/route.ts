@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createHmac, randomUUID } from "node:crypto";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { deliverNotification } from "@/lib/notification-provider";
-import { isMadhousePublicJoiningTestRecipient, madhousePublicJoiningEnabled, madhousePublicJoiningMode } from "@/lib/madhouse-public-joining";
+import { MADHOUSE_DAY_PASS_ACCEPTANCE_RECIPIENT, isMadhousePublicJoiningTestRecipient, madhousePublicJoiningAcceptanceOnly, madhousePublicJoiningEnabled, madhousePublicJoiningMode } from "@/lib/madhouse-public-joining";
 import { authPasswordIssueMessage, validateAuthPassword } from "@/lib/auth-password-policy";
 
 const json = (body: object, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -25,6 +25,7 @@ export async function POST(request: Request) {
     return json({ error: !validEmail(email) || !firstName || firstName.length > 80 || !lastName || lastName.length > 80 ? "Check your name and email address." : authPasswordIssueMessage(passwordIssue) }, 400);
   }
   if (madhousePublicJoiningMode() === "preview" && !isMadhousePublicJoiningTestRecipient(email)) return json({ error: "This isolated joining flow accepts authorised test recipients only." }, 403);
+  if (madhousePublicJoiningAcceptanceOnly() && email !== MADHOUSE_DAY_PASS_ACCEPTANCE_RECIPIENT) return json({ error: "This controlled acceptance is restricted to the authorised test recipient." }, 403);
   if (process.env.R12_EMAIL_PROVIDER !== "smtp") return json({ error: "Madhouse email verification is unavailable until the approved email sender is configured." }, 503);
   try {
     const admin = adminSupabase();

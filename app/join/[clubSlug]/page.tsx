@@ -10,7 +10,7 @@ import styles from "./join.module.css";
 import { membershipRuleSummary } from "@/lib/madhouse-catalogue";
 import { autoLinkVerifiedMadhouseMember } from "@/lib/madhouse-auto-link";
 import { MadhousePublicJoin } from "@/components/madhouse-public-join";
-import { madhousePublicJoiningEnabled, madhousePublicJoiningOrganisationId } from "@/lib/madhouse-public-joining";
+import { MADHOUSE_DAY_PASS_ACCEPTANCE_RECIPIENT, madhousePublicJoiningAcceptanceOnly, madhousePublicJoiningEnabled, madhousePublicJoiningOrganisationId } from "@/lib/madhouse-public-joining";
 import { readMadhouseMembershipAgreement } from "@/lib/madhouse-membership-agreement";
 import { authVerificationHref } from "@/lib/auth-return";
 
@@ -26,7 +26,19 @@ export default async function GymJoinPage({ params, searchParams }: { params: Pr
     </Surface>
   </AppShell>;
   const supabase = await serverSupabase();
-  const [{ data: orgs }, { data: { user } }] = await Promise.all([supabase.rpc("club_list_joinable_organisations"), supabase.auth.getUser()]);
+  const { data: { user } } = await supabase.auth.getUser();
+  const acceptanceOnly = slug === "madhouse-gym" && madhousePublicJoiningAcceptanceOnly();
+  const acceptanceUserAllowed = Boolean(user?.email_confirmed_at && user.email?.trim().toLowerCase() === MADHOUSE_DAY_PASS_ACCEPTANCE_RECIPIENT);
+  if (slug === "madhouse-gym" && acceptanceOnly && !acceptanceUserAllowed) return <AppShell className={`module-page ${styles.joinPage}`}>
+    <Image className={styles.availabilityLogo} src="/club-branding/madhouse-club-wide.png" alt="Madhouse Gym" width={1200} height={240} priority />
+    <PageHeader title="Online joining is currently unavailable" description="Madhouse is not accepting new online memberships at the moment. Please check back soon." />
+    <Surface className={styles.choiceSurface}>
+      <h2>Already a Madhouse member?</h2>
+      <p>Link your existing membership to your verified R12 account to see your membership and access details.</p>
+      <Link className={styles.actionPrimary} href="/member-hub/link">Link my existing membership <span aria-hidden="true">→</span></Link>
+    </Surface>
+  </AppShell>;
+  const { data: orgs } = await supabase.rpc("club_list_joinable_organisations");
   const org = (Array.isArray(orgs) ? orgs as Array<{ id: string; name: string; slug: string }> : []).find(item => item.slug === slug);
   if (!org) notFound();
   if (org.slug === "madhouse-gym" && madhousePublicJoiningEnabled() && org.id !== madhousePublicJoiningOrganisationId()) notFound();
@@ -50,7 +62,13 @@ export default async function GymJoinPage({ params, searchParams }: { params: Pr
     ? { id: screeningValue.id, version: String(screeningValue.version ?? ""), title: String(screeningValue.title ?? ""), questions: screeningValue.questions.filter((q): q is { key: string; text: string } => Boolean(q && typeof q === "object" && typeof (q as { key?: unknown }).key === "string" && typeof (q as { text?: unknown }).text === "string")), declarationId: String(screeningValue.declaration_id), sourceReference: String(screeningValue.source_reference ?? ""), storageAllowed: screeningValue.encrypted_answer_storage_enabled === true }
     : undefined;
   if (org.slug === "madhouse-gym" && madhousePublicJoiningEnabled()) {
-    const publicProducts = productRows.filter(product => !/family/i.test(product.name));
+    const publicProducts = productRows.filter(product => acceptanceOnly
+      ? product.priceMinor === 500 && product.durationDays === 1 && product.checkoutKind !== "monthly_recurring" && !/family/i.test(product.name)
+      : !/family/i.test(product.name));
+    if (acceptanceOnly && publicProducts.length !== 1) return <AppShell className={`module-page ${styles.joinPage}`}>
+      <Image className={styles.availabilityLogo} src="/club-branding/madhouse-club-wide.png" alt="Madhouse Gym" width={1200} height={240} priority />
+      <PageHeader title="Day Pass acceptance is unavailable" description="The approved £5 Day Pass is not available in the current Production catalogue. No payment can be started." />
+    </AppShell>;
     const publicSearch = await searchParams;
     const current = stateResult.data && typeof stateResult.data === "object" ? stateResult.data as Record<string, unknown> : null;
     const currentState = current && (!publicSearch?.request_id || current.id === publicSearch.request_id) ? {

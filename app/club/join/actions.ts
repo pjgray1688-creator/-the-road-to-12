@@ -10,7 +10,7 @@ import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
 import { assertMadhouseStripeEnvironment } from "@/lib/madhouse-payment-safety";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { serverSupabase } from "@/lib/supabase-server";
-import { MADHOUSE_PRODUCTION_ORGANISATION_ID, MADHOUSE_PUBLIC_JOINING_TEST_ORGANISATION_ID, isMadhousePublicJoiningTestRecipient, madhousePublicJoiningEnabled, madhousePublicJoiningMode, madhousePublicJoiningOrganisationId, madhousePublicJoiningRequested } from "@/lib/madhouse-public-joining";
+import { MADHOUSE_DAY_PASS_ACCEPTANCE_RECIPIENT, MADHOUSE_PRODUCTION_ORGANISATION_ID, MADHOUSE_PUBLIC_JOINING_TEST_ORGANISATION_ID, isMadhousePublicJoiningTestRecipient, madhousePublicJoiningAcceptanceOnly, madhousePublicJoiningEnabled, madhousePublicJoiningMode, madhousePublicJoiningOrganisationId, madhousePublicJoiningRequested } from "@/lib/madhouse-public-joining";
 import { readMadhouseMembershipAgreement, readMadhousePrivacyNoticeUrl } from "@/lib/madhouse-membership-agreement";
 import { madhouseCustomerEmailAvailable } from "@/lib/notification-provider";
 import { encryptReadinessAnswers, healthAnswerEncryptionReady, validReadinessAnswers } from "@/lib/madhouse-health-screening";
@@ -80,6 +80,9 @@ export async function startClubJoiningAction(input: JoinDetails): Promise<Joinin
       if (organisations.error || organisation?.slug !== "madhouse-gym" || organisation.id !== madhousePublicJoiningOrganisationId()) return { ok: false, error: "This Madhouse joining environment is not configured for this organisation." };
       if (madhousePublicJoiningMode() === "preview" && !isMadhousePublicJoiningTestRecipient(user.email)) {
         return { ok: false, error: "This isolated joining flow accepts authorised test recipients only." };
+      }
+      if (madhousePublicJoiningAcceptanceOnly() && user.email.trim().toLowerCase() !== MADHOUSE_DAY_PASS_ACCEPTANCE_RECIPIENT) {
+        return { ok: false, error: "This controlled acceptance is restricted to the authorised test account." };
       }
       if (!madhouseCustomerEmailAvailable()) return { ok: false, error: "Madhouse confirmation email is not ready, so online joining is temporarily unavailable." };
       publicMadhouseAgreement = readMadhouseMembershipAgreement();
@@ -316,8 +319,31 @@ async function storeProviderResource(input: { requestId: string; provider: "stri
 export async function startJoinCardCheckoutAction(requestId: string): Promise<ProviderActionResult> {
   try {
     if (madhousePublicJoiningRequested() && !madhousePublicJoiningEnabled()) throw new Error("Madhouse joining is unavailable until this environment is configured.");
+    if (madhousePublicJoiningAcceptanceOnly()) {
+      const supabase = await serverSupabase();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user?.email_confirmed_at || user.email?.trim().toLowerCase() !== MADHOUSE_DAY_PASS_ACCEPTANCE_RECIPIENT) {
+        throw new Error("This controlled acceptance is restricted to the authorised test account.");
+      }
+    }
     if (!process.env.STRIPE_FRANCHISE_SECRET_KEY) throw new Error("Madhouse Franchise Stripe checkout is not configured");
     let context = await prepareProvider(requestId, "stripe");
+    if (madhousePublicJoiningAcceptanceOnly() && (context.organisation_slug !== "madhouse-gym" || context.checkout_kind !== "day_pass"
+      || context.upfront_amount_minor !== 500 || context.first_period_minor !== 500 || context.joining_fee_minor !== 0
+      || context.currency.toUpperCase() !== "GBP")) {
+      throw new Error("Controlled acceptance permits only the £5 Madhouse Day Pass. No checkout was started.");
+    }
+    if (madhousePublicJoiningAcceptanceOnly()) {
+      const supabase = await serverSupabase();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error("Sign in to the authorised Day Pass acceptance account.");
+      const gate = await adminSupabase().rpc("club_madhouse_day_pass_acceptance_allowed", {
+        p_organisation_id: madhousePublicJoiningOrganisationId(),
+        p_product_id: context.membership_product_id,
+        p_user_id: user.id,
+      });
+      if (gate.error || gate.data !== true) throw new Error("The controlled Day Pass acceptance window is closed. No checkout was started.");
+    }
     let stripeConfig = readStripeMerchantConfig("madhouse_franchise");
     assertMadhouseStripeMode(context.organisation_slug, stripeConfig.mode);
     if (context.stripe_account_id && context.stripe_account_id !== stripeConfig.accountId) {
@@ -365,6 +391,7 @@ function assertMadhouseStripeMode(organisationSlug: string, configuredMode: stri
 
 export async function startJoinDirectDebitAction(requestId: string): Promise<ProviderActionResult> {
   try {
+    if (madhousePublicJoiningAcceptanceOnly()) throw new Error("Direct Debit and recurring collection are disabled during Day Pass acceptance.");
     const supabase = await serverSupabase();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) throw new Error("Sign in to continue with Direct Debit setup.");
