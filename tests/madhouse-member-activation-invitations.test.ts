@@ -7,6 +7,7 @@ import { renderNotification } from "../lib/notification-templates";
 const migration = readFileSync(new URL("../supabase/migrations/2027-02-12-madhouse-member-self-service-activation-invitations.sql", import.meta.url), "utf8");
 const actions = readFileSync(new URL("../app/club/members/activation/actions.ts", import.meta.url), "utf8");
 const worker = readFileSync(new URL("../app/api/internal/notification-worker/route.ts", import.meta.url), "utf8");
+const deliveryMode = readFileSync(new URL("../lib/madhouse-acceptance.ts", import.meta.url), "utf8");
 const claim = readFileSync(new URL("../supabase/migrations/2026-11-19-club-auto-link-verified-imported-members.sql", import.meta.url), "utf8");
 const access = readFileSync(new URL("../supabase/migrations/2026-12-04-member-pin-qr-access-pass.sql", import.meta.url), "utf8");
 
@@ -88,14 +89,14 @@ test("hash-only tokens are single-invitation bound; outbox has explicit delivery
   assert.match(migration, /create trigger club_sync_madhouse_member_invitation_delivery_state[\s\S]*after update of state/);
   assert.match(migration, /set status='expired',updated_at=now\(\) where id=i\.id/);
   assert.match(migration, /set status='exception',failure_code='identity_changed'/);
-  assert.match(worker, /R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED/);
+  assert.match(deliveryMode, /R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED/);
   assert.match(worker, /p_include_madhouse_member_invitations: includeMadhouseInvitations/);
   assert.match(worker, /club_get_madhouse_member_activation_delivery_context/);
 });
 
 test("management sending requires explicit confirmation and worker configuration; member flow keeps Glow verification separate", () => {
   assert.match(actions, /\["owner", "gym_admin"\]/);
-  assert.match(actions, /R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED/);
+  assert.match(actions, /madhouseInvitationDeliveryMode\(\)/);
   assert.match(actions, /notificationTransportAvailable\(\)/);
   assert.match(actions, /nudgeNotificationWorker\(\)/);
   const rendered = renderNotification({ templateKey: "madhouse_member_invitation", payload: {

@@ -7,6 +7,7 @@ import { resolveClubOperationalContext } from "@/lib/club-server-context";
 import { validInvitationSecret } from "@/lib/madhouse-member-invitation-token";
 import { notificationTransportAvailable } from "@/lib/notification-provider";
 import { serverSupabase } from "@/lib/supabase-server";
+import { madhouseInvitationDeliveryMode } from "@/lib/madhouse-acceptance";
 
 const MADHOUSE_ORGANISATION_ID = "fa44592a-1593-4ad3-a621-63a4a4bcbceb";
 
@@ -25,7 +26,7 @@ export default async function MadhouseMemberActivationPage({ searchParams }: { s
   const preview = !previewError && previewData && typeof previewData === "object"
     ? previewData as { members?: Array<{ id: string; customer_id: string; display_name: string; masked_email: string; eligibility: string; state: string; sendable: boolean; invite_id?: string | null; invite_expires_at?: string | null }>; eligible_count?: number; counts?: Record<string, number> }
     : undefined;
-  const deliveryReady = process.env.R12_MADHOUSE_MEMBER_INVITATIONS_ENABLED === "true"
+  const deliveryReady = madhouseInvitationDeliveryMode().enabled
     && validInvitationSecret(process.env.R12_MADHOUSE_MEMBER_INVITATION_TOKEN_SECRET)
     && Boolean(process.env.R12_NOTIFICATION_WORKER_SECRET?.trim() || process.env.CRON_SECRET?.trim())
     && notificationTransportAvailable();
