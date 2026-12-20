@@ -17,6 +17,26 @@ begin
   if to_regprocedure('public.club_capability_allowed(uuid,uuid,text)') is null then
     raise exception 'Canonical Club capability evaluator is missing';
   end if;
+  if to_regprocedure('public.club_location_authorized(uuid,uuid)') is null
+     or to_regprocedure('extensions.pgp_sym_decrypt(bytea,text)') is null
+     or exists(
+       select 1 from (values
+         ('club_customers','id'),('club_customers','organisation_id'),('club_customers','user_id'),('club_customers','display_name'),('club_customers','email'),('club_customers','status'),('club_customers','created_at'),('club_customers','preferred_location_id'),
+         ('club_members','organisation_id'),('club_members','user_id'),('club_members','preferred_location_id'),
+         ('club_memberships','id'),('club_memberships','organisation_id'),('club_memberships','product_id'),('club_memberships','status'),('club_memberships','starts_at'),('club_memberships','ends_at'),
+         ('club_products','id'),('club_products','organisation_id'),('club_products','name'),
+         ('club_membership_holders','membership_id'),('club_membership_holders','organisation_id'),('club_membership_holders','customer_id'),('club_membership_holders','user_id'),
+         ('club_membership_billing_arrangements','organisation_id'),('club_membership_billing_arrangements','membership_id'),('club_membership_billing_arrangements','customer_id'),('club_membership_billing_arrangements','payment_method_family'),('club_membership_billing_arrangements','provider_authority_state'),
+         ('club_membership_billing_obligations','id'),('club_membership_billing_obligations','organisation_id'),('club_membership_billing_obligations','membership_id'),('club_membership_billing_obligations','customer_id'),('club_membership_billing_obligations','user_id'),('club_membership_billing_obligations','state'),('club_membership_billing_obligations','amount_minor'),('club_membership_billing_obligations','next_due_at'),('club_membership_billing_obligations','failure_reason'),
+         ('club_locations','id'),('club_locations','organisation_id'),('club_locations','active'),
+         ('club_access_credentials','organisation_id'),('club_access_credentials','customer_id'),('club_access_credentials','credential_type'),('club_access_credentials','permanent'),('club_access_credentials','status'),('club_access_credentials','secret_ciphertext'),('club_access_credentials','valid_from'),('club_access_credentials','valid_until'),('club_access_credentials','created_at'),
+         ('club_access_keyring','singleton'),('club_access_keyring','key_material'),
+         ('club_audit_events','organisation_id'),('club_audit_events','actor_user_id'),('club_audit_events','actor_role'),('club_audit_events','action'),('club_audit_events','target_type'),('club_audit_events','target_id'),('club_audit_events','metadata')
+       ) required(table_name,column_name)
+       where not exists(select 1 from information_schema.columns c where c.table_schema='public' and c.table_name=required.table_name and c.column_name=required.column_name)
+     ) then
+    raise exception 'Madhouse operations, venue permission, or credential schema prerequisites are missing';
+  end if;
 end $$;
 
 create or replace function public.club_get_madhouse_operations_dashboard(p_organisation_id uuid)
@@ -45,7 +65,14 @@ begin
           o.amount_minor,o.next_due_at,o.failure_reason
         from public.club_membership_billing_obligations o
         left join public.club_customers c on c.id=o.customer_id and c.organisation_id=o.organisation_id
+        left join public.club_members staff_scope_member on staff_scope_member.organisation_id=o.organisation_id and staff_scope_member.user_id=o.user_id
         where o.organisation_id=p_organisation_id and o.state in ('failed','grace','retry_scheduled','overdue')
+          and o.next_due_at>=now()-interval '7 days' and o.next_due_at<=now()
+          and ((coalesce(c.preferred_location_id,staff_scope_member.preferred_location_id) is null
+                and public.club_has_active_role(p_organisation_id,array['owner','gym_admin']))
+            or exists(select 1 from public.club_locations permitted_location
+              where permitted_location.organisation_id=p_organisation_id and permitted_location.id=coalesce(c.preferred_location_id,staff_scope_member.preferred_location_id)
+                and permitted_location.active and public.club_location_authorized(p_organisation_id,permitted_location.id)))
         order by o.id,o.next_due_at
       ) x
     ),'[]'::jsonb) else '[]'::jsonb end,
@@ -57,6 +84,9 @@ begin
       left join public.club_customers c on c.id=a.customer_id and c.organisation_id=a.organisation_id
       where a.organisation_id=p_organisation_id
         and a.payment_method_family='recurring_card' and a.provider_authority_state='expired'
+        and ((c.preferred_location_id is null and public.club_has_active_role(p_organisation_id,array['owner','gym_admin']))
+          or exists(select 1 from public.club_locations permitted_location where permitted_location.organisation_id=p_organisation_id
+            and permitted_location.id=c.preferred_location_id and permitted_location.active and public.club_location_authorized(p_organisation_id,permitted_location.id)))
     ),'[]'::jsonb) else '[]'::jsonb end,
     'expired_direct_debits',case when can_finance then coalesce((
       select jsonb_agg(jsonb_build_object('membership_id',a.membership_id,'customer_id',a.customer_id,
@@ -66,6 +96,9 @@ begin
       left join public.club_customers c on c.id=a.customer_id and c.organisation_id=a.organisation_id
       where a.organisation_id=p_organisation_id and a.payment_method_family='direct_debit'
         and a.provider_authority_state in ('cancelled','expired','failed','replaced')
+        and ((c.preferred_location_id is null and public.club_has_active_role(p_organisation_id,array['owner','gym_admin']))
+          or exists(select 1 from public.club_locations permitted_location where permitted_location.organisation_id=p_organisation_id
+            and permitted_location.id=c.preferred_location_id and permitted_location.active and public.club_location_authorized(p_organisation_id,permitted_location.id)))
     ),'[]'::jsonb) else '[]'::jsonb end,
     'expired_memberships',coalesce((
       select jsonb_agg(jsonb_build_object('membership_id',m.id,'customer_id',c.id,
@@ -78,6 +111,9 @@ begin
         and ((h.customer_id is not null and h.customer_id=c.id) or (h.user_id is not null and h.user_id=c.user_id))
       where m.organisation_id=p_organisation_id and m.status='active'
         and m.ends_at is not null and m.ends_at<=now()
+        and ((c.preferred_location_id is null and public.club_has_active_role(p_organisation_id,array['owner','gym_admin']))
+          or exists(select 1 from public.club_locations permitted_location where permitted_location.organisation_id=p_organisation_id
+            and permitted_location.id=c.preferred_location_id and permitted_location.active and public.club_location_authorized(p_organisation_id,permitted_location.id)))
     ),'[]'::jsonb),
     'new_customers',coalesce((
       select jsonb_agg(jsonb_build_object('customer_id',c.id,'display_name',c.display_name,
@@ -85,6 +121,9 @@ begin
         order by c.created_at desc
       ) from public.club_customers c
       where c.organisation_id=p_organisation_id and c.status='member' and c.created_at>=now()-interval '14 days'
+        and ((c.preferred_location_id is null and public.club_has_active_role(p_organisation_id,array['owner','gym_admin']))
+          or exists(select 1 from public.club_locations permitted_location where permitted_location.organisation_id=p_organisation_id
+            and permitted_location.id=c.preferred_location_id and permitted_location.active and public.club_location_authorized(p_organisation_id,permitted_location.id)))
     ),'[]'::jsonb),
     'unlinked_current_members',coalesce((
       select jsonb_agg(jsonb_build_object('membership_id',m.id,'customer_id',c.id,
@@ -97,6 +136,9 @@ begin
         and ((h.customer_id is not null and h.customer_id=c.id) or (h.user_id is not null and h.user_id=c.user_id))
       where m.organisation_id=p_organisation_id and m.status='active'
         and m.starts_at<=now() and (m.ends_at is null or m.ends_at>now()) and c.user_id is null
+        and ((c.preferred_location_id is null and public.club_has_active_role(p_organisation_id,array['owner','gym_admin']))
+          or exists(select 1 from public.club_locations permitted_location where permitted_location.organisation_id=p_organisation_id
+            and permitted_location.id=c.preferred_location_id and permitted_location.active and public.club_location_authorized(p_organisation_id,permitted_location.id)))
     ),'[]'::jsonb)
   ) into result;
   return result;
@@ -165,6 +207,10 @@ begin
         where replace(cfg,' ','')='search_path=pg_catalog,public')
       from pg_proc p where p.oid='public.club_reveal_existing_member_access_credentials(uuid,uuid)'::regprocedure) then
     raise exception 'Madhouse operations function security configuration failed postflight';
+  end if;
+  if position('o.next_due_at>=now()-interval ''7 days'' and o.next_due_at<=now()' in pg_get_functiondef('public.club_get_madhouse_operations_dashboard(uuid)'::regprocedure))=0
+     or position('club_location_authorized(p_organisation_id,permitted_location.id)' in pg_get_functiondef('public.club_get_madhouse_operations_dashboard(uuid)'::regprocedure))=0 then
+    raise exception 'Seven-day arrears window or venue permission filtering failed postflight';
   end if;
 end $$;
 

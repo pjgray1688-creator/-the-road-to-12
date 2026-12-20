@@ -30,6 +30,9 @@ test("operations dashboard exposes only capability-authorised, tenant-scoped que
   const migration = read("../supabase/migrations/2026-12-20-madhouse-club-operations-dashboard-and-credential-view.sql");
   assert.match(migration, /to_regprocedure\('public\.club_capability_allowed\(uuid,uuid,text\)'\)/);
   assert.match(migration, /club_capability_allowed\(p_organisation_id,auth\.uid\(\),'members\.view'\)/);
+  assert.match(migration, /o\.next_due_at>=now\(\)-interval '7 days' and o\.next_due_at<=now\(\)/);
+  assert.match(migration, /club_location_authorized\(p_organisation_id,permitted_location\.id\)/);
+  assert.match(migration, /Madhouse operations, venue permission, or credential schema prerequisites are missing/);
   assert.match(migration, /can_finance:=public\.club_capability_allowed\(p_organisation_id,auth\.uid\(\),'payments\.take'\)/);
   assert.match(migration, /where o\.organisation_id=p_organisation_id/);
   assert.match(migration, /payment_method_family='recurring_card' and a\.provider_authority_state='expired'/);
@@ -37,7 +40,7 @@ test("operations dashboard exposes only capability-authorised, tenant-scoped que
   assert.match(migration, /revoke all on function public\.club_get_madhouse_operations_dashboard\(uuid\) from public,anon/);
   assert.match(migration, /grant execute on function public\.club_get_madhouse_operations_dashboard\(uuid\) to authenticated/);
   const overview = read("../app/club/page.tsx");
-  for (const label of ["Membership arrears and failed payments", "Expired recurring cards", "Cancelled or expired Direct Debits", "Expired memberships", "Newly registered members", "Current members without an R12 account"]) assert.ok(overview.includes(label), `missing overview queue: ${label}`);
+  for (const label of ["Payments overdue in the last seven days", "Expired recurring cards", "Cancelled or expired Direct Debits", "Expired memberships", "Newly registered members", "Current members without an R12 account"]) assert.ok(overview.includes(label), `missing overview queue: ${label}`);
   assert.match(overview, /club\/members\/customer\/\$\{encodeURIComponent\(row\.customer_id\)\}/);
   assert.match(overview, /key === "expired_memberships" \? "&status=lapsed"/);
   assert.match(read("../app/club/members/page.tsx"), /new Set\(\["all", "active", "lapsed"/);

@@ -11,8 +11,14 @@ begin
      or to_regclass('public.club_membership_billing_obligations') is null
      or to_regclass('public.club_membership_billing_payments') is null
      or to_regclass('public.club_membership_billing_provider_events') is null
+     or to_regclass('public.club_membership_payment_access_suspensions') is null
      or to_regclass('public.club_entitlement_grants') is null
      or to_regclass('public.club_membership_shared_contracts') is null
+     or to_regclass('public.club_stripe_membership_events') is null
+     or to_regclass('public.club_membership_join_requests') is null
+     or to_regclass('public.club_paypal_pay_in_3_orders') is null
+     or to_regclass('public.club_member_import_rows') is null
+     or to_regclass('public.club_product_entitlements') is null
      or to_regclass('public.club_audit_events') is null
      or to_regprocedure('public.club_next_membership_billing_due(timestamptz,text)') is null
      or to_regprocedure('public.club_fixed_term_end(timestamptz,integer,text)') is null then
@@ -22,7 +28,12 @@ begin
      or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_memberships' and column_name='ended_at')
      or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_obligations' and column_name='coverage_end_at')
      or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_obligations' and column_name='provider_status')
-     or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_payments' and column_name='provider_event_key') then
+     or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_obligations' and column_name='coverage_start_at')
+     or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_payments' and column_name='provider_event_key')
+     or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_payment_access_suspensions' and column_name='obligation_id')
+     or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_payment_access_suspensions' and column_name='active')
+     or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_shared_contracts' and column_name='paid_through_date')
+     or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_stripe_membership_events' and column_name='provider_event_key') then
     raise exception 'Membership coverage integrity columns do not match the reviewed schema';
   end if;
 end;

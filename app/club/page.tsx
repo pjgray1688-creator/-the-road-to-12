@@ -110,7 +110,7 @@ export default async function ClubPage({ searchParams }: { searchParams?: Promis
     const operationPeople = (rows: Array<Record<string, unknown>>) => [...new Map(rows.filter(row => typeof row.customer_id === "string").map(row => [String(row.customer_id), { name: typeof row.display_name === "string" ? row.display_name : "Member", href: memberHref(row) }])).values()].slice(0, 3);
     if (context.navigation.members && operationsResult.error) operationAttention.push({ label: "Member operations summary unavailable", detail: "Open the members directory", href: `/club/members?org=${encodeURIComponent(context.organisation.id)}` });
     for (const [key, label, destination] of [
-      ["failed_payments", "Membership arrears and failed payments", `/club/membership-billing?org=${encodeURIComponent(context.organisation.id)}`],
+      ["failed_payments", "Payments overdue in the last seven days", `/club/membership-billing?org=${encodeURIComponent(context.organisation.id)}`],
       ["expired_cards", "Expired recurring cards", `/club/membership-billing?org=${encodeURIComponent(context.organisation.id)}`],
       ["expired_direct_debits", "Cancelled or expired Direct Debits", `/club/membership-billing?org=${encodeURIComponent(context.organisation.id)}`],
     ] as const) {

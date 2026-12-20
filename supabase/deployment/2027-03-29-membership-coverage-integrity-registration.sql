@@ -4,7 +4,7 @@ begin;
 do $register_membership_coverage$
 declare
   v_name constant text:='supabase/migrations/2027-03-29-production-madhouse-membership-coverage-integrity.sql';
-  v_checksum constant text:='771d4d099f7c64079f85fc1e392060d3955590a45a8e21b86afcb98cb45c28a4';
+  v_checksum constant text:='f5f9a4cca57eb102acd42e6029c754c4c08228ff0ef3c3bea297f33aa4d5afbd';
   v_existing text;
 begin
   if to_regclass('public.r12_schema_migrations') is null
@@ -23,7 +23,7 @@ begin
     raise exception 'Membership coverage migration checksum mismatch';
   end if;
   insert into public.r12_schema_migrations(migration_name,checksum,source,note)
-    values(v_name,v_checksum,'manual-forward-release','Replay-safe settled provider payments advance recurring membership coverage')
+    values(v_name,v_checksum,'manual-forward-release','Replay-safe settled provider payments advance recurring membership coverage; schema preflight checks installed reversal, suspension, household, import, and fixed-term dependencies')
     on conflict(migration_name) do nothing;
 end;
 $register_membership_coverage$;
