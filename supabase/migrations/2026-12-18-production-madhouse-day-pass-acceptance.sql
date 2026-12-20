@@ -27,12 +27,32 @@ begin
     raise exception 'Controlled Day Pass acceptance prerequisites are missing';
   end if;
   if to_regprocedure('public.club_refresh_holder_access_projection()') is null
-     or to_regprocedure('public.club_refresh_grant_access_projection()') is null then
-    raise exception 'Synthetic access projection guard migration is missing';
+     or to_regprocedure('public.club_refresh_grant_access_projection()') is null
+     or to_regprocedure('public.club_ensure_person_access_credentials(uuid,uuid)') is null
+     or to_regprocedure('public.club_ensure_person_access_credentials_acceptance_base(uuid,uuid)') is null
+     or not exists(select 1 from pg_trigger where tgrelid='public.club_access_credentials'::regclass and tgname='club_guard_madhouse_acceptance_access_credential' and tgfoid='public.club_guard_madhouse_acceptance_access_credential()'::regprocedure and not tgisinternal) then
+    raise exception 'Synthetic access credential protection chain is missing';
   end if;
-  if regexp_count(pg_get_functiondef('public.club_refresh_holder_access_projection()'::regprocedure),'if[[:space:]]+not[[:space:]]+coalesce\(r\.acceptance_test,false\)[[:space:]]+then[[:space:]]+perform[[:space:]]+public\.club_ensure_person_access_credentials\(r\.organisation_id,r\.id\);')<>1
-     or regexp_count(pg_get_functiondef('public.club_refresh_grant_access_projection()'::regprocedure),'if[[:space:]]+not[[:space:]]+coalesce\(r\.acceptance_test,false\)[[:space:]]+then[[:space:]]+perform[[:space:]]+public\.club_ensure_person_access_credentials\(r\.organisation_id,r\.id\);')<>1 then
-    raise exception 'Synthetic access projection no longer skips permanent credential issuance';
+  if regexp_count(pg_get_functiondef('public.club_refresh_holder_access_projection()'::regprocedure),'perform[[:space:]]+public\.club_ensure_person_access_credentials\(r\.organisation_id,r\.id\);')<>1
+     or regexp_count(pg_get_functiondef('public.club_refresh_grant_access_projection()'::regprocedure),'perform[[:space:]]+public\.club_ensure_person_access_credentials\(r\.organisation_id,r\.id\);')<>1 then
+    raise exception 'Access projections no longer call the protected credential helper';
+  end if;
+  if position('c.acceptance_test' in pg_get_functiondef('public.club_ensure_person_access_credentials(uuid,uuid)'::regprocedure))=0
+     or position('synthetic_acceptance_test' in pg_get_functiondef('public.club_ensure_person_access_credentials(uuid,uuid)'::regprocedure))=0
+     or regexp_count(pg_get_functiondef('public.club_ensure_person_access_credentials(uuid,uuid)'::regprocedure),'''pin''[[:space:]]*,[[:space:]]*null')<>1
+     or regexp_count(pg_get_functiondef('public.club_ensure_person_access_credentials(uuid,uuid)'::regprocedure),'''qrToken''[[:space:]]*,[[:space:]]*null')<>1
+     or regexp_count(pg_get_functiondef('public.club_ensure_person_access_credentials(uuid,uuid)'::regprocedure),'''pinCredentialId''[[:space:]]*,[[:space:]]*null')<>1
+     or regexp_count(pg_get_functiondef('public.club_ensure_person_access_credentials(uuid,uuid)'::regprocedure),'''qrCredentialId''[[:space:]]*,[[:space:]]*null')<>1
+     or position('club_ensure_person_access_credentials_acceptance_base(p_organisation_id,p_customer_id)' in pg_get_functiondef('public.club_ensure_person_access_credentials(uuid,uuid)'::regprocedure))=0
+     or has_function_privilege('anon','public.club_ensure_person_access_credentials(uuid,uuid)','execute')
+     or has_function_privilege('authenticated','public.club_ensure_person_access_credentials(uuid,uuid)','execute')
+     or has_function_privilege('anon','public.club_ensure_person_access_credentials_acceptance_base(uuid,uuid)','execute')
+     or has_function_privilege('authenticated','public.club_ensure_person_access_credentials_acceptance_base(uuid,uuid)','execute')
+     or position('c.acceptance_test' in pg_get_functiondef('public.club_guard_madhouse_acceptance_access_credential()'::regprocedure))=0
+     or position('Synthetic acceptance members cannot receive physical access credentials' in pg_get_functiondef('public.club_guard_madhouse_acceptance_access_credential()'::regprocedure))=0
+     or has_function_privilege('anon','public.club_guard_madhouse_acceptance_access_credential()','execute')
+     or has_function_privilege('authenticated','public.club_guard_madhouse_acceptance_access_credential()','execute') then
+    raise exception 'Synthetic access helper behavior or restricted permissions are not installed';
   end if;
   if exists(select 1 from public.club_organisations where id='fa44592a-1593-4ad3-a621-63a4a4bcbceb' and member_joinable) then
     raise exception 'General Madhouse joining is already open; controlled acceptance refuses this state';

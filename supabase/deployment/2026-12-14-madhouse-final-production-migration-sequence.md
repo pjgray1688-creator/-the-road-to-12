@@ -10,7 +10,7 @@ The Git migration diff from the Production baseline contains exactly two new mig
 | Order | Delta migration | Dependency | SHA-256 |
 |---:|---|---|---|
 | 1 | `supabase/migrations/2026-12-17-madhouse-active-sports-exception-acknowledgement.sql` | Existing Active Sports cycle exception schema | `28f787941f5d1bc091092fe64d1e9cba90e905a12a7464183e2408b769019595` |
-| 2 | `supabase/migrations/2026-12-18-production-madhouse-day-pass-acceptance.sql` | Existing joining, Stripe fulfilment and two-recipient acceptance migrations; whitespace-tolerant unique guards; synthetic customer marked before holder triggers and membership before entitlement allocation | `97a2b2999865efc14723ed4f6c5bc290bb5cb0dde860f6a2c81efd1fcd7aba5c` |
+| 2 | `supabase/migrations/2026-12-18-production-madhouse-day-pass-acceptance.sql` | Existing joining, Stripe fulfilment and two-recipient acceptance migrations; whitespace-tolerant unique guards; installed restricted credential helper plus mutation trigger verified; synthetic customer marked before holder triggers and membership before entitlement allocation | `2cfa04e9abc9e9fc261c058dec2b5c1c714553056ec55e13df4f6f4356726ca4` |
 
 ## Production SQL order
 

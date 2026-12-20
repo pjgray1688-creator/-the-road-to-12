@@ -40,9 +40,26 @@ with checks(check_name,passed,details) as (
         < position('insert into public.club_entitlement_grants' in pg_get_functiondef('public.club_activate_verified_stripe_join(uuid)'::regprocedure)),
       'Confirmed one-day synthetic customer is marked before holder/access projection; membership marker follows holder creation and precedes product entitlements'),
     ('synthetic holder/grant projection credential guard',to_regprocedure('public.club_refresh_holder_access_projection()') is not null and to_regprocedure('public.club_refresh_grant_access_projection()') is not null
-      and regexp_count(pg_get_functiondef('public.club_refresh_holder_access_projection()'::regprocedure),'if[[:space:]]+not[[:space:]]+coalesce\(r\.acceptance_test,false\)[[:space:]]+then[[:space:]]+perform[[:space:]]+public\.club_ensure_person_access_credentials\(r\.organisation_id,r\.id\);')=1
-      and regexp_count(pg_get_functiondef('public.club_refresh_grant_access_projection()'::regprocedure),'if[[:space:]]+not[[:space:]]+coalesce\(r\.acceptance_test,false\)[[:space:]]+then[[:space:]]+perform[[:space:]]+public\.club_ensure_person_access_credentials\(r\.organisation_id,r\.id\);')=1,
-      'Holder and gym-access grant projections skip permanent PIN/QR issuance for synthetic customers'),
+      and regexp_count(pg_get_functiondef('public.club_refresh_holder_access_projection()'::regprocedure),'perform[[:space:]]+public\.club_ensure_person_access_credentials\(r\.organisation_id,r\.id\);')=1
+      and regexp_count(pg_get_functiondef('public.club_refresh_grant_access_projection()'::regprocedure),'perform[[:space:]]+public\.club_ensure_person_access_credentials\(r\.organisation_id,r\.id\);')=1
+      and to_regprocedure('public.club_ensure_person_access_credentials(uuid,uuid)') is not null
+      and to_regprocedure('public.club_ensure_person_access_credentials_acceptance_base(uuid,uuid)') is not null
+      and position('c.acceptance_test' in pg_get_functiondef('public.club_ensure_person_access_credentials(uuid,uuid)'::regprocedure))>0
+      and position('synthetic_acceptance_test' in pg_get_functiondef('public.club_ensure_person_access_credentials(uuid,uuid)'::regprocedure))>0
+      and regexp_count(pg_get_functiondef('public.club_ensure_person_access_credentials(uuid,uuid)'::regprocedure),'''pin''[[:space:]]*,[[:space:]]*null')=1
+      and regexp_count(pg_get_functiondef('public.club_ensure_person_access_credentials(uuid,uuid)'::regprocedure),'''qrToken''[[:space:]]*,[[:space:]]*null')=1
+      and regexp_count(pg_get_functiondef('public.club_ensure_person_access_credentials(uuid,uuid)'::regprocedure),'''pinCredentialId''[[:space:]]*,[[:space:]]*null')=1
+      and regexp_count(pg_get_functiondef('public.club_ensure_person_access_credentials(uuid,uuid)'::regprocedure),'''qrCredentialId''[[:space:]]*,[[:space:]]*null')=1
+      and position('club_ensure_person_access_credentials_acceptance_base(p_organisation_id,p_customer_id)' in pg_get_functiondef('public.club_ensure_person_access_credentials(uuid,uuid)'::regprocedure))>0
+      and not has_function_privilege('anon','public.club_ensure_person_access_credentials(uuid,uuid)','execute')
+      and not has_function_privilege('authenticated','public.club_ensure_person_access_credentials(uuid,uuid)','execute')
+      and not has_function_privilege('anon','public.club_ensure_person_access_credentials_acceptance_base(uuid,uuid)','execute')
+      and not has_function_privilege('authenticated','public.club_ensure_person_access_credentials_acceptance_base(uuid,uuid)','execute')
+      and position('c.acceptance_test' in pg_get_functiondef('public.club_guard_madhouse_acceptance_access_credential()'::regprocedure))>0
+      and position('Synthetic acceptance members cannot receive physical access credentials' in pg_get_functiondef('public.club_guard_madhouse_acceptance_access_credential()'::regprocedure))>0
+      and not has_function_privilege('anon','public.club_guard_madhouse_acceptance_access_credential()','execute')
+      and not has_function_privilege('authenticated','public.club_guard_madhouse_acceptance_access_credential()','execute'),
+      'Holder/grant projections call the restricted helper, which returns no permanent credentials for synthetic customers before delegating genuine customers to the protected base helper'),
     ('acceptance gate remains closed',(select not enabled and expires_at is null and not campaign_enabled from public.club_madhouse_acceptance_control where organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'),'Existing-member acceptance and invitation campaign gates remain disabled'),
     ('Day Pass acceptance safeguards',to_regclass('public.club_madhouse_day_pass_acceptance_window') is not null and to_regprocedure('public.club_madhouse_day_pass_acceptance_allowed(uuid,uuid,uuid)') is not null and not has_function_privilege('anon','public.club_madhouse_day_pass_acceptance_allowed(uuid,uuid,uuid)','execute') and not has_function_privilege('authenticated','public.club_madhouse_day_pass_acceptance_allowed(uuid,uuid,uuid)','execute') and exists(select 1 from pg_trigger where tgrelid='public.club_access_credentials'::regclass and tgname='club_guard_madhouse_acceptance_access_credential' and not tgisinternal and pg_get_triggerdef(oid) ilike '%credential_type%' and pg_get_triggerdef(oid) ilike '%permanent%' and pg_get_triggerdef(oid) ilike '%status%'),'Only the service-backed test account may access the bounded Day Pass lane; credential mutations remain guarded'),
     ('all general launch gates remain closed',(select not member_joinable from public.club_organisations where id='fa44592a-1593-4ad3-a621-63a4a4bcbceb') and (select not enabled and expires_at is null from public.club_madhouse_day_pass_acceptance_window where organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'),'General joining and the new test window remain closed after migration')

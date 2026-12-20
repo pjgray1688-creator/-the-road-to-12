@@ -55,7 +55,12 @@ test("Production release applies only its two-file delta and verifies existing F
   assert.match(postflight, /preserved cash-history correction/);
   assert.match(postflight, /Day Pass synthetic classification order/);
   assert.match(postflight, /synthetic holder\/grant projection credential guard/);
-  assert.match(dayPassSql, /Synthetic access projection no longer skips permanent credential issuance/);
+  assert.match(dayPassSql, /Access projections no longer call the protected credential helper/);
+  assert.match(dayPassSql, /Synthetic access helper behavior or restricted permissions are not installed/);
+  assert.match(dayPassSql, /club_ensure_person_access_credentials_acceptance_base/);
+  assert.match(dayPassSql, /synthetic_acceptance_test/);
+  assert.doesNotMatch(dayPassSql, /Synthetic access projection no longer skips permanent credential issuance/);
+  assert.match(registration, /club_guard_madhouse_acceptance_access_credential/);
   const activation = dayPassSql.slice(dayPassSql.indexOf("do $patch_activation$"), dayPassSql.indexOf("$patch_activation$;"));
   assert.ok(activation.indexOf("set acceptance_test=true where id=r.customer_id") < activation.indexOf("insert into public.club_membership_holders"));
   assert.ok(activation.indexOf("insert into public.club_membership_holders") < activation.indexOf("set acceptance_test=true where id=m.id"));

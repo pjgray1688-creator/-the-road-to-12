@@ -16,7 +16,7 @@ with expected(migration_name,checksum,release_role) as (values
   ('supabase/migrations/2026-12-16-madhouse-active-sports-cycle-exceptions.sql','58f10d6030ead4c3c0d2f971377a95c38dd0b1e8f2ff0ef4ced83f6244fe06f3','BASELINE_VERIFY'),
   ('supabase/migrations/2026-12-14-production-madhouse-controlled-acceptance.sql','f835851432c950ef967e855e1c9c8c7a456dbc06d419c570a5ef24c18fc5e286','BASELINE_VERIFY'),
   ('supabase/migrations/2026-12-17-madhouse-active-sports-exception-acknowledgement.sql','28f787941f5d1bc091092fe64d1e9cba90e905a12a7464183e2408b769019595','DELTA_CANDIDATE'),
-  ('supabase/migrations/2026-12-18-production-madhouse-day-pass-acceptance.sql','97a2b2999865efc14723ed4f6c5bc290bb5cb0dde860f6a2c81efd1fcd7aba5c','DELTA_CANDIDATE')
+  ('supabase/migrations/2026-12-18-production-madhouse-day-pass-acceptance.sql','2cfa04e9abc9e9fc261c058dec2b5c1c714553056ec55e13df4f6f4356726ca4','DELTA_CANDIDATE')
 ), checks(category,item,result,details) as (
   select e.release_role,e.migration_name,
     case when exists(select 1 from public.r12_schema_migrations m where m.migration_name in (e.migration_name,regexp_replace(e.migration_name,'^supabase/migrations/','')) and m.checksum is distinct from e.checksum)
