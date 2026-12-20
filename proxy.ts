@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { CLUB_STATION_COOKIE, CLUB_STATION_USER_COOKIE, stationCookieValue, verifyClubStationSession } from "@/lib/club-station";
 import { playReviewerClubRequestPolicy, playReviewerCoachRequestPolicy } from "@/lib/play-reviewer";
+import { memberInvitationFragmentRedirect } from "@/lib/member-invitation-browser-token";
 
 function hasSupabaseAuthCookie(request: NextRequest) {
   return request.cookies.getAll().some(cookie => /^sb-.+-auth-token(?:\.\d+)?$/.test(cookie.name));
@@ -14,6 +15,13 @@ function isPasswordChangeRequiredRoute(pathname: string) {
 
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
+  const invitationRedirect = memberInvitationFragmentRedirect(request.url);
+  if (invitationRedirect) {
+    const response = NextResponse.redirect(invitationRedirect);
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("Referrer-Policy", "no-referrer");
+    return response;
+  }
   if (pathname === "/account/reset" && request.nextUrl.searchParams.get("type") === "recovery" && request.nextUrl.searchParams.has("token_hash")) {
     const url = request.nextUrl.clone();
     const fragment = new URLSearchParams({ token_hash: url.searchParams.get("token_hash")!, type: "recovery" });

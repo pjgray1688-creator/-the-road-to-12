@@ -1,4 +1,17 @@
 const INVITATION_TOKEN = /^[a-f0-9]{64}$/i;
+const INVITATION_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+
+/** Move a delivered email bearer out of the HTTP query before Next renders. */
+export function memberInvitationFragmentRedirect(requestUrl: string) {
+  const url = new URL(requestUrl);
+  if (url.pathname !== "/member-hub/activate") return null;
+  const invitationId = url.searchParams.get("invitation") ?? "";
+  const token = url.searchParams.get("token") ?? "";
+  if (!INVITATION_ID.test(invitationId) || !INVITATION_TOKEN.test(token)) return null;
+  url.searchParams.delete("token");
+  url.hash = new URLSearchParams({ token }).toString();
+  return url.toString();
+}
 
 /**
  * Capture the bearer token before the address fragment is removed. Storage is
