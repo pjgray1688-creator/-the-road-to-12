@@ -136,6 +136,33 @@
   line-height: 1.2;
 }
 
+.accessCredentials {
+  display: grid;
+  gap: 7px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e8dff0;
+}
+
+.credentialValues {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.credentialValues > span {
+  display: grid;
+  gap: 3px;
+}
+
+.credentialValues code {
+  color: #321b4d;
+  font-size: 14px;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+
 .benefits {
   display: grid;
   gap: 7px;

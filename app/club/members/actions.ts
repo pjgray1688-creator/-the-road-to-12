@@ -8,6 +8,21 @@ import { nudgeNotificationWorker } from "@/lib/notification-nudge";
 
 type ActionResult = { ok: true; membershipId: string } | { ok: false; error: string };
 
+export async function revealMemberAccessCredentialsAction(input: { organisationId: string; customerId: string }): Promise<{ ok: true; pin?: string | null; qr?: string | null } | { ok: false; error: string }> {
+  try {
+    if (!input.organisationId || !input.customerId) return { ok: false, error: "Member credentials are unavailable." };
+    const supabase = await serverSupabase();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Sign in to view member credentials." };
+    const { data, error } = await supabase.rpc("club_reveal_existing_member_access_credentials", { p_organisation_id: input.organisationId, p_customer_id: input.customerId });
+    if (error || !data || typeof data !== "object") return { ok: false, error: "Existing access credentials could not be retrieved." };
+    const result = data as { pin?: unknown; qr?: unknown };
+    return { ok: true, pin: typeof result.pin === "string" ? result.pin : null, qr: typeof result.qr === "string" ? result.qr : null };
+  } catch {
+    return { ok: false, error: "Existing access credentials could not be retrieved." };
+  }
+}
+
 export async function initiateMembershipCounterPaymentAction(input: { organisationId: string; productId: string; customerId: string; locationId: string; method: "cash" | "bank_transfer" | "external_card"; externalReference?: string; terminalSuccessConfirmed?: boolean; evidenceNote: string; startsAt: string; paymentReceivedAt: string; idempotencyKey: string }): Promise<{ ok: boolean; paymentId?: string; provisionalExpiresAt?: string; error?: string }> {
   try {
     const supabase = await serverSupabase();
