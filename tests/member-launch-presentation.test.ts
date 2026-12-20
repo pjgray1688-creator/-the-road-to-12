@@ -30,14 +30,16 @@ test("private readiness and repeat-pass controls live in Membership Management",
   assert.match(read("app/club/join/actions.ts"), /validReadinessAnswers/);
 });
 
-test("price match has a prominent entry, searchable exact variants, and product-prefilled actions", () => {
+test("price match is a compact product action with the exact product and variant preselected", () => {
   const request = read("components/club-price-match-request.tsx");
   const selector = read("components/club-product-family-selector.tsx");
   const shop = read("components/club-shop.tsx");
   assert.match(request, /Found it cheaper\?/);
-  assert.match(request, /type="search"/);
-  assert.match(request, /productLabel\(product\)/);
-  assert.match(request, /prefill\?\.product\.id/);
+  assert.match(request, /prefill\.product\.id/);
+  assert.match(request, /variantLabel\(prefill\.product\)/);
+  assert.match(request, /member-price-match-form/);
+  assert.doesNotMatch(request, /<select|required value=\{productId\}|price-match-products/);
+  assert.doesNotMatch(shop, /Found it cheaper\?/);
   assert.match(selector, /onPriceMatch\(resolved\)/);
   assert.match(shop, /priceMatchPrefill/);
   assert.match(request, /Additional discount codes, promotional offers and vouchers cannot be used/);
@@ -66,6 +68,16 @@ test("Gym Access keeps live server eligibility and shows QR/PIN before any restr
   assert.match(venue, /if \(!restricted\.length\) return null/);
   assert.match(venue, /What to do:/);
   assert.doesNotMatch(venue, /Electronic entry<\/span>/);
+  assert.match(venue, /doorAccessState === "checkin_only"\) return undefined/);
+  assert.doesNotMatch(venue, /currently check-in only/);
+});
+
+test("Madhouse joining uses the existing official club branding", () => {
+  const join = read("components/madhouse-public-join.tsx");
+  const css = read("components/madhouse-public-join.css");
+  assert.match(join, /madhouse-club-wide\.png/);
+  assert.match(join, /alt="Madhouse Gym"/);
+  assert.match(css, /\.mhp-brand-logo/);
 });
 
 test("promotion reads use the effects relation and Golden Ticket monthly redemption stays server authoritative", () => {

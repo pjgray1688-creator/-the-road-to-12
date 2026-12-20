@@ -7,7 +7,7 @@ type RestrictedAccess = { locationName: string; reason: string; nextStep: string
 function restriction(location: LocationAccessStatus): RestrictedAccess | undefined {
   if (!location.membershipEligible) return { locationName: location.locationName, reason: "Your current membership does not include this venue.", nextStep: "Ask Madhouse reception to check your membership and venue entitlement." };
   if (location.doorAccessState === "disabled") return { locationName: location.locationName, reason: "Electronic door entry is disabled at this venue.", nextStep: "Use the staffed check-in process and show your QR pass." };
-  if (location.doorAccessState === "checkin_only") return { locationName: location.locationName, reason: "This venue is currently check-in only; electronic door entry is not enabled.", nextStep: "Show your QR pass to staff at check-in." };
+  if (location.doorAccessState === "checkin_only") return undefined;
   if (location.doorAccessState === "device_not_registered") return { locationName: location.locationName, reason: "Electronic entry is not connected to a registered R12 device at this venue.", nextStep: "Show your QR pass to staff. A manager must complete venue device setup." };
   return undefined;
 }
