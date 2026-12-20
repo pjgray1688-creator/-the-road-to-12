@@ -1,7 +1,10 @@
 # Club Membership Management Corrections
 
-**Base:** Production commit `b3f7271b3ad9e8cdaede70dabbcfd91589c1084d`  
-**Branch:** `fix/club-membership-management-2026-12-20`
+**Base:** Production commit `a125f8d` (with the subsequent member-linking, invitation delivery, token-handling and Member Area redirect fixes retained)
+**Integrated Club commit:** `165e355bf7aa82758a7c899ffd5bbd0516b12410`
+**Branch:** `release/madhouse-club-management-2026-12-20`
+
+Consolidated release base: `a125f8d` (includes verified auto-linking, invitation token delivery and Member Area continuation fixes). The transaction registration artifact is `supabase/deployment/2026-12-20-club-membership-management-ledger-registration.sql`; run it only after each listed forward migration has completed its own postflight.
 
 The following forward migrations are required, in order. None has been applied by this change. Verify the Production ledger before applying; do not replay an already registered matching migration. Stop on a name/checksum conflict.
 
@@ -14,4 +17,4 @@ The following forward migrations are required, in order. None has been applied b
 
 Application code must be deployed only after these dependencies are reviewed and applied. No migration initiates payment, changes a collection amount, grants hardware access, sends invitations, or alters existing payment records.
 
-The manual membership RPC remains intentionally restrictive for provider-managed contracts. The new conversion RPC is limited to one existing holder/responsible payer plus one existing additional person and requires both `memberships.manage` and `memberships.assign`.
+The manual membership RPC remains intentionally restrictive for provider-managed contracts. The new conversion RPC is limited to one existing holder/responsible payer plus one existing additional person and requires both `memberships.manage` and `memberships.assign`. For the Dan Tipper/Hudson case, staff select the configured Couples Membership product (currently £45 monthly) and Hudson as the additional holder. The RPC changes only the product and adds the holder; existing provider arrangement, payer, current collection amount and paid-through date remain unchanged until the separate authorised handover workflow. It does not initiate or change collections.
