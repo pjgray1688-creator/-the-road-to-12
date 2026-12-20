@@ -24,6 +24,16 @@ export function verifyMemberInvitationToken(invitationId: string, secret: string
   return expected.length === stored.length && timingSafeEqual(expected, stored);
 }
 
+/** Verify the bearer presented from an already-issued invitation against its
+ * stored one-way hash. This keeps seven-day invitations usable after the
+ * signing secret is rotated, without storing or exposing a plaintext token. */
+export function verifyPresentedMemberInvitationToken(token: string, tokenHash: string) {
+  if (!/^[a-f0-9]{64}$/i.test(token) || !/^[a-f0-9]{64}$/i.test(tokenHash)) return false;
+  const presented = Buffer.from(hashMemberInvitationToken(token), "hex");
+  const stored = Buffer.from(tokenHash, "hex");
+  return presented.length === stored.length && timingSafeEqual(presented, stored);
+}
+
 export function maskInvitationEmail(email: string | null | undefined) {
   if (!email) return "Email unavailable";
   const [local, domain, ...rest] = email.trim().split("@");

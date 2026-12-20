@@ -1,0 +1,82 @@
+.panel {
+  width: min(100%, 42rem);
+  margin: 0 auto;
+  padding: clamp(1.25rem, 4vw, 2rem);
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: 1.25rem;
+  background: linear-gradient(145deg, rgba(35,28,48,.96), rgba(19,18,25,.98));
+  box-shadow: 0 18px 60px rgba(0,0,0,.22);
+}
+
+.panel h2 {
+  margin: 0 0 .55rem;
+  color: #fff;
+  font-size: clamp(1.25rem, 3vw, 1.65rem);
+  line-height: 1.2;
+}
+
+.panel > p {
+  margin: .5rem 0 1.25rem;
+  color: rgba(255,255,255,.76);
+  line-height: 1.6;
+}
+
+.options {
+  display: grid;
+  gap: .8rem;
+  margin: 1.35rem 0;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 5.25rem;
+  padding: 1rem 1.15rem;
+  border: 1px solid rgba(255,255,255,.13);
+  border-radius: .95rem;
+  background: rgba(255,255,255,.045);
+  color: #fff;
+  text-decoration: none;
+  transition: border-color .15s ease, background .15s ease, transform .15s ease;
+}
+
+.option:hover, .option:focus-visible {
+  border-color: rgba(190,139,255,.75);
+  background: rgba(135,76,194,.17);
+  outline: none;
+}
+
+.option:active { transform: translateY(1px); }
+.option[aria-disabled="true"] { pointer-events: none; opacity: .55; }
+.option span { display: grid; gap: .3rem; }
+.option strong { font-size: 1rem; }
+.option small { color: rgba(255,255,255,.68); font-size: .9rem; line-height: 1.4; }
+.option b { color: #d7b5ff; font-size: 1.6rem; font-weight: 500; }
+
+.primary, .secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.9rem;
+  margin-top: .6rem;
+  padding: .7rem 1.15rem;
+  border: 1px solid transparent;
+  border-radius: .8rem;
+  font: inherit;
+  font-weight: 650;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.primary { background: linear-gradient(110deg, #a867e8, #7641b2); color: white; }
+.secondary { border-color: rgba(255,255,255,.2); background: rgba(255,255,255,.06); color: white; }
+.note, .message { font-size: .92rem; }
+.message { color: #ffd6b1 !important; }
+
+@media (max-width: 600px) {
+  .panel { border-radius: 1rem; padding: 1.15rem; }
+  .option { min-height: 5rem; padding: .9rem; }
+}
