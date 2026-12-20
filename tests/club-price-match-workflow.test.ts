@@ -9,7 +9,7 @@ const panel = readFileSync(new URL("../components/club-price-match-request.tsx",
 const admin = readFileSync(new URL("../app/club/price-matches/page.tsx", import.meta.url), "utf8");
 
 test("Member price match request contains the approved wording and fields", () => {
-  for (const phrase of ["Found it cheaper elsewhere?", "Wherever possible, we'll try to match", "total price, including any applicable delivery charges", "we don't charge for delivery", "Additional discount codes, promotional offers and vouchers cannot be used"]) assert.ok(panel.includes(phrase));
+  for (const phrase of ["Found it cheaper?", "Wherever possible, we'll try to match", "total price, including any applicable delivery charges", "we don't charge for delivery", "Additional discount codes, promotional offers and vouchers cannot be used"]) assert.ok(panel.includes(phrase));
   assert.match(panel, /name|placeholder="Choose a product"/);
   assert.match(panel, /Direct product website link/);
   assert.match(panel, /Total price including delivery/);

@@ -274,6 +274,12 @@
 .club-family-detail-layout .club-family-add:hover:not(:disabled){background:#633582}
 .club-family-detail-layout .club-family-add:focus-visible{outline:3px solid #b789df;outline-offset:2px}
 .club-family-detail-layout .club-family-add:disabled{border-color:#bcb4c4;background:#ddd8e1;color:#5f5864;opacity:1;cursor:not-allowed}
+.club-family-detail-content .member-price-match-secondary{margin:0;padding:0;border:0;background:transparent;text-align:center}
+.club-family-detail-content .member-price-match-secondary>summary{display:inline-flex;align-items:center;justify-content:center;min-height:32px;color:#706976;font-size:12px;font-weight:600;text-decoration:underline;text-decoration-color:#bcb5c3;text-underline-offset:3px}
+.club-family-detail-content .member-price-match-secondary>summary:hover{color:#6931a0;text-decoration-color:currentColor}
+.club-family-detail-content .member-price-match-secondary>p{max-width:none;margin:8px 0;color:#625c68;font-size:13px;line-height:1.45;text-align:left}
+.club-family-detail-content .member-price-match-secondary form{gap:10px;margin-top:12px;text-align:left}
+.club-family-detail-content .member-price-match-secondary section{margin-top:12px;text-align:left}
 .club-family-fulfilment:not(.club-made-to-order){display:inline-flex;width:max-content;max-width:100%;padding:6px 9px;border:1px solid #e2d8eb;border-radius:999px;background:#f7f2fb;color:#5c3b70;font-size:12px;font-weight:700}
 .club-family-detail-layout .club-family-quantity{margin-top:2px}
 .club-product-gallery-arrow{width:40px;height:40px;border-color:#fff;background:rgb(31 24 40 / 78%);color:#fff;box-shadow:0 3px 12px rgb(20 15 27 / 18%);font-size:27px;cursor:pointer}
@@ -286,7 +292,7 @@
   .club-family-modal{align-items:flex-end;padding:0}
   .club-family-sheet{width:100%;max-width:none;max-height:calc(100dvh - env(safe-area-inset-top) - 8px);padding:16px 16px calc(18px + env(safe-area-inset-bottom));border-radius:19px 19px 0 0}
   .club-family-detail-layout{grid-template-columns:minmax(0,1fr);gap:14px;padding-top:22px}
-  .club-family-detail-content{gap:10px;padding:0 0 2px}
+  .club-family-detail-content{gap:8px;padding:0 0 2px}
   .club-family-detail-layout .club-product-detail-image{height:clamp(190px,34dvh,300px)}
   .club-family-close{inset:8px 8px auto auto}
 }

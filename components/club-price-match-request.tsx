@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import type { ClubCommerceProduct } from "@/lib/club-commerce";
 import { beginApprovedPriceMatchCheckoutAction, listMemberPriceMatchOffersAction, submitPriceMatchRequestAction } from "@/app/club/shop/actions";
 
@@ -10,16 +10,17 @@ const PRICE_MATCH_COPY = [
   "All price matches are subject to verification, availability and approval. Additional discount codes, promotional offers and vouchers cannot be used on price-matched orders.",
 ];
 
-export function ClubPriceMatchRequest({ organisationId, products, locationId }: { organisationId: string; products: ClubCommerceProduct[]; locationId: string }) {
+export function ClubPriceMatchRequest({ organisationId, products, locationId, selectedProductId, selectedVariant }: { organisationId: string; products: ClubCommerceProduct[]; locationId: string; selectedProductId?: string; selectedVariant?: string }) {
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState("");
   const [offers, setOffers] = useState<Array<{ id: string; productName: string; variant: string; priceMinor: number; status: string }>>([]);
-  const [productId, setProductId] = useState("");
-  const [variant, setVariant] = useState("");
+  const [productId, setProductId] = useState(selectedProductId ?? "");
+  const [variant, setVariant] = useState(selectedVariant ?? "");
   const [retailerName, setRetailerName] = useState("");
   const [productUrl, setProductUrl] = useState("");
   const [totalPrice, setTotalPrice] = useState("");
   const [additionalInformation, setAdditionalInformation] = useState("");
+  const [offersLoaded, setOffersLoaded] = useState(false);
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setMessage("");
     startTransition(async () => {
@@ -33,8 +34,8 @@ export function ClubPriceMatchRequest({ organisationId, products, locationId }: 
     const result = await beginApprovedPriceMatchCheckoutAction({ organisationId, requestId, locationId, idempotencyKey: crypto.randomUUID() });
     if (result.ok) window.location.assign(result.url); else setMessage(result.error);
   });
-  useEffect(() => { let active = true; void listMemberPriceMatchOffersAction(organisationId).then(rows => { if (active) setOffers(rows); }); return () => { active = false; }; }, [organisationId]);
-  return <details className="member-price-match"><summary><strong>Found it cheaper elsewhere?</strong></summary>
+  const loadOffers = () => { if (offersLoaded) return; setOffersLoaded(true); void listMemberPriceMatchOffersAction(organisationId).then(setOffers); };
+  return <details className="member-price-match member-price-match-secondary" onToggle={event => { if (event.currentTarget.open) loadOffers(); }}><summary><strong>Found it cheaper?</strong></summary>
     {PRICE_MATCH_COPY.map(copy => <p key={copy}>{copy}</p>)}
     {offers.length ? <section aria-label="Your approved price matches"><h3>Your price match offers</h3>{offers.map(offer => <div key={offer.id}><strong>{offer.productName}{offer.variant ? ` · ${offer.variant}` : ""}</strong><span> · £{(offer.priceMinor / 100).toFixed(2)}</span><button type="button" disabled={pending || !locationId} onClick={() => checkout(offer.id)}>Buy at this price</button></div>)}</section> : null}
     <form onSubmit={submit}>
