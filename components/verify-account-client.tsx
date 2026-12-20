@@ -45,12 +45,17 @@ export default function VerifyAccountClient({ app, next, initialEmail = "" }: { 
   const verify = async () => {
     if (!email || !/^\d{6}$/.test(code)) { setMessage("Enter the six-digit code from your R12 email."); return; }
     setBusy(true); setMessage("");
-    const { data, error } = await browserSupabase().auth.verifyOtp({ email, token: code, type: "signup" });
+    const supabase = browserSupabase();
+    const { data, error } = await supabase.auth.verifyOtp({ email, token: code, type: "signup" });
     if (error || !data.user?.email_confirmed_at || !data.session) {
       setBusy(false);
       setMessage("That code is invalid or has expired. Check the latest email or request a new code.");
       return;
     }
+    // Recognise a uniquely matching Madhouse customer as part of the shared
+    // verified-email path, including native apps that use this web screen.
+    // The RPC is a safe no-op for other users and ambiguous identities.
+    await supabase.rpc("club_auto_link_verified_imported_member").then(() => undefined, () => undefined);
     try {
       window.sessionStorage.removeItem("r12.pending-auth-email");
       window.sessionStorage.removeItem("r12.pending-auth-code-sent-at");

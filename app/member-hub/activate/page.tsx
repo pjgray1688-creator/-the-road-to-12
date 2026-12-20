@@ -9,11 +9,11 @@ export default async function MemberActivationPage({ searchParams }: { searchPar
   const invitationId = params?.invitation ?? "";
   const { user } = await getServerUser();
   return <AppShell className="module-page member-area-page">
-    <PageHeader eyebrow="R12 × MADHOUSE" title="Activate your membership" description="Connect your existing Madhouse membership to your verified R12 account." />
+    <PageHeader title="Activate your Madhouse membership" description="Connect your existing membership to your R12 account." />
     <Surface>
       {!UUID.test(invitationId) ? <EmptyState title="Invitation link unavailable">Open the secure link from your Madhouse invitation email or contact the gym for help.</EmptyState>
-        : <MemberActivationClaim invitationId={invitationId} signedIn={Boolean(user)} emailVerified={Boolean(user?.email_confirmed_at)} />}
-      <p className="muted">This process only links your existing gym membership. It does not create another membership, request payment or enable physical door access. Glow Zone verification is separate.</p>
+        : <MemberActivationClaim invitationId={invitationId} userEmail={user?.email} emailVerified={Boolean(user?.email_confirmed_at)} />}
+      <p className="muted">Your existing membership and collection arrangements stay unchanged. No payment is requested.</p>
     </Surface>
   </AppShell>;
 }

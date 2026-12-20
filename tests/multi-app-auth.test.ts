@@ -73,6 +73,7 @@ test("normal account creation leads directly to the six-digit OTP screen and pre
 test("all account-creating password workflows share the stronger password policy", () => {
   const passwordPolicy = readFileSync("lib/auth-password-policy.ts", "utf8");
   const resetPage = readFileSync("components/reset-password-client.tsx", "utf8");
+  const accountPage = readFileSync("app/account/page.tsx", "utf8");
   const activationPage = readFileSync("components/member-activation-claim.tsx", "utf8");
   const activationAction = readFileSync("app/club/members/activation/actions.ts", "utf8");
   const publicJoin = readFileSync("components/madhouse-public-join.tsx", "utf8");
@@ -83,8 +84,9 @@ test("all account-creating password workflows share the stronger password policy
   assert.match(passwordPolicy, /missing_digit/);
   assert.match(passwordPolicy, /missing_special/);
   assert.match(resetPage, /PasswordRequirements password=\{password\}/);
-  assert.match(activationPage, /PasswordRequirements password=\{password\}/);
-  assert.match(activationAction, /validateAuthPassword\(input\.password\)/);
+  assert.match(accountPage, /PasswordRequirements password=\{password\}/);
+  assert.doesNotMatch(activationPage, /PasswordRequirements/);
+  assert.doesNotMatch(activationAction, /auth\.admin\.generateLink|verifyOtp\(/);
   assert.match(publicJoin, /validateAuthPassword\(fields\.password/);
   assert.match(publicJoinRoute, /validateAuthPassword\(password\)/);
   assert.match(publicJoinRoute, /\^\\d\{6\}\$/);

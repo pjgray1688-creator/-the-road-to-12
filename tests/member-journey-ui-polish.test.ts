@@ -62,10 +62,11 @@ test("unlinked Member Area is a polished joining and membership-linking destinat
 
 test("post-verification destinations remain distinct for training, Madhouse activation and new joining", () => {
   const destinations = read("lib/auth-app.ts");
-  const activation = read("app/club/members/activation/actions.ts");
+  const activation = read("components/member-activation-claim.tsx");
   const joining = read("app/api/public/madhouse/join/otp/route.ts");
   assert.match(destinations, /registrationReturnTo: "\/onboarding"/);
-  assert.match(activation, /auth_return_to: `\/member-hub\/activate\?invitation=/);
+  assert.match(activation, /window\.location\.pathname\}\$\{window\.location\.search\}#token=/);
+  assert.match(activation, /mode=signUp&next=\$\{encodeURIComponent\(returnTo\)\}/);
   assert.match(joining, /auth_return_to: "\/join\/madhouse-gym"/);
   assert.match(read("components/training-setup-choice.tsx"), /router\.push\("\/member-hub"\)/);
 });

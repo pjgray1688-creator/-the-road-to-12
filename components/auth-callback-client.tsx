@@ -41,6 +41,10 @@ export function AuthCallbackClient({ app, next, oauth = false, providerError }: 
           await supabase.auth.updateUser({ data: profileMetadata }).catch(() => undefined);
         }
       }
+      // Account creation and sign-in from web or native auth callbacks use the
+      // same verified-email Madhouse claimant. A missing/ambiguous match is a
+      // normal no-op; the backend remains the authority for identity safety.
+      await supabase.rpc("club_auto_link_verified_imported_member").then(() => undefined, () => undefined);
       try { window.sessionStorage.removeItem("r12.pending-auth-email"); } catch {}
       setVerified(true);
       setMessage(`Your email is verified. Continue to ${authApps[app].name}.`);

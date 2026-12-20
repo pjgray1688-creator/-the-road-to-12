@@ -79,6 +79,11 @@ export default function AccountPage() {
       setMessage(authMode === "signIn" ? signInErrorMessage(result.error) : "We couldn't start account creation. Check your details and try again, or sign in if you already have an account.");
       return;
     }
+    if (result.data.user?.email_confirmed_at) {
+      // Keep verified email/password sign-in and signup-session completion on
+      // the same server-authoritative membership recognition path.
+      await supabase.rpc("club_auto_link_verified_imported_member").then(() => undefined, () => undefined);
+    }
     if (authMode === "signUp") {
       if (result.data.session && result.data.user?.email_confirmed_at) {
         continueToAuthDestination(context.next);
