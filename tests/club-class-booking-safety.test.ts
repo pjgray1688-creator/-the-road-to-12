@@ -44,15 +44,13 @@ test("class checkout attachment accepts Stripe live/test session IDs and preserv
   assert.doesNotMatch(checkoutSessionMigration, /update public\.club_class_bookings|insert into public\.club_class_payment_events/i);
 });
 
-test("member timetable displays confirmed PAYG options and credit choices", () => {
-  assert.match(memberUi, /PAYG pricing is temporarily unavailable/);
-  assert.match(memberUi, /Use included weekly class/);
-  assert.match(memberUi, /Use reusable class credit/);
-  assert.match(memberUi, /Pay by card/);
-  assert.match(memberUi, /Cash on arrival/);
+test("member timetable remains visible while new bookings show the launch message", () => {
+  assert.match(memberUi, /CLASS_BOOKING_COMING_SOON_MESSAGE/);
+  assert.match(memberUi, /Cancel booking/);
+  assert.doesNotMatch(memberUi, /Use included weekly class|Use reusable class credit|Pay by card|Cash on arrival/);
   assert.doesNotMatch(memberUi, /Stripe|Cash · £10 due/);
   assert.doesNotMatch(memberUi, /disabled title=/);
-  assert.match(memberUi, /<div className="member-class-payment-options"><h3>Book this class<\/h3>\{message \? <p className="error-text" role="alert">/);
+  assert.match(memberUi, /<div className="member-class-payment-options"><p className="member-class-notice" role="status">\{CLASS_BOOKING_COMING_SOON_MESSAGE\}/);
   assert.doesNotMatch(memberUi, /member-class-list">\s*\{message && <p className="error-text" role="alert">/);
 });
 

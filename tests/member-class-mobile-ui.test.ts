@@ -24,20 +24,16 @@ test("member timetable uses London week navigation and opens real session detail
   assert.match(clubRoute, /locations=\{locations\} classTypes=\{classTypes\}/);
 });
 
-test("booking fails closed when lookup is missing and customer copy stays payment-method neutral", () => {
+test("timetable stays available and new class booking is temporarily closed", () => {
   assert.match(component, /const availabilityUnavailable = !selectedAvailability/);
-  assert.match(component, /disabled=\{demoMode \|\| pending \|\| availabilityUnavailable \|\| full/);
-  assert.match(component, /PAYG pricing is temporarily unavailable/);
-  assert.match(component, /inFlight\.current\.has\(sessionId\)/);
-  assert.match(component, /Pay by card/);
-  assert.match(component, /Cash on arrival/);
+  assert.match(component, /CLASS_BOOKING_COMING_SOON_MESSAGE/);
+  assert.match(component, /Cancel booking/);
+  assert.doesNotMatch(component, /Pay by card|Cash on arrival|Use included weekly class|Use reusable class credit/);
   assert.doesNotMatch(component, /Stripe|Cash · £10 due|Cash £10 due/);
-  assert.match(component, /£10 PAYG/);
 });
 
 test("member class credits and included entitlement render only when supplied and available", () => {
   assert.match(component, /classCredits \? <section className="member-class-credits"/);
-  assert.match(component, /selectedEntitlement\?\.status === "available"/);
   assert.doesNotMatch(component, /Included class entitlement unavailable/);
 });
 
