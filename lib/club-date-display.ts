@@ -45,3 +45,15 @@ export function membershipPaidThroughDateInput(value: string | null | undefined)
   const [year, month, day] = key.split("-").map(Number);
   return atLocalMidnight ? new Date(Date.UTC(year, month - 1, day - 1, 12)).toISOString().slice(0, 10) : key;
 }
+
+/** Date input value for timestamps stored at Europe/London midnight. */
+export function clubDateInput(value: string | null | undefined) {
+  if (!value) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? dateKey(date, "Europe/London") : "";
+}
+
+export function todayClubDateInput(now = new Date()) {
+  return dateKey(now, "Europe/London");
+}

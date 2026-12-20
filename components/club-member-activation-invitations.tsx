@@ -22,13 +22,11 @@ export function ClubMemberActivationInvitations({ organisationId, preview, deliv
   const [filter, setFilter] = useState("all");
   const rows = preview.members ?? [];
   const sendable = rows.filter(row => row.sendable);
-  const duplicateCount = (preview.counts?.shared_or_ambiguous_email ?? 0) + (preview.counts?.shared_or_placeholder ?? 0);
   const excludedCount = Math.max(0, rows.length - sendable.length);
-  const unlinkedCount = Math.max(0, rows.length - (preview.counts?.already_linked ?? 0));
   const visibleRows = rows.filter(row => {
     const query = search.trim().toLocaleLowerCase("en-GB");
     const matchesSearch = !query || `${row.display_name} ${row.masked_email} ${label[row.state] ?? row.state} ${row.eligibility}`.toLocaleLowerCase("en-GB").includes(query);
-    const matchesFilter = filter === "all" || (filter === "eligible" ? row.sendable : filter === "email" ? ["missing_email", "invalid_email", "shared_or_placeholder", "shared_or_ambiguous_email"].includes(row.eligibility) || ["missing_email", "invalid_email", "shared_or_placeholder", "shared_or_ambiguous_email"].includes(row.state) : filter === "verification" ? ["exception", "account_link_conflict"].includes(row.state) || ["exception", "account_link_conflict"].includes(row.eligibility) : !row.sendable);
+    const matchesFilter = filter === "all" || (filter === "eligible" ? row.sendable : filter === "queued" ? row.state === "queued" : filter === "sent" ? row.state === "sent" : filter === "completed" ? row.state === "completed" : filter === "failed" ? row.state === "failed" : filter === "expired" ? row.state === "expired" : filter === "email" ? ["missing_email", "invalid_email", "shared_or_placeholder", "shared_or_ambiguous_email"].includes(row.eligibility) || ["missing_email", "invalid_email", "shared_or_placeholder", "shared_or_ambiguous_email"].includes(row.state) : filter === "verification" ? ["exception", "account_link_conflict"].includes(row.state) || ["exception", "account_link_conflict"].includes(row.eligibility) : !row.sendable);
     return matchesSearch && matchesFilter;
   });
 
@@ -46,31 +44,25 @@ export function ClubMemberActivationInvitations({ organisationId, preview, deliv
   };
 
   return <section className="madhouse-invitation-preview" aria-label="Existing member invitations">
-    <div className="section-heading"><div><h2>Invitation preview</h2><p className="muted">Only current active memberships with a unique, usable email can be invited. Members verify ownership of that exact address before linking their existing record.</p></div></div>
+    <div className="section-heading"><div><h2>Invitation preview</h2><p className="muted">Current members with a unique email can be invited. Email ownership is verified before linking an existing membership.</p></div></div>
     <div className="madhouse-invitation-metrics" aria-label="Invitation counts">
-      <article><strong>{preview.eligible_count ?? 0}</strong><span>Eligible to invite</span></article>
-      <article><strong>{preview.counts?.already_linked ?? 0}</strong><span>Already linked</span></article>
-      <article><strong>{preview.counts?.missing_email ?? 0}</strong><span>Email missing</span></article>
-      <article><strong>{(preview.counts?.invalid_email ?? 0) + (preview.counts?.shared_or_ambiguous_email ?? 0) + (preview.counts?.shared_or_placeholder ?? 0)}</strong><span>Shared or invalid email</span></article>
+      <article><strong>{preview.eligible_count ?? 0}</strong><span>Ready to invite</span></article>
       <article><strong>{(preview.counts?.queued ?? 0) + (preview.counts?.sent ?? 0)}</strong><span>Pending or sent</span></article>
-      <article><strong>{preview.counts?.completed ?? 0}</strong><span>Completed</span></article>
-      <article><strong>{unlinkedCount}</strong><span>Not linked to R12</span></article>
-      <article><strong>{duplicateCount}</strong><span>Duplicate or shared email</span></article>
-      <article><strong>{excludedCount}</strong><span>Excluded from invitation</span></article>
+      <article><strong>{preview.counts?.completed ?? 0}</strong><span>Activated</span></article>
+      <article><strong>{excludedCount}</strong><span>Needs review</span></article>
     </div>
-    <p className="muted">No invitation is sent until an authorised manager confirms below. The link expires after seven days. Existing membership history and payer arrangements remain unchanged; this does not request payment or enable physical door access.</p>
     {!deliveryReady ? <p role="status" className="muted">Sending is disabled until the invitation signing secret, email transport, worker credentials and the explicit invitation-delivery feature flag are configured.</p> : null}
     <button type="button" className="primary" disabled={pending || !deliveryReady || !sendable.length} onClick={send}>
       {pending ? "Queueing invitations…" : `Send invitations to ${sendable.length} eligible members`}
     </button>
     {message ? <p role="status">{message}</p> : null}
-    <div className="madhouse-invitation-toolbar"><label>Search members<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, email or status" /></label><label>Show<select value={filter} onChange={event => setFilter(event.target.value)}><option value="all">All members</option><option value="eligible">Eligible to invite</option><option value="excluded">All excluded</option><option value="email">Email needs attention</option><option value="verification">Staff verification needed</option></select></label><span>{visibleRows.length} of {rows.length} members</span></div>
-    <div className="madhouse-invitation-table-wrap"><table><thead><tr><th>Member</th><th>Registered email</th><th>Invitation status</th><th>Eligibility / next step</th></tr></thead><tbody>
+    <div className="madhouse-invitation-toolbar"><label>Search members<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, email or status" /></label><label>Show<select value={filter} onChange={event => setFilter(event.target.value)}><option value="all">All statuses</option><option value="eligible">Ready</option><option value="queued">Queued</option><option value="sent">Sent</option><option value="completed">Completed</option><option value="failed">Failed</option><option value="expired">Expired</option><option value="excluded">Other excluded</option><option value="email">Email needs attention</option><option value="verification">Staff verification needed</option></select></label><span>{visibleRows.length} of {rows.length} members</span></div>
+    <div className="madhouse-invitation-table-wrap"><table><thead><tr><th>Member</th><th>Registered email</th><th>Invitation status</th><th>Eligibility / action</th></tr></thead><tbody>
       {visibleRows.map(row => {
         const state = row.eligibility !== "eligible" ? row.eligibility : row.state;
         const reason = row.sendable ? "Ready to invite" : state === "missing_email" ? "Add a verified member email address." : ["shared_or_placeholder", "shared_or_ambiguous_email"].includes(state) ? "Resolve the duplicate or shared address with the member." : state === "invalid_email" ? "Correct the member email address." : state === "already_linked" ? "This membership is already linked to an R12 account." : state === "completed" ? "Activation is complete." : state === "expired" ? "Review membership validity before issuing another invitation." : state === "revoked" ? "Invitation was revoked; review the member record." : "Review membership eligibility and account ownership.";
         const canReview = !row.sendable && !["already_linked", "completed"].includes(state);
-        return <tr key={row.id}><td><strong>{row.display_name}</strong></td><td>{row.masked_email || "Not recorded"}</td><td><span className={`madhouse-invitation-status ${row.sendable ? "is-ready" : ""}`}>{label[row.state] ?? label[row.eligibility] ?? "Staff verification needed"}</span></td><td><span>{reason}</span>{canReview ? <Link href={`/club/members/customer/${encodeURIComponent(row.id)}?org=${encodeURIComponent(organisationId)}`}>Resolve member record</Link> : null}</td></tr>;
+        return <tr key={row.id}><td><strong>{row.display_name}</strong></td><td>{row.masked_email || "Not recorded"}</td><td><span className={`madhouse-invitation-status ${row.sendable ? "is-ready" : ""}`}>{label[row.state] ?? label[row.eligibility] ?? "Staff verification needed"}</span></td><td><span>{reason}</span>{row.sendable && deliveryReady ? <button type="button" className="secondary" disabled={pending} onClick={() => { if (!window.confirm(`Queue one secure activation invitation for ${row.display_name}?`)) return; startTransition(async () => { setMessage(undefined); const result = await sendMadhouseMemberInvitationsAction({ organisationId, customerIds: [row.id] }); if (!result.ok) setMessage(result.error); else { setMessage(result.queued ? `Invitation queued for ${row.display_name}.` : `No new invitation queued for ${row.display_name}; an active invitation may already exist.`); router.refresh(); } }); }}>Send / resend</button> : null}{canReview ? <Link href={`/club/members/customer/${encodeURIComponent(row.id)}?org=${encodeURIComponent(organisationId)}`}>Resolve member record</Link> : null}</td></tr>;
       })}
       {!visibleRows.length ? <tr><td colSpan={4}>{rows.length ? "No members match these filters." : "No current active membership records were found."}</td></tr> : null}
     </tbody></table></div>

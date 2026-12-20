@@ -17,13 +17,15 @@ test("member profile hides repeated gym grant rows and collapses identical benef
   assert.deepEqual(rows.map(row => row.id), ["class-1", "discount-1"]);
 });
 
-test("member profile keeps management and cash controls on the current membership only", () => {
+test("member profile allows guarded edits on expired history without enabling cash or access controls there", () => {
   const layout = read("components/club-member-profile-layout.tsx");
   const history = layout.slice(layout.indexOf("Membership history"), layout.indexOf("PAYMENTS &amp; PURCHASES"));
   assert.match(layout, /currentDetail && customerId \? <ClubMembershipManager/);
   assert.match(layout, /canRecordCash=\{canRecordCashForCurrent\}/);
   assert.match(layout, /current\?\.status === "active" && currentDetail && !currentDetail\.is_lifetime/);
-  assert.doesNotMatch(history, /ClubMembershipManager|Record cash payment|ClubMembershipAccessStatus/);
+  assert.match(history, /<ClubMembershipManager/);
+  assert.match(history, /canRecordCash=\{false\}/);
+  assert.doesNotMatch(history, /ClubMembershipAccessStatus/);
   assert.doesNotMatch(layout, /Manage membership<\/strong>/);
 });
 
