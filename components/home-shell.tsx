@@ -14,7 +14,7 @@ import { TutorialExperience } from "./tutorial-experience";
 import { NutritionTodayCard } from "@/components/nutrition-member";
 import { TrainingStorageBoundary, useHasAssignedTrainingProgramme, useTrainingProfileLoadFailed } from "@/components/training-storage-boundary";
 import { MemberStartupShell } from "@/components/member-startup-shell";
-import { BrandLockup } from "./brand-lockup";
+import { NoProgrammeHome } from "./no-programme-home";
 
 function completedToday(workouts: Workout[], timezone: string, week: ReturnType<typeof activeWeek>): Workout | undefined {
   return selectCompletedWorkout(workouts, new Date(), timezone, resolveToday(week, timezone).session?.id);
@@ -131,7 +131,7 @@ function HomeShellContent() {
     : <MemberStartupShell message="Getting your Member home ready…" />;
   if (hasProgramme && !serverResolved) return <MemberStartupShell message="Loading your training…" />;
   if (hasProgramme && serverError) return <MemberStartupShell message="Your training could not be loaded just now." onRetry={() => { setServerResolved(false); setServerError(false); void hydrateServer(); }} />;
-  if (!hasProgramme) return <><main className="shell home-screen"><BrandLockup compact /><section className="card dashboard"><h1>Your training starts when you&apos;re ready.</h1><p>Create a programme whenever you want to begin. Your account and gym membership remain available without one.</p><a className="primary big" href="/onboarding">Create programme <span>→</span></a></section><AppNav /></main>{tutorial}</>;
+  if (!hasProgramme) return <><main className="shell home-screen"><NoProgrammeHome /><AppNav /></main>{tutorial}</>;
   if (resumeRequested && active) return <WorkoutErrorBoundary workout={active} phase="active" onHome={(current) => { setResumeRequested(false); if (current) setActive(current); }}><TrainingApp resumeWorkout={active} workoutHistory={serverWorkouts} onMinimize={() => setResumeRequested(false)} onDiscard={() => { setResumeRequested(false); setActive(undefined); void hydrateServer(); }} /></WorkoutErrorBoundary>;
   if (!completed && active) return <><main className="shell home-screen"><DashboardFoundation workoutHistory={serverWorkouts} /><NutritionTodayCard /><section className="card dashboard post-workout active-workout-card"><span className="eyebrow">WORKOUT IN PROGRESS</span><h2>{active.name}</h2><p>Your logged sets are saved. Resume when you&apos;re ready.</p><button className="primary big" onClick={() => setResumeRequested(true)}>Resume workout →</button></section><AppNav /></main>{tutorial}</>;
   if (!completed) return <><WorkoutErrorBoundary phase="preview" onHome={(current) => { if (current) setActive(current); setResumeRequested(false); }}><TrainingApp workoutHistory={serverWorkouts} onMinimize={(current) => { if (current) setActive(current); setResumeRequested(false); }} /></WorkoutErrorBoundary>{tutorial}</>;

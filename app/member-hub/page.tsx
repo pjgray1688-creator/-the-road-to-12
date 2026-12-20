@@ -27,25 +27,13 @@ export default async function MemberHubPage() {
     const organisation = { id: String(org.id), name: String(org.name), slug: String(org.slug), active: org.active !== false, branding: org.branding as never };
     try {
       const profile = await repository.getMemberOperationalProfile(organisation.id, user.id);
-      const schedulePromise = supabase.rpc("club_list_my_schedule", { p_organisation_id: organisation.id });
-      const [balance, sessions, allBookings, orders, scheduleResult, products] = await Promise.all([
+      const [balance, sessions, products, locations] = await Promise.all([
         profile.customer ? repository.getBalanceAccountForCustomer(organisation.id, profile.customer.id) : undefined,
         repository.listClassSessions(organisation.id),
-        profile.customer ? repository.listClassBookings(organisation.id) : [],
-        repository.listOrders(organisation.id),
-        schedulePromise,
         repository.listProducts(organisation.id, true),
+        repository.listLocations(organisation.id),
       ]);
-      const balanceHistoryResult = balance ? await supabase.from("club_balance_entries")
-        .select("id,entry_type,amount_delta_minor,created_at").eq("organisation_id", organisation.id)
-        .eq("account_id", balance.id).order("created_at", { ascending: false }).limit(3) : { data: [] };
-      const balanceHistory = Array.isArray(balanceHistoryResult.data) ? balanceHistoryResult.data.map(value => {
-        const entry = value as Record<string, unknown>;
-        return { id: String(entry.id), entryType: String(entry.entry_type), amountMinor: Number(entry.amount_delta_minor), createdAt: String(entry.created_at) };
-      }) : [];
-      const bookings = allBookings.filter((booking) => booking.customerId === profile.customer?.id).map((booking) => ({ sessionId: booking.sessionId, status: booking.status }));
-      const schedule = !scheduleResult.error && Array.isArray(scheduleResult.data) ? scheduleResult.data as MemberHubData["schedule"] : [];
-      return { data: { organisation, profile, balance, balanceHistory, sessions, bookings, orders, schedule, lifetimeProductIds: products.filter(product => product.isLifetime).map(product => product.id) } };
+      return { data: { organisation, profile, balance, sessions, locations, lifetimeProductIds: products.filter(product => product.isLifetime).map(product => product.id) } };
     } catch (reason) {
       const failure = safeLoadFailureFields(reason);
       console.error("[member-hub] organisation workspace load failed", failure);

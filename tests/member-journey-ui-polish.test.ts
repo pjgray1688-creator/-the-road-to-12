@@ -52,7 +52,7 @@ test("gated Madhouse destination gives a branded availability page, while enable
 test("unlinked Member Area is a polished joining and membership-linking destination", () => {
   const hub = read("components/member-hub.tsx");
   const css = read("components/member-hub-unlinked.module.css");
-  assert.match(hub, /Manage your gym membership and R12 member services/);
+  assert.match(hub, /Connect your gym membership/);
   assert.match(hub, /Connect your gym membership/);
   assert.match(hub, /href="\/member-hub\/link"/);
   assert.match(hub, /href="\/join"/);

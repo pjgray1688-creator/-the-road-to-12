@@ -91,8 +91,8 @@ test("abandoned joins resume server-side and retries remain idempotent", () => {
 });
 
 test("induction and access remain authoritative after join", () => {
-  assert.match(memberHub, /Induction/);
-  assert.match(memberHub, /inductionState\?\.required/);
+  assert.match(memberHub, /inductionNeedsAttention/);
+  assert.match(memberHub, /induction\?\.state\.required/);
   assert.match(form, /membership and Madhouse access policy/);
   assert.doesNotMatch(migration, /door|credential/i);
 });

@@ -82,12 +82,13 @@ test("Member Home has one shop action surface, retains order history without red
   const schedule = readFileSync("app/member-hub/schedule/page.tsx", "utf8");
   const classes = readFileSync("app/member-hub/classes/page.tsx", "utf8");
   const styles = readFileSync("app/globals.css", "utf8");
-  assert.match(hub, /className="member-hub-link member-shop-cta"/);
-  assert.doesNotMatch(hub, /member-hub-link primary[^>]*Open Member Shop/);
-  assert.match(hub, /Order history/);
+  assert.match(hub, /styles.primaryActions/);
+  assert.match(hub, /member-hub\/shop\?org=/);
+  assert.match(hub, /Order History/);
+  assert.match(hub, /styles.more/);
   assert.doesNotMatch(hub, /View previous purchases/);
   assert.match(hub, /memberClassDisplayTitle\(session\.title/);
-  assert.match(hub, /memberClassDisplayTitle\(event\.title/);
+  assert.match(hub, /memberClassDisplayTitle\(session\.title/);
   assert.match(schedule, /memberClassDisplayTitle\(item\.title/);
   assert.doesNotMatch(classes, /module-page club-page member-area-page/);
   assert.match(styles, /\.member-area-page \.member-class-detail-grid span/);

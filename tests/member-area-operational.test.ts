@@ -49,11 +49,13 @@ test("GLOW member page never falls back to an unexpired-agnostic credit sum", ()
   assert.doesNotMatch(page, /profile\.serviceCredits/);
 });
 
-test("Member Hub shows membership dates, shared holder indicator and Balance activity", () => {
+test("Member Area keeps concise current membership and Balance details with full information in its detail journey", () => {
   const hub = readFileSync("components/member-hub.tsx", "utf8");
-  assert.match(hub, /membership\.startsAt/);
+  const profile = readFileSync("app/member-hub/profile/page.tsx", "utf8");
   assert.match(hub, /membership\.endsAt/);
-  assert.match(hub, /Shared family membership/);
-  assert.match(hub, /balanceHistory/);
-  assert.match(hub, /memberAccessReason/);
+  assert.match(profile, /item\.starts_at/);
+  assert.match(hub, /Madhouse Balance/);
+  assert.doesNotMatch(hub, /item\.balanceHistory|ownOrders/);
+  assert.match(profile, /member-hub\/access\?org=/);
+  assert.match(profile, /member-hub\/documents\?org=/);
 });

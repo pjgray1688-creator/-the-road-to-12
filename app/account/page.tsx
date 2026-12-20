@@ -18,6 +18,7 @@ import { authAccountHref, authApps, type AuthApp } from "@/lib/auth-app";
 import { isStaleAuthSessionError, signInErrorMessage } from "@/lib/auth-sign-in-errors";
 import { glowCustomerMissingFields, validGlowPhone, type GlowZoneCustomerDetails, type GlowZoneCustomerField } from "@/lib/glow-zone-customer-details";
 import { SocialAuthButtons } from "@/components/social-auth-buttons";
+import { AccountHomeGymSettings } from "@/components/account-home-gym-settings";
 
 type Account = { id: string; email?: string; profile?: { first_name?: string; last_name?: string; display_name?: string } };
 type AuthMode = "signIn" | "signUp" | "forgot";
@@ -135,7 +136,7 @@ export default function AccountPage() {
   const fullName = [account.profile?.first_name, account.profile?.last_name].filter(Boolean).join(" ") || account.profile?.display_name || "Your account";
   return <AppShell className="module-page account-page"><PageHeader eyebrow="ACCOUNT" title={fullName} />
     <Surface><span className="eyebrow">PROFILE</span><NavigationRow label="Personal details" detail={account.email ?? "Account email"} onClick={() => setEditing(value => !value)}><b>›</b></NavigationRow>{editing && <div className="inline-form"><label>First name<input value={firstName} onChange={event => setFirstName(event.target.value)} /></label><label>Last name<input value={lastName} onChange={event => setLastName(event.target.value)} /></label><button className="primary" onClick={() => void saveProfile()}>Save details</button></div>}</Surface>
-    <Surface><span className="eyebrow">MY GYM</span><NavigationRow href="/member-hub" label="My Gym" detail="Your membership, classes, balance and shop" /></Surface>
+    <Surface><span className="eyebrow">MY GYM</span><NavigationRow href="/member-hub" label="My Gym" detail="Your membership, classes, balance and shop" /><AccountHomeGymSettings /></Surface>
     <Surface><span className="eyebrow">TRAINING</span><NavigationRow href="/onboarding" label="Training setup" detail="Create, build, or change your programme choice" /></Surface>
     <Surface><span className="eyebrow">CONNECTIONS</span><div className="settings-row"><span>WHOOP<small>{whoop.connected ? `Connected${whoop.lastSyncAt ? ` · Last synced ${new Date(whoop.lastSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}` : "Not connected"}</small></span>{whoop.connected ? <button className="text-button" type="button" onClick={() => void disconnectWhoop()}>Disconnect</button> : <b aria-hidden="true">›</b>}</div><div className="settings-row"><span>Apple Health<small>Not connected</small></span></div></Surface>
     <Surface><span className="eyebrow">HELP &amp; SUPPORT</span><NavigationRow href="/tutorial/member" label="Replay Member tutorial" detail="Today, workouts, RIR and progress" /><NavigationRow href="/tutorial/coach" label="Replay Coach tutorial" detail="Available to authorised Coaches" /><NavigationRow href={authApps[authApp].privacyPath} label="Privacy" /><NavigationRow href="/terms" label="Terms" /><NavigationRow href={`/account/delete?app=${authApp}`} label="Delete your R12 account" detail="Request account and personal-data deletion" /></Surface>

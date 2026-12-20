@@ -46,7 +46,7 @@ test("Member Shop and training presentation regressions remain covered in their 
   const trainingPage = readFileSync("app/training/page.tsx", "utf8");
   const preview = readFileSync("app/training/preview/preview-client.tsx", "utf8");
   const styles = readFileSync("app/globals.css", "utf8");
-  assert.match(hub, /Open Member Shop/);
+  assert.match(hub, /member-hub\/shop\?org=/);
   assert.doesNotMatch(hub, /Open Member Shop<\/strong><small>/);
   assert.match(shop, /item\.productName\} ×\$\{item\.quantity/);
   assert.doesNotMatch(trainingSetup, /BackButton href="\/training"/);

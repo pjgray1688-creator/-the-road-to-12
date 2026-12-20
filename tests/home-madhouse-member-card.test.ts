@@ -10,12 +10,12 @@ test("linked Madhouse Home card uses the canonical gym name, real asset and scop
   const card = homeMemberAreaCard(organisation);
   assert.equal(card.name, "Madhouse Gym");
   assert.equal(card.href, "/member-hub");
-  assert.deepEqual(card.shortcuts.map(item => item.label), ["Classes", "Gym Access", "Shop"]);
-  assert.deepEqual(card.shortcuts.map(item => item.icon), ["calendar", "access", "bag"]);
+  assert.deepEqual(card.shortcuts.map(item => item.label), ["Gym Access", "Shop", "Classes"]);
+  assert.deepEqual(card.shortcuts.map(item => item.icon), ["access", "bag", "calendar"]);
   assert.deepEqual(card.shortcuts.map(item => item.href), [
-    "/member-hub/classes?org=gym%2Fid",
     "/member-hub/access?org=gym%2Fid",
     "/member-hub/shop?org=gym%2Fid",
+    "/member-hub/classes?org=gym%2Fid",
   ]);
   assert.ok(existsSync("public/club-branding/madhouse-rotherham-wall-logo.jpg"));
   const component = read("components/dashboard-foundation.tsx");
@@ -35,7 +35,8 @@ test("unlinked members see no fabricated Home gym card and unknown gyms receive 
 
 test("Gym Access shortcut opens the dedicated member-scoped pass and keeps access authority server-side", () => {
   const memberHub = read("components/member-hub.tsx");
-  assert.match(memberHub, /MEMBERSHIP &amp; ACCESS/);
+  assert.match(memberHub, /Gym Access/);
+  assert.match(memberHub, /My Membership/);
   assert.match(read("components/member-access-pass.tsx"), /pass\.accessAllowed/);
   const access = read("app/member-hub/access/page.tsx");
   assert.match(access, /auth\.getUser\(\)/);

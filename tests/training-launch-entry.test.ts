@@ -9,12 +9,12 @@ const read = (path: string) => fs.readFileSync(path, "utf8");
 
 test("fresh accounts and gym-only members can use Home and Gym without starting training setup", () => {
   const root = read("app/page.tsx");
-  const home = read("components/home-shell.tsx");
+  const noProgramme = read("components/no-programme-home.tsx");
   const account = read("app/account/page.tsx");
   const member = read("app/member-hub/page.tsx");
   assert.doesNotMatch(root, /redirect\("\/onboarding"\)/);
-  assert.match(home, /Your account and gym membership remain available without one/);
-  assert.match(home, /href="\/onboarding"/);
+  assert.match(noProgramme, /Your account and gym membership remain available without one/);
+  assert.match(noProgramme, /href="\/onboarding"/);
   assert.doesNotMatch(account, /router\.(push|replace)\("\/onboarding"\)/);
   assert.match(member, /redirect\("\/account\?mode=signIn/);
 });
@@ -31,11 +31,11 @@ test("existing programme users retain their assigned programme and client data r
 test("account and Member Area are direct destinations while programme setup is explicit", () => {
   const account = read("app/account/page.tsx");
   const member = read("app/member-hub/page.tsx");
-  const home = read("components/home-shell.tsx");
+  const noProgramme = read("components/no-programme-home.tsx");
   const onboarding = read("app/onboarding/page.tsx");
   assert.match(account, /setAccount\(\{ id: user\.id/);
   assert.match(member, /getServerUser\(\)/);
-  assert.match(home, /href="\/onboarding"/);
+  assert.match(noProgramme, /href="\/onboarding"/);
   assert.match(onboarding, /TrainingSetupChoice/);
   assert.match(read("components/training-setup-choice.tsx"), /router\.push\("\/member-hub"\)/);
 });

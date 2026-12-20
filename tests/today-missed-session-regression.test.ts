@@ -22,5 +22,5 @@ test("Today gym shortcut is ordered directly after the greeting", () => {
   const gym = dashboard.indexOf('className="card dashboard member-gym-shortcut home-member-area"');
   assert.ok(greeting >= 0 && gym > greeting);
   const styles = fs.readFileSync("app/training-polish.css", "utf8");
-  assert.match(styles, /\.home-screen > \.member-gym-shortcut \{ order: 3; \}/);
+  assert.match(styles, /\.home-screen > \.member-gym-shortcut \{ order: 2; \}/);
 });

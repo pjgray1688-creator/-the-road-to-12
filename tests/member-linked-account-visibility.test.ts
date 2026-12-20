@@ -23,7 +23,7 @@ test("a linked customer without a membership remains visible in Member Area with
   assert.match(listMyMemberships, /'membership',null/);
   assert.match(listMyMemberships, /not exists \([\s\S]*club_membership_holders/);
   assert.match(listMyMemberships, /revoke all on function public\.club_list_my_memberships\(\) from public,anon/);
-  assert.match(memberHub, /No active membership\./);
+  assert.match(memberHub, /No active membership is recorded/);
   assert.doesNotMatch(listMyMemberships, /insert into public\.(club_memberships|club_entitlement_grants)/i);
 });
 

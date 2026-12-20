@@ -30,7 +30,7 @@ function MemberAreaShortcutIcon({ icon }: { icon: "calendar" | "access" | "bag" 
   return <svg {...common}><path d="M5 8h14l1 13H4L5 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>;
 }
 
-function HomeMemberAreaCard({ organisation }: { organisation: { id: string; name: string; slug?: string } }) {
+export function HomeMemberAreaCard({ organisation }: { organisation: { id: string; name: string; slug?: string } }) {
   const card = homeMemberAreaCard(organisation);
   return <article className="member-gym-card" aria-label={`${card.name} Member Area`}>
     <Link className="member-gym-card-main" href={card.href} aria-label={`Open ${card.name} Member Area`}>

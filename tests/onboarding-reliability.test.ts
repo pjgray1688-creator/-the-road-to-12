@@ -21,10 +21,12 @@ test("onboarding owns immutable, question-specific choices and safe navigation",
 
 test("incomplete users see an invitation and can enter onboarding only explicitly", () => {
   const source = fs.readFileSync("components/home-shell.tsx", "utf8");
+  const noProgramme = fs.readFileSync("components/no-programme-home.tsx", "utf8");
   const trainingLayout = fs.readFileSync("app/training/layout.tsx", "utf8");
   const account = fs.readFileSync("app/account/page.tsx", "utf8");
   const workout = fs.readFileSync("components/training-app.tsx", "utf8");
-  assert.match(source, /Create programme/);
+  assert.match(source, /<NoProgrammeHome \/>/);
+  assert.match(noProgramme, /Create programme/);
   assert.doesNotMatch(source, /router\.replace\("\/onboarding"\)/);
   assert.doesNotMatch(trainingLayout, /onboarding/);
   assert.doesNotMatch(account, /router\.replace\("\/onboarding"\)/);

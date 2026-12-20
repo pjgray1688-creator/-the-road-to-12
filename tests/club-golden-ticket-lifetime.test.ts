@@ -85,5 +85,6 @@ test("staff and member surfaces present the lifetime label and never-expiring co
   assert.match(memberHub, /lifetimeProductIds\?\.includes\(membership\.productId\)/);
   assert.match(clubMember, /lifetimeProductIds\.includes\(item\.productId\)/);
   assert.match(staffProfile, /profile\.access\?\.reason/);
-  assert.match(memberHub, /item\.profile\.access\?\.state\s*!==\s*"active"/);
+  assert.match(memberHub, /lifetime\.validity \?\?/);
+  assert.match(memberHub, /permittedLocationIds/);
 });

@@ -29,7 +29,8 @@ test("reviewer receives the production Member Hub component with synthetic data 
   assert.match(route, /hasPlayReviewerEntitlement\(user\)\) return <MemberHub data=\{reviewerMemberHubData\(\)\} demoMode \/>/);
   assert.ok(route.indexOf("hasPlayReviewerEntitlement(user)") < route.indexOf('rpc("club_list_my_memberships")'));
   assert.match(hub, /MemberDemoNotice/);
-  assert.match(hub, /demoMode\?"Sample · not reserved":"Booked"/);
+  assert.match(hub, /demoMode \? "Demo · " : ""/);
+  assert.match(hub, /MemberDemoNotice/);
   assert.match(fixtures, /REVIEWER_ORG_ID/);
   assert.match(fixtures, /reviewerSessions/);
   assert.match(fixtures, /reviewerProducts/);

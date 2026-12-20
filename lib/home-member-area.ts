@@ -5,9 +5,9 @@ export function homeMemberAreaCard(organisation: HomeMemberOrganisation) {
   const isMadhouse = `${organisation.slug ?? ""} ${organisation.name}`.toLowerCase().includes("madhouse");
   const organisationQuery = encodeURIComponent(organisation.id);
   const shortcuts: HomeMemberShortcut[] = isMadhouse ? [
-    { label: "Classes", icon: "calendar", href: `/member-hub/classes?org=${organisationQuery}` },
     { label: "Gym Access", icon: "access", href: `/member-hub/access?org=${organisationQuery}` },
     { label: "Shop", icon: "bag", href: `/member-hub/shop?org=${organisationQuery}` },
+    { label: "Classes", icon: "calendar", href: `/member-hub/classes?org=${organisationQuery}` },
   ] : [];
   return {
     name: isMadhouse ? "Madhouse Gym" : organisation.name,
