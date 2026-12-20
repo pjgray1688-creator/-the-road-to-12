@@ -52,6 +52,16 @@
 .madhouse-invitation-toolbar label { display:grid; gap:5px; min-width:min(100%,220px); color:#5d5365; font-size:11px; font-weight:700; }
 .madhouse-invitation-toolbar input,.madhouse-invitation-toolbar select { min-height:40px; padding:8px 10px; border:1px solid #d9d3df; border-radius:8px; background:#fff; color:#302638; font:inherit; }
 .madhouse-invitation-toolbar > span { margin-left:auto; padding-bottom:10px; color:#746a7d; font-size:11px; }
+.club-operational-alert-list { display:grid; gap:10px; }
+.club-operational-alert-list article { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 0; border-bottom:1px solid #ece7f0; }
+.club-operational-alert-list article:last-child { border-bottom:0; }
+.club-operational-alert-list article>div { display:grid; gap:4px; min-width:0; }
+.club-operational-alert-list small { color:#716778; overflow-wrap:anywhere; }
+.membership-conversion { display:grid; gap:10px; margin:10px 0; padding:12px; border:1px solid #ded5e7; border-radius:10px; }
+.membership-conversion summary { min-height:36px; cursor:pointer; font-weight:700; }
+.membership-conversion label { display:grid; gap:5px; min-width:0; }
+.membership-conversion input,.membership-conversion select { width:100%; min-height:42px; }
+@media(max-width:600px){.club-operational-alert-list article{align-items:stretch;flex-direction:column}.club-operational-alert-list article>a{width:100%;text-align:center}}
 .madhouse-invitation-table-wrap { overflow:auto; border:1px solid #e6dfeb; border-radius:11px; background:#fff; }
 .madhouse-invitation-table-wrap table { width:100%; min-width:680px; border-collapse:collapse; text-align:left; color:#34283d; font-size:12px; }
 .madhouse-invitation-table-wrap th,.madhouse-invitation-table-wrap td { padding:12px 14px; border-bottom:1px solid #eeeaf1; vertical-align:top; line-height:1.45; }

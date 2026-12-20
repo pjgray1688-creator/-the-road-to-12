@@ -71,9 +71,9 @@ test("invitation preview failure exposes only a safe SQL/API diagnostic code and
   assert.match(page, /PGRST202/);
   assert.match(page, /57014/);
   assert.match(page, /No email has been sent/);
-  assert.match(ui, /Duplicate or shared email/);
-  assert.match(ui, /Not linked to R12/);
-  assert.match(ui, /Excluded from invitation/);
+  assert.match(ui, /Ready to invite/);
+  assert.match(ui, /Needs review/);
+  assert.match(ui, /row\.state === "failed"/);
   assert.match(ui, /window\.confirm/);
 });
 

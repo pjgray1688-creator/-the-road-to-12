@@ -89,7 +89,15 @@ export async function sendMadhouseMemberInvitationsAction(input: { organisationI
       return { customerId, invitationId, tokenHash: hashMemberInvitationToken(token) };
     });
     const { data, error } = await access.client.rpc("club_queue_madhouse_member_activation_invitations", { p_organisation_id: access.context.organisation.id, p_entries: entries });
-    if (error || !data || typeof data !== "object") return { ok: false as const, error: error?.code === "54000" ? "The daily invitation limit has been reached. No new invitations were queued." : "The invitation batch could not be queued. Refresh the preview and try again." };
+    if (error || !data || typeof data !== "object") {
+      if (error) console.error("[club-member-invitations] queue RPC failed", { code: error.code ?? "unknown", organisationId: access.context.organisation.id });
+      const message = error?.code === "54000" ? "The daily invitation limit has been reached. No new invitations were queued."
+        : error?.code === "PGRST202" ? "The invitation queue database function is unavailable in the current schema cache. No invitations were queued; ask an administrator to refresh the Club database API."
+        : error?.code === "42501" ? "Your permission or current campaign eligibility does not allow this invitation. No invitations were queued."
+        : error?.code === "23505" ? "An invitation already exists for one or more selected members. Refresh the preview before retrying."
+        : "The invitation batch could not be queued. No invitations were queued; refresh the preview and try again.";
+      return { ok: false as const, error: message };
+    }
     const summary = data as { queued?: number; skipped?: number };
     if (Number(summary.queued ?? 0) > 0) nudgeNotificationWorker();
     revalidatePath("/club/members/activation");

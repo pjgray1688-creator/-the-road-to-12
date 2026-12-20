@@ -6,6 +6,23 @@
   min-width: 0;
 }
 
+.manager > label,
+.cashForm > label { min-width: 0; }
+.manager input,
+.manager select,
+.manager textarea,
+.cashForm input,
+.cashForm select,
+.cashForm textarea { width: 100%; min-width: 0; }
+.manager .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+
+@media (min-width: 760px) {
+  .manager { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+  .manager > p,
+  .manager > .actions { grid-column: 1 / -1; }
+  .manager > label:has(textarea) { grid-column: 1 / -1; }
+}
+
 .stripePayments {
   display: grid;
   gap: 10px;

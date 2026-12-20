@@ -40,9 +40,9 @@ test("operations dashboard exposes only capability-authorised, tenant-scoped que
   assert.match(migration, /revoke all on function public\.club_get_madhouse_operations_dashboard\(uuid\) from public,anon/);
   assert.match(migration, /grant execute on function public\.club_get_madhouse_operations_dashboard\(uuid\) to authenticated/);
   const overview = read("../app/club/page.tsx");
-  for (const label of ["Payments overdue in the last seven days", "Expired recurring cards", "Cancelled or expired Direct Debits", "Expired memberships", "Newly registered members", "Current members without an R12 account"]) assert.ok(overview.includes(label), `missing overview queue: ${label}`);
+  for (const label of ["Confirmed arrears in the last seven days", "Unresolved failed membership payments", "Expired recurring cards", "Direct Debit mandates needing attention", "Expired memberships", "Newly registered members", "Current members without an R12 account"]) assert.ok(overview.includes(label), `missing overview queue: ${label}`);
   assert.match(overview, /club\/members\/customer\/\$\{encodeURIComponent\(row\.customer_id\)\}/);
-  assert.match(overview, /key === "expired_memberships" \? "&status=lapsed"/);
+  assert.match(overview, /club\/operational-alerts\?org=/);
   assert.match(read("../app/club/members/page.tsx"), /new Set\(\["all", "active", "lapsed"/);
 });
 

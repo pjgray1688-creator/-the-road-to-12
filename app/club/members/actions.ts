@@ -354,12 +354,34 @@ export async function updateClubMembershipAction(input: { organisationId: string
       p_product_id: input.productId, p_status: input.status, p_starts_on: input.startsOn,
       p_ends_on: input.endsOn || null, p_reason: input.reason.trim(),
     });
-    if (error) return { ok: false, error: error.code === "55000" ? "This membership is controlled by a payment provider or shared contract. Update it through that verified record." : error.code === "42501" ? "You aren’t authorised to change this membership." : "Membership changes could not be saved. No billing arrangement was changed." };
+    if (error) {
+      console.warn("[club-membership] manual update RPC rejected", { code: error.code ?? "unknown", operation: "club_update_manual_membership" });
+      return { ok: false, error: error.code === "55000" ? "This membership has provider, payment, household, or used-benefit controls. Use the payment record or shared-household workflow; existing billing was not changed." : error.code === "42501" ? "You aren’t authorised to change this membership." : error.code === "22023" ? "Check the selected product, membership status, and UK dates. No billing arrangement was changed." : "Membership changes could not be saved. No billing arrangement was changed." };
+    }
     revalidatePath(`/club/members/customer/${encodeURIComponent(input.customerId)}`);
     revalidatePath("/club/members", "page");
     revalidatePath("/club/membership-billing", "page");
     return { ok: true };
   } catch { return { ok: false, error: "Membership changes could not be saved." }; }
+}
+
+export async function convertMembershipToSharedAction(input: { organisationId: string; membershipId: string; productId: string; payerCustomerId: string; additionalCustomerId: string; coverageRole: "adult" | "child" | "other"; reason: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const supabase = await serverSupabase();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Sign in to manage this membership." };
+    const context = await resolveClubOperationalContext(supabase, user.id, input.organisationId);
+    if (!context || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.manage"))
+      || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.assign"))) return { ok: false, error: "You don’t have permission to manage shared memberships." };
+    if (!input.reason.trim() || input.reason.trim().length < 8 || input.payerCustomerId === input.additionalCustomerId) return { ok: false, error: "Choose a responsible payer, another existing member, and a clear reason." };
+    const { error } = await supabase.rpc("club_convert_membership_to_shared", { p_organisation_id: context.organisation.id,
+      p_membership_id: input.membershipId, p_product_id: input.productId, p_payer_customer_id: input.payerCustomerId,
+      p_additional_customer_id: input.additionalCustomerId, p_coverage_role: input.coverageRole, p_reason: input.reason.trim() });
+    if (error) return { ok: false, error: error.code === "55000" ? "This contract has payment or entitlement history that needs review before household conversion. Existing billing was not changed." : error.code === "42501" ? "You aren’t authorised to convert this membership." : "The household conversion could not be saved. Existing billing and membership records were preserved." };
+    revalidatePath(`/club/members/customer/${encodeURIComponent(input.payerCustomerId)}`);
+    revalidatePath("/club/members", "page");
+    return { ok: true };
+  } catch { return { ok: false, error: "The household conversion could not be saved. Existing billing was not changed." }; }
 }
 
 export async function recordExistingMembershipCashPaymentAction(input: { organisationId: string; customerId: string; membershipId: string; locationId: string; amountMinor: number; receiptDate: string; periodStart: string; periodEnd: string; paidThrough: string; note: string; idempotencyKey: string }): Promise<{ ok: true; paidThrough: string } | { ok: false; error: string }> {
