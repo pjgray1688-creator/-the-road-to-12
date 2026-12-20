@@ -10,6 +10,7 @@ begin
      or to_regclass('public.club_membership_billing_arrangements') is null
      or to_regclass('public.club_membership_billing_obligations') is null
      or to_regclass('public.club_membership_billing_payments') is null
+     or to_regclass('public.club_membership_billing_provider_events') is null
      or to_regclass('public.club_entitlement_grants') is null
      or to_regclass('public.club_membership_shared_contracts') is null
      or to_regclass('public.club_audit_events') is null
@@ -20,6 +21,7 @@ begin
   if not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_memberships' and column_name='end_requested_at')
      or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_memberships' and column_name='ended_at')
      or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_obligations' and column_name='coverage_end_at')
+     or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_obligations' and column_name='provider_status')
      or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_payments' and column_name='provider_event_key') then
     raise exception 'Membership coverage integrity columns do not match the reviewed schema';
   end if;
@@ -210,6 +212,65 @@ create trigger club_reconcile_stripe_membership_period_reversal
 after insert on public.club_stripe_membership_events for each row
 execute function public.club_reconcile_stripe_membership_period_reversal();
 
+-- Existing-member Stripe one-off obligation checkouts do not create join
+-- request events. Reconcile their refund/dispute reversals by exact ledger
+-- reference so reversals cannot silently leave an entitlement active.
+create or replace function public.club_record_stripe_membership_obligation_reversal(
+  p_provider_event_key text,p_event_type text,p_provider_status text,p_occurred_at timestamptz,
+  p_provider_references text[],p_amount_minor integer default null
+) returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
+declare o public.club_membership_billing_obligations%rowtype; e public.club_membership_billing_provider_events%rowtype;
+  paid_minor bigint; reversal_event text;
+begin
+  if auth.role()<>'service_role' or nullif(btrim(p_provider_event_key),'') is null or p_occurred_at is null
+     or p_event_type not in ('charge_refunded','dispute_opened','dispute_closed')
+     or coalesce(cardinality(p_provider_references),0)=0 then
+    raise exception 'Stripe membership reversal is invalid' using errcode='42501';
+  end if;
+  select obligation.* into o
+    from public.club_membership_billing_obligations obligation
+    join public.club_membership_billing_payments pay on pay.obligation_id=obligation.id and pay.organisation_id=obligation.organisation_id
+    where obligation.provider_type='stripe' and pay.provider_reference=any(p_provider_references)
+    order by obligation.created_at desc limit 1 for update of obligation;
+  if not found then return jsonb_build_object('matched',false); end if;
+  insert into public.club_membership_billing_provider_events(organisation_id,provider_type,provider_event_key,event_type,obligation_id,payload,provider_occurred_at,provider_reference)
+    values(o.organisation_id,'stripe',p_provider_event_key,'reversal_'||p_event_type,o.id,
+      jsonb_build_object('provider_status',p_provider_status,'amount_minor',p_amount_minor,'references',to_jsonb(p_provider_references)),
+      p_occurred_at,p_provider_references[1]) on conflict(organisation_id,provider_type,provider_event_key) do nothing returning * into e;
+  if not found then return jsonb_build_object('matched',true,'duplicate',true,'obligation_id',o.id); end if;
+  select coalesce(sum(pay.amount_minor),0) into paid_minor from public.club_membership_billing_payments pay
+    where pay.obligation_id=o.id and pay.organisation_id=o.organisation_id and pay.currency=o.currency
+      and pay.provider_reference=any(p_provider_references);
+  if p_event_type='charge_refunded' then
+    if p_amount_minor is null or p_amount_minor<paid_minor then reversal_event:='payment_refund_partial';
+    else reversal_event:='payment_refunded'; end if;
+  elsif p_event_type='dispute_closed' and p_provider_status='won' then
+    if exists(select 1 from public.club_membership_billing_provider_events prior
+      where prior.organisation_id=o.organisation_id and prior.provider_type='stripe' and prior.obligation_id=o.id and prior.event_type='payment_refunded') then
+      return jsonb_build_object('matched',true,'duplicate',false,'obligation_id',o.id,'refund_preserved',true);
+    end if;
+    update public.club_membership_billing_obligations set state=case when o.state='recovered' then 'recovered' else 'paid' end,
+      provider_status='paid',failure_reason=null,provider_failure_code=null,updated_at=now() where id=o.id and organisation_id=o.organisation_id;
+    update public.club_membership_payment_access_suspensions set active=false,cleared_at=now()
+      where obligation_id=o.id and active and reason='payment_disputed';
+    return jsonb_build_object('matched',true,'duplicate',false,'obligation_id',o.id,'resolved','dispute_won');
+  else
+    reversal_event:='payment_disputed';
+  end if;
+  if reversal_event in ('payment_refunded','payment_disputed') then
+    update public.club_membership_billing_obligations set state='overdue',provider_status=case when reversal_event='payment_refunded' then 'refunded' else 'disputed' end,
+      failure_reason=case when reversal_event='payment_refunded' then 'Stripe membership payment refunded' else 'Stripe membership payment disputed' end,updated_at=now()
+      where id=o.id and organisation_id=o.organisation_id;
+    insert into public.club_membership_payment_access_suspensions(organisation_id,membership_id,user_id,obligation_id,reason)
+      values(o.organisation_id,o.membership_id,o.user_id,o.id,case when reversal_event='payment_refunded' then 'payment_refunded' else 'payment_disputed' end)
+      on conflict(obligation_id) do update set active=true,cleared_at=null,reason=excluded.reason;
+  end if;
+  return jsonb_build_object('matched',true,'duplicate',false,'obligation_id',o.id,'reversal',reversal_event);
+end;
+$$;
+revoke all on function public.club_record_stripe_membership_obligation_reversal(text,text,text,timestamptz,text[],integer) from public,anon,authenticated;
+grant execute on function public.club_record_stripe_membership_obligation_reversal(text,text,text,timestamptz,text[],integer) to service_role;
+
 do $postflight$
 declare body text; trigger_count integer;
 begin
@@ -220,6 +281,11 @@ begin
   end if;
   if to_regprocedure('public.club_apply_paid_membership_obligation_coverage(uuid)') is null then
     raise exception 'Paid membership coverage function is missing';
+  end if;
+  if to_regprocedure('public.club_record_stripe_membership_obligation_reversal(text,text,text,timestamptz,text[],integer)') is null
+     or not has_function_privilege('service_role','public.club_record_stripe_membership_obligation_reversal(text,text,text,timestamptz,text[],integer)','execute')
+     or has_function_privilege('authenticated','public.club_record_stripe_membership_obligation_reversal(text,text,text,timestamptz,text[],integer)','execute') then
+    raise exception 'Stripe obligation reversal RPC security failed';
   end if;
   select count(*) into trigger_count from pg_trigger where tgrelid='public.club_membership_billing_obligations'::regclass
     and tgname='club_apply_paid_membership_obligation_coverage' and not tgisinternal and tgenabled<>'D';

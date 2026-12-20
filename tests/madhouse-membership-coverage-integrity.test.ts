@@ -32,4 +32,8 @@ test("provider reversals are period-scoped and legacy expiry correction remains 
   assert.match(migration, /new\.amount_minor>=pay\.amount_minor/);
   assert.match(migration, /payment_refunded/);
   assert.match(migration, /payment_disputed/);
+  assert.match(migration, /club_record_stripe_membership_obligation_reversal/);
+  assert.match(migration, /prior\.event_type='payment_refunded'/);
+  assert.match(migration, /p_amount_minor<paid_minor/);
+  assert.match(readFileSync(join(process.cwd(), "app/api/webhooks/stripe/route.ts"), "utf8"), /club_record_stripe_membership_obligation_reversal/);
 });

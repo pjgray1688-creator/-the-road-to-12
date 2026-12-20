@@ -122,6 +122,18 @@ export async function POST(request: NextRequest) {
         generation: Number.isSafeInteger(generation) && generation > 0 ? generation : null,
         subscriptionId: invoice.subscription ?? details?.subscription ?? null, customerId: parsed.customerId ?? invoice.customer };
     }
+    if (!parsed.requestId && ["charge_refunded", "dispute_opened", "dispute_closed"].includes(parsed.eventType)) {
+      const { error } = await adminSupabase().rpc("club_record_stripe_membership_obligation_reversal", {
+        p_provider_event_key: event.id,
+        p_event_type: parsed.eventType,
+        p_provider_status: parsed.status,
+        p_occurred_at: parsed.occurredAt,
+        p_provider_references: [parsed.invoiceId, parsed.chargeId, parsed.paymentIntentId].filter((value): value is string => Boolean(value)),
+        p_amount_minor: parsed.amountMinor,
+      });
+      if (error) throw error;
+      return new NextResponse(null, { status: 204 });
+    }
     if (!parsed.requestId) throw new Error("Stripe event is missing its joining request identity");
     const { error } = await adminSupabase().rpc("club_record_stripe_membership_event_for_account", {
       p_request_id: parsed.requestId, p_attempt_generation: parsed.generation, p_provider_event_key: event.id, p_event_type: parsed.eventType,

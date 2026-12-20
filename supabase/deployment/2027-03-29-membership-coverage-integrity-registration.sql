@@ -4,12 +4,15 @@ begin;
 do $register_membership_coverage$
 declare
   v_name constant text:='supabase/migrations/2027-03-29-production-madhouse-membership-coverage-integrity.sql';
-  v_checksum constant text:='06ef965ce4633d986474b86532b393a204e0d87f35429f234ee196a6d6ae3918';
+  v_checksum constant text:='771d4d099f7c64079f85fc1e392060d3955590a45a8e21b86afcb98cb45c28a4';
   v_existing text;
 begin
   if to_regclass('public.r12_schema_migrations') is null
      or position('R12_EXPLICIT_LEGACY_EXPIRY_UPDATE_V1' in pg_get_functiondef('public.club_set_fixed_term_membership_boundary()'::regprocedure))=0
      or to_regprocedure('public.club_apply_paid_membership_obligation_coverage(uuid)') is null
+     or to_regprocedure('public.club_record_stripe_membership_obligation_reversal(text,text,text,timestamptz,text[],integer)') is null
+     or not has_function_privilege('service_role','public.club_record_stripe_membership_obligation_reversal(text,text,text,timestamptz,text[],integer)','execute')
+     or has_function_privilege('authenticated','public.club_record_stripe_membership_obligation_reversal(text,text,text,timestamptz,text[],integer)','execute')
      or not exists(select 1 from pg_trigger where tgrelid='public.club_membership_billing_obligations'::regclass and tgname='club_apply_paid_membership_obligation_coverage' and not tgisinternal and tgenabled<>'D')
      or not exists(select 1 from pg_trigger where tgrelid='public.club_membership_billing_payments'::regclass and tgname='club_apply_paid_membership_payment_coverage' and not tgisinternal and tgenabled<>'D')
      or not exists(select 1 from pg_trigger where tgrelid='public.club_stripe_membership_events'::regclass and tgname='club_reconcile_stripe_membership_period_reversal' and not tgisinternal and tgenabled<>'D') then
