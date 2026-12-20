@@ -8,6 +8,7 @@ const memberAction=readFileSync("app/club/join/actions.ts","utf8");
 const shopAction=readFileSync("app/club/shop/actions.ts","utf8");
 const webhook=readFileSync("app/api/webhooks/stripe/products-services/route.ts","utf8");
 const shopPage=readFileSync("app/member-hub/shop/page.tsx","utf8");
+const membershipPage=readFileSync("app/member-hub/profile/page.tsx","utf8");
 const passUi=readFileSync("components/madhouse-repeat-pass-purchase.tsx","utf8");
 const registration=readFileSync("supabase/deployment/2026-12-14-madhouse-final-production-ledger-registration.sql","utf8");
 const memberSplitMigration=readFileSync("supabase/migrations/2026-12-15-madhouse-balance-card-split.sql","utf8");
@@ -22,7 +23,9 @@ test("repeat pass entry is history-gated, exact-price, private-health-screened a
   assert.match(migration,/pg_advisory_xact_lock/);
   assert.match(memberAction,/p_answers_stored:false,p_storage_consent:false/);
   assert.match(memberAction,/healthChanged/);
-  assert.match(shopPage,/club_list_my_madhouse_repeat_pass_options/);
+  assert.match(membershipPage,/club_list_my_madhouse_repeat_pass_options/);
+  assert.doesNotMatch(shopPage,/MadhouseBalanceCardTopup|MadhouseRepeatPassPurchase|club_list_my_madhouse_repeat_pass_options/);
+  assert.match(readFileSync("app/member-hub/balance/page.tsx","utf8"),/MadhouseBalanceCardTopup/);
   assert.match(passUi,/not the validated PAR-Q\+/);
   assert.match(passUi,/No joining fee or new registration/);
 });

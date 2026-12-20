@@ -36,8 +36,9 @@ test("Gym Access keeps secure PIN/QR RPCs and eligibility checks without redunda
   assert.doesNotMatch(page, /Back to Member Area/);
   assert.doesNotMatch(eligibility, /No door-controlled venues are currently available/);
   assert.match(eligibility, /club_get_my_venue_access_status/);
-  assert.match(eligibility, /if \(!locations\.length\) return null/);
-  assert.match(eligibility, /Venue access status/);
-  assert.match(eligibility, /Electronic entry/);
+  assert.match(eligibility, /if \(!restricted\.length\) return null/);
+  assert.match(eligibility, /Venue entry restrictions/);
+  assert.match(eligibility, /What to do:/);
+  assert.doesNotMatch(eligibility, /Electronic entry<\/span>/);
   assert.doesNotMatch(page, /Off.?Peak.*(?:10:00|15:00)/is);
 });

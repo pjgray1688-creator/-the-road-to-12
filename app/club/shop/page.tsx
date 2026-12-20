@@ -47,7 +47,7 @@ async function loadShop(client: Awaited<ReturnType<typeof serverSupabase>>, user
     canReconcile ? repository.listCashDeclarations(organisation.id, "declared") : Promise.resolve([]),
     staff && view === "sell" ? repository.listCustomers(organisation.id) : Promise.resolve([]),
     staff && view === "stock" ? repository.listInventoryReceipts(organisation.id, locationId) : Promise.resolve([]),
-    view === "sell" ? client.from("club_promotions").select("id,status,starts_at,ends_at,location_ids,effects,eligibility").eq("organisation_id", organisation.id).eq("status", "active") : Promise.resolve({ data: [] }),
+    view === "sell" ? client.from("club_promotions").select("id,status,starts_at,ends_at,location_ids,eligibility,effects:club_promotion_effects(id,effect_type,percentage_basis_points,amount_minor,units_granted)").eq("organisation_id", organisation.id).eq("status", "active") : Promise.resolve({ data: [] }),
     catalogueView ? client.rpc("club_list_member_supplier_catalogue", { p_organisation_id: organisation.id, p_location_id: null }) : Promise.resolve({ data: [] }),
   ]);
   const durableRows = Array.isArray(supplierRows.data) ? supplierRows.data as DurableSupplierParentRow[] : [];

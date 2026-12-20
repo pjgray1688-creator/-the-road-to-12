@@ -59,15 +59,15 @@ export function MemberHub({ data, demoMode = false, loadIssue }: { data: MemberH
           <Link href={`/member-hub/shop?org=${orgId}`}><Icon kind="shop"/><strong>Shop</strong></Link>
           <Link href={`/member-hub/classes?org=${orgId}`}><Icon kind="classes"/><strong>Classes</strong></Link>
         </nav>
-        {madhouse ? <Surface className={styles.balance}><div><h2>Madhouse Balance</h2><strong>{money(item.balance?.balanceMinor,item.balance?.currency)}</strong></div><Link href={`/member-hub/shop?org=${orgId}`} aria-label="Manage Madhouse Balance">Manage</Link></Surface> : null}
+        {madhouse ? <Surface className={styles.balance}><div><h2>Madhouse Balance</h2><strong>{money(item.balance?.balanceMinor,item.balance?.currency)}</strong></div><Link href={`/member-hub/balance?org=${orgId}`} aria-label="Manage Madhouse Balance">Manage</Link></Surface> : null}
         <Surface className={styles.membership}>
-          <div className={styles.sectionTitle}><h2>My Membership</h2><Link href={manageHref}>Manage</Link></div>
+          <div className={styles.sectionTitle}><h2>My Membership</h2><Link href={manageHref}>Manage membership</Link></div>
           {membership && lifetime ? <><strong className={styles.membershipName}>{lifetime.name}</strong><div className={styles.membershipFacts}><span>{demoMode ? "Demo · " : ""}{memberMembershipStateLabel(membership.status)}</span><span>{lifetime.validity ?? (membership.endsAt ? `Expires ${shortDate(membership.endsAt)}` : "No expiry recorded")}</span><span>{eligibleVenues.length ? eligibleVenues.join(" · ") : "Venues not confirmed"}</span></div></> : <p>No active membership is recorded. Manage your member record for details.</p>}
           {membershipNeedsAttention ? <p className={styles.warning}>Your membership needs attention. <Link href={manageHref}>Review membership</Link></p> : null}
           {inductionNeedsAttention ? <p className={styles.warning}>Your induction needs attention. <Link href={`/member-hub/access?org=${orgId}`}>Review access</Link></p> : null}
         </Surface>
         <Surface className={styles.classes}><div className={styles.sectionTitle}><h2>Upcoming Classes</h2><Link href={`/member-hub/classes?org=${orgId}`}>View All</Link></div>{upcoming.length ? upcoming.map(session => <div className={styles.classRow} key={session.id}><strong>{memberClassDisplayTitle(session.title, /^women\s+only$/i.test(session.title ?? "") ? "Girls and Gains" : undefined)}</strong><span>{dayTime(session.startsAt)}{session.locationId ? ` · ${venues.find(location => location.id === session.locationId)?.name ?? "Venue"}` : ""}{session.instructorName ? ` · ${session.instructorName}` : ""}</span></div>) : <p className={styles.empty}>No upcoming classes.</p>}</Surface>
-        {madhouse ? <Link className={styles.glow} href={`/member-hub/glow-zone?org=${orgId}`}><Image src="/r12-app-assets/glow-zone-icon-192.png" width={36} height={36} alt=""/><span><strong>Glow Zone</strong><small>Carlton</small></span><b aria-hidden="true">›</b></Link> : null}
+        {madhouse ? <Link className={styles.glow} href={`/member-hub/glow-zone?org=${orgId}`}><Image src="/r12-app-assets/glow-zone-brand.png" width={44} height={44} alt=""/><span><strong>Glow Zone</strong><small>Carlton</small></span><b aria-hidden="true">›</b></Link> : null}
         <nav className={styles.more} aria-label="More member actions"><Link href={`/member-hub/schedule?org=${orgId}`}><span>My Bookings</span><b aria-hidden="true">›</b></Link><Link href={`/member-hub/orders?org=${orgId}`}><span>Order History</span><b aria-hidden="true">›</b></Link><Link href={`/member-hub/attendance?org=${orgId}`}><span>Attendance Leaderboard</span><b aria-hidden="true">›</b></Link></nav>
       </div>;
     })}

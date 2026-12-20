@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+const read = (path: string) => readFileSync(path, "utf8");
+
+test("Member Area uses the official Glow Zone brand and opens Balance management separately from Shop", () => {
+  const home = read("components/member-hub.tsx");
+  const balance = read("app/member-hub/balance/page.tsx");
+  const shop = read("app/member-hub/shop/page.tsx");
+  assert.match(home, /glow-zone-brand\.png/);
+  assert.match(home, /member-hub\/balance\?org=/);
+  assert.match(balance, /MadhouseBalanceCardTopup/);
+  assert.doesNotMatch(shop, /MadhouseBalanceCardTopup/);
+  const paymentAction = read("app/club/shop/actions.ts");
+  assert.match(paymentAction, /success_url:`\$\{siteUrl\(\)\}\/member-hub\/balance\?/);
+  assert.match(paymentAction, /cancel_url:`\$\{siteUrl\(\)\}\/member-hub\/balance\?/);
+  assert.match(balance, /signed payment confirmation/);
+});
+
+test("private readiness and repeat-pass controls live in Membership Management", () => {
+  const membership = read("app/member-hub/profile/page.tsx");
+  const shop = read("app/member-hub/shop/page.tsx");
+  assert.match(membership, /title="Membership Management"/);
+  assert.match(membership, /club_get_my_madhouse_health_screening_status/);
+  assert.match(membership, /MadhouseRepeatPassPurchase/);
+  assert.match(membership, /getCurrentMadhouseHealthScreening/);
+  assert.doesNotMatch(shop, /getCurrentMadhouseHealthScreening|club_get_my_madhouse_health_screening_status|MadhouseRepeatPassPurchase/);
+  assert.match(read("components/madhouse-repeat-pass-purchase.tsx"), /not the validated PAR-Q\+/);
+  assert.match(read("app/club/join/actions.ts"), /validReadinessAnswers/);
+});
+
+test("price match has a prominent entry, searchable exact variants, and product-prefilled actions", () => {
+  const request = read("components/club-price-match-request.tsx");
+  const selector = read("components/club-product-family-selector.tsx");
+  const shop = read("components/club-shop.tsx");
+  assert.match(request, /Found it cheaper\?/);
+  assert.match(request, /type="search"/);
+  assert.match(request, /productLabel\(product\)/);
+  assert.match(request, /prefill\?\.product\.id/);
+  assert.match(selector, /onPriceMatch\(resolved\)/);
+  assert.match(shop, /priceMatchPrefill/);
+  assert.match(request, /Additional discount codes, promotional offers and vouchers cannot be used/);
+  assert.match(request, /beginApprovedPriceMatchCheckoutAction/);
+});
+
+test("pending price match requests remain visible only to the two system administrators in Club alerts", () => {
+  const overview = read("app/club/page.tsx");
+  const admins = read("lib/club-system-administration.ts");
+  assert.match(overview, /systemAdministrator \? await supabase\.rpc\("club_list_price_match_requests"/);
+  assert.match(overview, /systemAdministrator && priceMatchCount/);
+  assert.match(overview, /Operational alerts/);
+  assert.match(admins, /MADHOUSE_SYSTEM_ADMIN_USER_IDS/);
+  assert.match(admins, /db8c0932-ec65-40c7-b054-05b820078e5c/);
+  assert.match(admins, /97e7b69f-ce77-4256-8f4c-5ed77b4a7e84/);
+});
+
+test("Gym Access keeps live server eligibility and shows QR/PIN before any restricted-only venue guidance", () => {
+  const page = read("app/member-hub/access/page.tsx");
+  const pass = read("components/member-access-pass.tsx");
+  const venue = read("components/member-access-venue-eligibility.tsx");
+  assert.match(page, /club_get_my_access_pass/);
+  assert.match(pass, /credentials\.qrAvailable \? accessQrMatrix/);
+  assert.match(pass, /credentials\.pinAvailable \? <div/);
+  assert.match(venue, /club_get_my_venue_access_status/);
+  assert.match(venue, /if \(!restricted\.length\) return null/);
+  assert.match(venue, /What to do:/);
+  assert.doesNotMatch(venue, /Electronic entry<\/span>/);
+});
+
+test("promotion reads use the effects relation and Golden Ticket monthly redemption stays server authoritative", () => {
+  const promotionPage = read("app/club/promotions/page.tsx");
+  const memberShop = read("app/member-hub/shop/page.tsx");
+  const clubShop = read("app/club/shop/page.tsx");
+  const engine = read("supabase/migrations/2026-10-01-club-promotions-engine.sql");
+  assert.match(promotionPage, /effects:club_promotion_effects\(/);
+  assert.match(memberShop, /effects:club_promotion_effects\(/);
+  assert.match(clubShop, /effects:club_promotion_effects\(/);
+  assert.match(engine, /unique \(organisation_id, promotion_id, user_id, calendar_month\)/);
+  assert.match(engine, /not exists\(select 1 from public\.club_golden_ticket_redemptions/);
+  assert.match(engine, /'saving_minor',best_save/);
+});

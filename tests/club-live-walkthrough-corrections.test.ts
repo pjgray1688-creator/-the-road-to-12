@@ -55,8 +55,14 @@ test("promotions page keeps shop and membership offers separate and reports fail
   assert.match(page, /from\("club_membership_joining_fee_promotions"\)/);
   assert.match(page, /shopOffersUnavailable=\{Boolean\(shopResult\.error\)\}/);
   assert.match(page, /membershipOffersUnavailable=\{Boolean\(membershipResult\.error\)\}/);
+  assert.match(page, /effects:club_promotion_effects\(/);
   assert.match(component, /Membership offers could not be loaded\. Their status is unknown\./);
-  assert.match(component, /separate membership promotion system/);
+  assert.match(component, /Upcoming offers/);
+  assert.match(component, /Archived offers/);
+  assert.match(component, /eligibility\?\.golden_ticket === true/);
+  assert.match(component, /Joining fee offers/);
+  assert.doesNotMatch(component, /Configure GSN 10 for £32/);
+  assert.doesNotMatch(component, /Create a promotion with Deal Maker/);
 });
 
 test("Glow age confirmation remains explicit and management view does not offer operational minute sales", () => {

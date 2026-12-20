@@ -6,11 +6,11 @@ import { filterRenderableFamilyCards, groupProductFamilies, memberProductFamilyT
 import { memberProductFulfilmentLabel, type MemberAvailabilityState } from "@/lib/club-member-availability";
 import { ClubProductGallery, ClubProductMedia, productImageUrl, productWithImage, sharedProductImage } from "./club-product-media";
 
-type Props = { compact?: boolean; products: ClubCommerceProduct[]; families?: ClubProductFamily[]; cards?: FamilyCard[]; organisationId: string; availability?: Record<string, MemberAvailabilityState>; locationChoices?: Array<{ id: string; name: string }>; locationChoicesFor?: (product: ClubCommerceProduct) => Array<{ id: string; name: string }>; selectedLocationId?: string; onLocationChange?: (locationId: string) => void; onAdd: (product: ClubCommerceProduct, quantity?: number) => void; title?: string };
+type Props = { compact?: boolean; products: ClubCommerceProduct[]; families?: ClubProductFamily[]; cards?: FamilyCard[]; organisationId: string; availability?: Record<string, MemberAvailabilityState>; locationChoices?: Array<{ id: string; name: string }>; locationChoicesFor?: (product: ClubCommerceProduct) => Array<{ id: string; name: string }>; selectedLocationId?: string; onLocationChange?: (locationId: string) => void; onAdd: (product: ClubCommerceProduct, quantity?: number) => void; onPriceMatch?: (product: ClubCommerceProduct) => void; title?: string };
 const stateFor = (product: ClubCommerceProduct, availability: Record<string, MemberAvailabilityState>): MemberAvailabilityState => availability[product.id] ?? (product.stockTracked ? "IN_GYM" : product.supplierAvailabilityStatus === "available" ? "SUPPLIER_ORDER" : "UNAVAILABLE");
 const familyState = (card: FamilyCard, availability: Record<string, MemberAvailabilityState>) => card.variants.some(p => stateFor(p, availability) === "IN_GYM") ? "IN_GYM" : card.variants.some(p => stateFor(p, availability) === "OTHER_GYM") ? "OTHER_GYM" : card.variants.some(p => stateFor(p, availability) === "SUPPLIER_ORDER") ? "SUPPLIER_ORDER" : "UNAVAILABLE";
 
-export function ClubProductFamilySelector({ compact = false, products, families = [], cards: suppliedCards, organisationId, availability = {}, locationChoices = [], locationChoicesFor, selectedLocationId, onLocationChange, onAdd }: Props) {
+export function ClubProductFamilySelector({ compact = false, products, families = [], cards: suppliedCards, organisationId, availability = {}, locationChoices = [], locationChoicesFor, selectedLocationId, onLocationChange, onAdd, onPriceMatch }: Props) {
   const [picked, setPicked] = useState<FamilyCard>();
   const [selection, setSelection] = useState<Record<string, string>>({});
   const [quantity, setQuantity] = useState(1);
@@ -89,6 +89,7 @@ export function ClubProductFamilySelector({ compact = false, products, families 
             })}
             {resolved && resolvedLocations.length > 1 ? <label className="club-family-collection">Collection location<select value={selectedLocationId ?? ""} onChange={event => onLocationChange?.(event.target.value)}>{resolvedLocations.map(location => <option value={location.id} key={location.id}>{location.name}</option>)}</select></label> : null}
             {!compact ? <div className="club-family-quantity"><span className="club-family-option-label">Quantity</span><div role="group" aria-label="Quantity"><button type="button" aria-label="Decrease quantity" disabled={quantity === 1} onClick={() => setQuantity(value => Math.max(1, value - 1))}>−</button><strong aria-live="polite">{quantity}</strong><button type="button" aria-label="Increase quantity" disabled={quantity === 20} onClick={() => setQuantity(value => Math.min(20, value + 1))}>+</button></div></div> : null}
+            {onPriceMatch && resolved?.active && resolved.sellPriceMinor > 0 ? <button type="button" className="secondary full club-family-price-match" onClick={() => { onPriceMatch(resolved); setPicked(undefined); }}>Found it cheaper?</button> : null}
             <button type="button" className="primary full club-family-add" disabled={!resolved || stateFor(resolved, availability) === "UNAVAILABLE"} onClick={() => { if (resolved) { onAdd(resolved, quantity); setPicked(undefined); setQuantity(1); } }}>Add to basket</button>
           </div>
         </div>
