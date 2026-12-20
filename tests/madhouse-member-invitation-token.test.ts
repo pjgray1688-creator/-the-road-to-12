@@ -22,12 +22,12 @@ describe("Madhouse member invitation tokens", () => {
     assert.throws(() => hashMemberInvitationToken("not-a-token"));
   });
 
-  it("keeps the bearer token in the URL fragment, not the request query", () => {
+  it("puts the bearer token in the email URL query for reliable delivery", () => {
     const token = deriveMemberInvitationToken(invitationId, secret);
     const url = new URL(memberInvitationUrl("https://app.r12.live", invitationId, token));
     assert.equal(url.searchParams.get("invitation"), invitationId);
-    assert.equal(url.searchParams.has("token"), false);
-    assert.equal(url.hash, `#token=${token}`);
+    assert.equal(url.searchParams.get("token"), token);
+    assert.equal(url.hash, "");
   });
 
   it("masks an address without changing the actual delivery recipient", () => {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { autoLinkVerifiedMadhouseMember } from "../lib/madhouse-auto-link";
+import { autoLinkVerifiedMadhouseMember, memberLinkReturnTo } from "../lib/madhouse-auto-link";
 
 const root = process.cwd();
 const migration = readFileSync(`${root}/supabase/migrations/2026-11-19-club-auto-link-verified-imported-members.sql`, "utf8");
@@ -38,6 +38,15 @@ test("ordinary email verification links once, tolerates a transient RPC failure,
   assert.equal(await autoLinkVerifiedMadhouseMember(client, undefined, verifiedSessionUser), "already_linked");
   assert.equal(calls.length, 3);
   assert.ok(calls.every(name => name === "club_auto_link_verified_imported_member"));
+});
+
+test("a newly linked account lands in Member Area with one brief confirmation while invitation redemption is preserved", () => {
+  assert.equal(memberLinkReturnTo("/", "linked"), "/member-hub?membershipLinked=1");
+  assert.equal(memberLinkReturnTo("/member-hub", "already_linked"), "/member-hub");
+  const activationReturn = "/member-hub/activate?invitation=d7d19286-9eec-4bb5-b7bf-1df5df2ebc09#token=" + "a".repeat(64);
+  assert.equal(memberLinkReturnTo(activationReturn, "linked"), activationReturn);
+  assert.match(readFileSync(`${root}/components/member-activation-claim.tsx`, "utf8"), /window\.location\.replace\("\/member-hub\?membershipLinked=1"\)/);
+  assert.match(readFileSync(`${root}/components/member-hub.tsx`, "utf8"), /MemberLinkedNotice/);
 });
 
 test("linking runs before Member Hub, membership-link and Madhouse join state loads", () => {

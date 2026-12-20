@@ -45,6 +45,8 @@ export function maskInvitationEmail(email: string | null | undefined) {
 export function memberInvitationUrl(baseUrl: string, invitationId: string, token: string) {
   if (!UUID.test(invitationId) || !/^[a-f0-9]{64}$/i.test(token)) throw new Error("Invitation link is invalid");
   const url = new URL(`/member-hub/activate?invitation=${encodeURIComponent(invitationId)}`, baseUrl);
-  url.hash = `token=${token}`;
+  // Put the bearer in the query so email clients and link scanners that drop
+  // URL fragments still deliver it to the browser activation flow.
+  url.searchParams.set("token", token);
   return url.toString();
 }

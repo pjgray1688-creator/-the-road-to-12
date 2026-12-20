@@ -70,6 +70,6 @@ test("automatic and invitation linking share the canonical claimant and preserve
 test("linking does not create another membership, payment arrangement, charge or physical credential", () => {
   assert.doesNotMatch(migration, /insert into public\.club_memberships|insert into public\.club_membership_billing_arrangements|club_access_credentials|stripe|gocardless/i);
   assert.doesNotMatch(actions.slice(actions.indexOf("export async function redeemMadhouseMemberInvitationAction")), /insert into public\.club_memberships|billing_arrangements|stripe|gocardless/i);
-  assert.match(component, /Your existing membership and its payment arrangements have been retained/);
-  assert.match(component, /Open R12 Member/);
+  assert.match(component, /window\.location\.replace\("\/member-hub\?membershipLinked=1"\)/);
+  assert.doesNotMatch(component, /Your existing membership and its payment arrangements have been retained|Open R12 Member/);
 });

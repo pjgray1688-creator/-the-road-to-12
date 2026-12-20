@@ -7,8 +7,10 @@ import { reviewerMemberHubData } from "@/lib/play-reviewer-member-data";
 import { autoLinkVerifiedMadhouseMember } from "@/lib/madhouse-auto-link";
 import { classifyLoadFailure, safeLoadFailureFields, type LoadFailureKind } from "@/lib/club-load-state";
 import { uniqueMembershipOrganisationRows } from "@/lib/member-hub-view";
+import { MemberLinkedNotice } from "@/components/member-linked-notice";
 
-export default async function MemberHubPage() {
+export default async function MemberHubPage({ searchParams }: { searchParams?: Promise<{ membershipLinked?: string }> }) {
+  const membershipLinked = (await searchParams)?.membershipLinked === "1";
   const { client: supabase, user, error: authError } = await getServerUser();
   if (!user && authError && classifyLoadFailure(authError) !== "unavailable") return <MemberHub data={[]} loadIssue={classifyLoadFailure(authError)}/>;
   if (!user) redirect("/account?mode=signIn&next=%2Fmember-hub");
@@ -42,5 +44,5 @@ export default async function MemberHubPage() {
   }));
   const loaded = results.flatMap(result => result.data ? [result.data] : []);
   const loadIssue = results.find(result => result.issue)?.issue;
-  return <MemberHub data={loaded} loadIssue={loadIssue}/>;
+  return <MemberHub data={loaded} loadIssue={loadIssue} membershipLinked={membershipLinked}/>;
 }

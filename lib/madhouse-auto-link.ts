@@ -4,6 +4,16 @@ type LinkRpcClient = {
 
 type AuthIdentity = { email_confirmed_at?: string | null };
 
+/** Preserve invitation redemption/audit before the Member Area redirect. */
+export function memberLinkReturnTo(next: string, state: unknown) {
+  if (state !== "linked") return next;
+  try {
+    const destination = new URL(next, "https://app.r12.live");
+    if (destination.origin === "https://app.r12.live" && destination.pathname === "/member-hub/activate") return next;
+  } catch { /* Invalid destinations are already rejected by auth-return. */ }
+  return "/member-hub?membershipLinked=1";
+}
+
 export async function autoLinkVerifiedMadhouseMember(
   client: LinkRpcClient,
   organisation: { slug?: string | null } | undefined,

@@ -175,12 +175,12 @@ test("management sending requires explicit confirmation and worker configuration
   assert.match(selectedGenericActivation.html, /<h1[^>]*>MADHOUSE GYM<\/h1><div[^>]*>ROTHERHAM &amp; CARLTON<\/div><img src="[^"]*madhouse-club-wide\.png" width="164"/);
   assert.doesNotMatch(selectedGenericActivation.html, /R12 × MADHOUSE|MADHOUSE · ROTHERHAM · CARLTON/);
   const genuineInvitation = renderNotification({ templateKey: "madhouse_member_invitation", payload: {
-    name: "Alex Member", maskedEmail: "a••••@example.test", activationUrl: `https://app.r12.live/member-hub/activate?invitation=${invitationId}#token=${deriveMemberInvitationToken(invitationId, secret)}`,
+    name: "Alex Member", maskedEmail: "a••••@example.test", activationUrl: `https://app.r12.live/member-hub/activate?invitation=${invitationId}&token=${deriveMemberInvitationToken(invitationId, secret)}`,
   } });
-  const activationUrl = `https://app.r12.live/member-hub/activate?invitation=${invitationId}#token=${deriveMemberInvitationToken(invitationId, secret)}`;
+  const activationUrl = `https://app.r12.live/member-hub/activate?invitation=${invitationId}&token=${deriveMemberInvitationToken(invitationId, secret)}`;
   assert.equal(genuineInvitation.subject, "Activate your Madhouse Gym Member App today!");
-  assert.ok(genuineInvitation.text.includes(activationUrl), "the SMTP text body must preserve the full bearer fragment");
-  assert.ok(genuineInvitation.html.includes(`href="${activationUrl}"`), "the delivered CTA must preserve the full bearer fragment");
+  assert.ok(genuineInvitation.text.includes(activationUrl), "the SMTP text body must preserve the complete activation query");
+  assert.ok(genuineInvitation.html.includes(`href="${activationUrl.replaceAll("&", "&amp;")}"`), "the delivered CTA must preserve the complete activation query");
   assert.match(genuineInvitation.html, /<h1[^>]*>MADHOUSE GYM<\/h1><div[^>]*>ROTHERHAM &amp; CARLTON<\/div><img src="[^"]*madhouse-club-wide\.png" width="164"/);
   assert.doesNotMatch(genuineInvitation.html, /\[TEST\]|R12 × MADHOUSE|MADHOUSE · ROTHERHAM · CARLTON/);
   const claim = readFileSync(new URL("../components/member-activation-claim.tsx", import.meta.url), "utf8");
@@ -190,6 +190,7 @@ test("management sending requires explicit confirmation and worker configuration
   assert.match(claim, /verifiedSignUpHref/);
   assert.match(claim, /member-hub\/link/);
   assert.match(claim, /invitation ID alone does not identify you/);
+  assert.match(claim, /member-hub\?membershipLinked=1/);
   if (previousFrom === undefined) delete env.MADHOUSE_APPAREL_EMAIL_FROM;
   else env.MADHOUSE_APPAREL_EMAIL_FROM = previousFrom;
   for (const key of environmentKeys) {

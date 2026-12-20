@@ -8,7 +8,7 @@ import { captureMemberInvitationToken } from "@/lib/member-invitation-browser-to
 import styles from "./member-activation-claim.module.css";
 
 const TOKEN = /^[a-f0-9]{64}$/i;
-type State = "loading" | "invalid" | "ready" | "linking" | "linked" | "staff_review" | "account_mismatch" | "link_error";
+type State = "loading" | "invalid" | "ready" | "linking" | "staff_review" | "account_mismatch" | "link_error";
 
 export function MemberActivationClaim({ invitationId, userEmail, emailVerified }: { invitationId: string; userEmail?: string; emailVerified: boolean }) {
   const [token, setToken] = useState("");
@@ -23,9 +23,13 @@ export function MemberActivationClaim({ invitationId, userEmail, emailVerified }
       window.location.hash,
       key => window.sessionStorage.getItem(key),
       (key, value) => window.sessionStorage.setItem(key, value),
+      window.location.search,
     );
     try {
-      if (window.location.hash) window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete("token");
+      cleanUrl.hash = "";
+      window.history.replaceState(null, "", `${cleanUrl.pathname}${cleanUrl.search}`);
     } catch { /* Keep the captured bearer in memory if URL cleanup is unavailable. */ }
     let active = true;
     if (!TOKEN.test(presented)) {
@@ -59,7 +63,7 @@ export function MemberActivationClaim({ invitationId, userEmail, emailVerified }
     void redeemMadhouseMemberInvitationAction({ invitationId, token }).then(result => {
       if (result.ok) {
         try { window.sessionStorage.removeItem(`r12-member-activation:${invitationId}`); } catch {}
-        setState("linked");
+        window.location.replace("/member-hub?membershipLinked=1");
       } else if (result.state === "staff_verification_required") setState("staff_review");
       else if (result.state === "account_mismatch") setState("account_mismatch");
       else { setMessage("We couldn’t complete the link. Check you’re signed in with the email on the invitation, then try again."); setState("link_error"); linking.current = false; }
@@ -85,7 +89,6 @@ export function MemberActivationClaim({ invitationId, userEmail, emailVerified }
     </div>
     <p className={styles.note}>The invitation ID alone does not identify you. No membership is linked until your account email is verified and matches an unambiguous member record.</p>
   </section>;
-  if (state === "linked") return <div className={styles.panel} role="status"><h2>Your membership is connected</h2><p>Your existing membership and its payment arrangements have been retained.</p><Link className={styles.primary} href="/member-hub">Open R12 Member</Link></div>;
   if (state === "staff_review") return <div className={styles.panel} role="alert"><h2>Madhouse staff need to verify your details</h2><p>Your membership has not been changed. Contact the Madhouse team to resolve the identity match.</p></div>;
   if (state === "account_mismatch") return <div className={styles.panel} role="alert"><h2>Sign in with the invited email address</h2><p>This invitation is for {maskedEmail}. Your currently signed-in account uses a different email.</p><button className={styles.secondary} type="button" onClick={() => void signOutAndRetry()}>Sign out and choose another account</button></div>;
   if (state === "linking") return <div className={styles.panel} aria-busy="true"><p role="status">Connecting your existing membership…</p></div>;

@@ -4,7 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { browserSupabase } from "@/lib/supabase-browser";
-import { autoLinkVerifiedMadhouseMember } from "@/lib/madhouse-auto-link";
+import { autoLinkVerifiedMadhouseMember, memberLinkReturnTo } from "@/lib/madhouse-auto-link";
 import { AppNav } from "@/components/app-nav";
 import { AppShell, NavigationRow, PageHeader, Surface } from "@/components/ui";
 import { BrandLockup } from "@/components/brand-lockup";
@@ -80,14 +80,15 @@ export default function AccountPage() {
       setMessage(authMode === "signIn" ? signInErrorMessage(result.error) : "We couldn't start account creation. Check your details and try again, or sign in if you already have an account.");
       return;
     }
+    let membershipLinkState: string | undefined;
     if (result.data.user?.email_confirmed_at) {
       // Keep verified email/password sign-in and signup-session completion on
       // the same server-authoritative membership recognition path.
-      await autoLinkVerifiedMadhouseMember(supabase, undefined, result.data.user);
+      membershipLinkState = await autoLinkVerifiedMadhouseMember(supabase, undefined, result.data.user);
     }
     if (authMode === "signUp") {
       if (result.data.session && result.data.user?.email_confirmed_at) {
-        continueToAuthDestination(context.next);
+        continueToAuthDestination(memberLinkReturnTo(context.next, membershipLinkState));
         return;
       }
       try {
@@ -99,7 +100,7 @@ export default function AccountPage() {
       window.location.replace(authVerificationHref(context.app, context.next, email));
       return;
     }
-    continueToAuthDestination(context.next);
+    continueToAuthDestination(memberLinkReturnTo(context.next, membershipLinkState));
   };
   const saveProfile = async () => { const response = await fetch("/api/account", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ first_name: firstName, last_name: lastName }) }); if (!response.ok) { setMessage("We couldn't update your details. Please try again."); return; } setEditing(false); await refresh(); setMessage("Profile updated."); };
   const disconnectWhoop = async () => { const response = await fetch("/api/integrations/whoop/disconnect", { method: "POST" }); if (!response.ok) { setMessage("We couldn't disconnect WHOOP. Please try again."); return; } setWhoop({ connected: false }); setMessage("WHOOP disconnected."); };

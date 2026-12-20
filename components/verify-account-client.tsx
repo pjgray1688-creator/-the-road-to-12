@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AuthBrand } from "@/components/auth-brand";
 import { browserSupabase } from "@/lib/supabase-browser";
-import { autoLinkVerifiedMadhouseMember } from "@/lib/madhouse-auto-link";
+import { autoLinkVerifiedMadhouseMember, memberLinkReturnTo } from "@/lib/madhouse-auto-link";
 import { authCallbackUrl } from "@/lib/auth-return";
 import { authAccountHref, type AuthApp } from "@/lib/auth-app";
 
@@ -56,14 +56,19 @@ export default function VerifyAccountClient({ app, next, initialEmail = "" }: { 
     // Recognise a uniquely matching Madhouse customer as part of the shared
     // verified-email path, including native apps that use this web screen.
     // The RPC is a safe no-op for other users and ambiguous identities.
-    await autoLinkVerifiedMadhouseMember(supabase, undefined, data.user);
+    const membershipLinkState = await autoLinkVerifiedMadhouseMember(supabase, undefined, data.user);
+    const destination = memberLinkReturnTo(next, membershipLinkState);
     try {
       window.sessionStorage.removeItem("r12.pending-auth-email");
       window.sessionStorage.removeItem("r12.pending-auth-code-sent-at");
     } catch {}
+    if (membershipLinkState === "linked" && destination === "/member-hub?membershipLinked=1") {
+      window.location.replace(destination);
+      return;
+    }
     setVerified(true);
     setMessage("Your email is verified. Continuing securely…");
-    window.location.replace(next);
+    window.location.replace(destination);
   };
 
   const resend = async () => {

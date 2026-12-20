@@ -5,7 +5,7 @@ import Link from "next/link";
 import { AuthBrand } from "@/components/auth-brand";
 import { authReturnUrlWithoutCredentials, exchangeAuthCodeSession } from "@/lib/auth-url-session";
 import { authRedirectSupabase } from "@/lib/supabase-browser";
-import { autoLinkVerifiedMadhouseMember } from "@/lib/madhouse-auto-link";
+import { autoLinkVerifiedMadhouseMember, memberLinkReturnTo } from "@/lib/madhouse-auto-link";
 import { authAccountHref, authApps, nativeContinuationUrl, type AuthApp } from "@/lib/auth-app";
 
 export function AuthCallbackClient({ app, next, oauth = false, providerError }: { app: AuthApp; next: string; oauth?: boolean; providerError?: string }) {
@@ -45,11 +45,16 @@ export function AuthCallbackClient({ app, next, oauth = false, providerError }: 
       // Account creation and sign-in from web or native auth callbacks use the
       // same verified-email Madhouse claimant. A missing/ambiguous match is a
       // normal no-op; the backend remains the authority for identity safety.
-      await autoLinkVerifiedMadhouseMember(supabase, undefined, result.user);
+      const membershipLinkState = await autoLinkVerifiedMadhouseMember(supabase, undefined, result.user);
       try { window.sessionStorage.removeItem("r12.pending-auth-email"); } catch {}
+      const destination = memberLinkReturnTo(next, membershipLinkState);
+      if (membershipLinkState === "linked" && destination === "/member-hub?membershipLinked=1") {
+        window.location.replace(destination);
+        return;
+      }
       setVerified(true);
       setMessage(`Your email is verified. Continue to ${authApps[app].name}.`);
-      redirectTimer = window.setTimeout(() => window.location.replace(next), 900);
+      redirectTimer = window.setTimeout(() => window.location.replace(destination), 900);
     });
     return () => { active = false; if (redirectTimer) window.clearTimeout(redirectTimer); };
   }, [app, next, oauth, providerError]);

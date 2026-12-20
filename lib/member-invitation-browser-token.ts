@@ -10,18 +10,23 @@ export function captureMemberInvitationToken(
   hash: string,
   readStorage: (key: string) => string | null,
   writeStorage: (key: string, value: string) => void,
+  search = "",
 ) {
   const key = `r12-member-activation:${invitationId}`;
   let token = "";
   try {
+    const fromQuery = new URLSearchParams(search.replace(/^\?/, "")).get("token") ?? "";
     const fromFragment = new URLSearchParams(hash.replace(/^#/, "")).get("token") ?? "";
-    token = INVITATION_TOKEN.test(fromFragment) ? fromFragment : readStorage(key) ?? "";
+    const presented = INVITATION_TOKEN.test(fromQuery) ? fromQuery : fromFragment;
+    token = INVITATION_TOKEN.test(presented) ? presented : readStorage(key) ?? "";
   } catch {
     // A storage API can throw in private contexts. The fragment remains the
     // authoritative in-memory value and must be considered independently.
     try {
       const fromFragment = new URLSearchParams(hash.replace(/^#/, "")).get("token") ?? "";
-      token = INVITATION_TOKEN.test(fromFragment) ? fromFragment : "";
+      const fromQuery = new URLSearchParams(search.replace(/^\?/, "")).get("token") ?? "";
+      const presented = INVITATION_TOKEN.test(fromQuery) ? fromQuery : fromFragment;
+      token = INVITATION_TOKEN.test(presented) ? presented : "";
     } catch {
       token = "";
     }

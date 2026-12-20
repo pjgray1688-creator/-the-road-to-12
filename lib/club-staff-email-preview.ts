@@ -15,7 +15,7 @@ const samples: Record<ClubStaffEmailPreviewKey, { templateKey: NotificationTempl
   staff_owner: { templateKey: "staff_invitation", payload: { name: "Keenan", email: "keenan@example.test", role: "owner", coachEnabled: true, organisationName: "Madhouse", venueNames: ["Rotherham", "Carlton"], expiresAt: "2026-11-14T12:00:00Z", grantId: "example-only" } },
   staff_coach: { templateKey: "staff_invitation", payload: { name: "Luke", email: "luke@example.test", role: "trainer", coachEnabled: true, organisationName: "Madhouse", venueNames: ["Rotherham", "Carlton"], expiresAt: "2026-11-14T12:00:00Z", grantId: "example-only" } },
   member_activation: { templateKey: "member_activation", payload: { name: "Alex Member", organisationName: "Madhouse", testMode: true } },
-  madhouse_member_invitation: { templateKey: "madhouse_member_invitation", payload: { name: "Alex Member", maskedEmail: "a••••@example.test", activationUrl: `${siteUrl()}/member-hub/activate?invitation=preview-only#token=preview-only`, testMode: true } },
+  madhouse_member_invitation: { templateKey: "madhouse_member_invitation", payload: { name: "Alex Member", maskedEmail: "a••••@example.test", activationUrl: `${siteUrl()}/member-hub/activate?invitation=d7d19286-9eec-4bb5-b7bf-1df5df2ebc09&token=${"a".repeat(64)}`, testMode: true } },
   madhouse_join_welcome: { templateKey: "madhouse_join_welcome", payload: { name: "Alex", productName: "Preview membership", amountMinor: 4900, joiningFeeMinor: 2200, firstPeriodMinor: 2700, currency: "GBP", checkoutKind: "monthly_recurring", termsVersion: "Approval pending", termsAcceptedAt: "2026-12-13T12:00:00Z", privacyNoticeUrl: "https://madhousegym.online/privacy", testMode: true } },
 };
 

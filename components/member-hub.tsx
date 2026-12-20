@@ -13,6 +13,7 @@ import { LoadRecovery } from "@/components/load-recovery";
 import type { LoadFailureKind } from "@/lib/club-load-state";
 import emptyStyles from "./member-hub-unlinked.module.css";
 import styles from "./member-hub-dashboard.module.css";
+import { MemberLinkedNotice } from "@/components/member-linked-notice";
 
 const money = (minor?: number, currency = "GBP") => typeof minor === "number" ? new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(minor / 100) : "Balance unavailable";
 const dayTime = (value: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
@@ -26,7 +27,7 @@ function Icon({ kind }: { kind: "access" | "shop" | "classes" }) {
   return <svg {...common}><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M7.5 3v4M16.5 3v4M4 9.5h16M8 13h.01M12 13h.01M16 13h.01"/></svg>;
 }
 
-export function MemberHub({ data, demoMode = false, loadIssue }: { data: MemberHubData[]; demoMode?: boolean; loadIssue?: LoadFailureKind }) {
+export function MemberHub({ data, demoMode = false, loadIssue, membershipLinked = false }: { data: MemberHubData[]; demoMode?: boolean; loadIssue?: LoadFailureKind; membershipLinked?: boolean }) {
   if (!data.length && loadIssue) return <AppShell className={`module-page member-hub-page member-area-page ${styles.page}`}><LoadRecovery app="Member Hub" kind={loadIssue} signInHref={loadIssue === "session" ? "/account?mode=signIn&next=%2Fmember-hub" : undefined}/></AppShell>;
   if (!data.length) return <AppShell className={`module-page member-hub-page member-area-page member-hub-unlinked ${styles.page}`}>
     <PageHeader title="Member Area" />
@@ -34,6 +35,7 @@ export function MemberHub({ data, demoMode = false, loadIssue }: { data: MemberH
   </AppShell>;
 
   return <AppShell className={`module-page member-hub-page member-area-page ${styles.page}`}>
+    {membershipLinked ? <MemberLinkedNotice/> : null}
     {loadIssue ? <LoadRecovery app="Member Hub" kind={loadIssue} signInHref={loadIssue === "session" ? "/account?mode=signIn&next=%2Fmember-hub" : undefined}/> : null}
     {demoMode ? <MemberDemoNotice/> : null}
     {data.map(item => {

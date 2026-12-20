@@ -10,6 +10,11 @@ test("captures a valid email fragment even when sessionStorage writes are blocke
   assert.equal(captured, token);
 });
 
+test("captures the delivered query token and accepts older fragment links", () => {
+  assert.equal(captureMemberInvitationToken(invitationId, "", () => null, () => undefined, `?invitation=${invitationId}&token=${token}`), token);
+  assert.equal(captureMemberInvitationToken(invitationId, `#token=${token}`, () => null, () => undefined, `?invitation=${invitationId}`), token);
+});
+
 test("reads the session token when the browser removed the email fragment", () => {
   const captured = captureMemberInvitationToken(invitationId, "", key => key === `r12-member-activation:${invitationId}` ? token : null, () => undefined);
   assert.equal(captured, token);
