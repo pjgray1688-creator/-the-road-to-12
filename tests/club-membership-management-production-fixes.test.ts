@@ -47,3 +47,13 @@ test("invitation queue reports safe RPC failure classes and provides status filt
   assert.match(component, /Send \/ resend/);
   assert.match(component, /row\.state === "completed"/);
 });
+
+test("Member identity resolution permits only exact self lookup for ordinary members", () => {
+  const migration = readFileSync("supabase/migrations/2026-12-20-club-member-self-identity-resolution-hotfix.sql", "utf8");
+  assert.match(migration, /auth\.uid\(\) is distinct from p_user_id/);
+  assert.match(migration, /club_has_active_role\(p_organisation_id,array\['gym_staff','gym_admin','owner'\]\)/);
+  assert.match(migration, /where m\.organisation_id=p_organisation_id and m\.user_id=p_user_id and m\.active/);
+  assert.match(migration, /from public,anon,authenticated/);
+  assert.match(migration, /to authenticated/);
+  assert.match(migration, /has_function_privilege\('anon'/);
+});
