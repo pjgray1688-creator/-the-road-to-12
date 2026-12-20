@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import type { ClubCommerceProduct } from "@/lib/club-commerce";
 import { beginApprovedPriceMatchCheckoutAction, listMemberPriceMatchOffersAction, submitPriceMatchRequestAction } from "@/app/club/shop/actions";
 

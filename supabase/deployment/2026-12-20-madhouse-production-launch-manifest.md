@@ -9,6 +9,7 @@
 - `6586091af8abd939b6fdffa592394e1a57fdbe07` — invitation redemption and verified-email membership auto-link.
 - `3e496eb20671b6c97b1ab86e198704bb8b243112` — paid membership coverage and Stripe refund/dispute reversal handling.
 - `63b44156dd20ef013c3d9838ecee6528b78e24fb` — Club operations dashboard, simplified Finance history, credential viewing, Golden Ticket checkout presentation.
+- `151c00c7bc6dfd119b5715d6305ea33c368420eb` (integrated as `294e9b6`) — Member Area logo, Balance management, membership controls, price match, Gym Access and Promotions presentation. No SQL changes.
 - Release-specific correction: arrears overview includes only due dates in the preceding seven days and filters all operational rows through the member’s active home venue and existing staff location authorisation. Older arrears remain in billing management.
 
 ## Migration order and Production action
@@ -31,6 +32,6 @@ For either pending migration, stop if the ledger already contains a different ch
 - Membership coverage follows fully settled, provider-verified billing obligations; refunds/disputes suspend access as defined by the payment-integrity migration. Existing venue IDs/location grants are preserved when validity end dates are refreshed.
 - Public joining, invitation, collection and physical-door gates are unchanged.
 
-## Remaining UI integration
+## SQL status
 
-The separate final Member Area and Shop UI correction is not in this candidate. Integrate it after that session publishes its commit, then rerun the release validation and update this manifest/checksums if it changes SQL.
+The auto-link migration is already applied and registered in Production; this release requires only its read-only ledger/checksum verification. The UI integration adds no migration. The membership coverage and Club operations SQL migrations remain outstanding and must be applied in the listed order if they are not already registered with the exact checksums above.
