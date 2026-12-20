@@ -11,6 +11,17 @@ export function winterBundleSavingMinor(applied: unknown[]): number {
   }, 0);
 }
 
+/** Reads the server-applied single-use Golden Ticket voucher for display only. */
+export function goldenTicketSavingMinor(applied: unknown[]): number {
+  return applied.reduce<number>((total, value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return total;
+    const promotion = value as Record<string, unknown>;
+    if (promotion.effect_type !== "golden_ticket") return total;
+    const saving = Number(promotion.applied_saving_minor ?? promotion.saving_minor ?? 0);
+    return total + (Number.isSafeInteger(saving) && saving > 0 ? saving : 0);
+  }, 0);
+}
+
 /** Basket persistence stores only the member's product/quantity intent. */
 export function memberBasketStorageKey(organisationId: string, userId: string) {
   return `r12:member-basket:${organisationId}:${userId}`;
