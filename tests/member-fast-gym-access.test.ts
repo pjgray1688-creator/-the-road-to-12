@@ -40,7 +40,7 @@ test("access route displays explicit retry and unavailable states instead of sta
   const loading = read("app/member-hub/access/loading.tsx");
   assert.match(page, /PIN and QR are not shown/);
   assert.match(page, /will not display an old or unverified PIN or QR/);
-  assert.match(read("components/member-access-venue-eligibility.tsx"), /entry is checked live at the venue/i);
+  assert.match(read("components/member-access-pass.tsx"), /entry is checked live at the venue/i);
   assert.match(loading, /aria-busy="true"/);
   assert.doesNotMatch(loading, /qrToken|pin/);
 });

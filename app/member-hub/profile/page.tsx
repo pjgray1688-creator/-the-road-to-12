@@ -4,6 +4,8 @@ import { AppShell, EmptyState, PageHeader, Surface } from "@/components/ui";
 import { serverSupabase } from "@/lib/supabase-server";
 import { splitMemberProfileMemberships } from "@/lib/member-profile-view";
 import styles from "./profile.module.css";
+import { MadhouseRepeatPassPurchase } from "@/components/madhouse-repeat-pass-purchase";
+import { getCurrentMadhouseHealthScreening } from "@/app/club/join/actions";
 
 type Row = Record<string, unknown>;
 const object = (value: unknown): Row => value && typeof value === "object" && !Array.isArray(value) ? value as Row : {};
@@ -23,7 +25,18 @@ export default async function MemberProfilePage() {
 
   const organisation = object(madhouse.organisation);
   const organisationId = text(organisation.id);
-  const { data: profileData } = await client.rpc("club_get_member_operational_profile", { p_organisation_id: organisationId, p_user_id: user.id });
+  const [profileResult, repeatPassResult, healthStatusResult, currentHealth] = await Promise.all([
+    client.rpc("club_get_member_operational_profile", { p_organisation_id: organisationId, p_user_id: user.id }),
+    client.rpc("club_list_my_madhouse_repeat_pass_options", { p_organisation_id: organisationId }),
+    client.rpc("club_get_my_madhouse_health_screening_status", { p_organisation_id: organisationId }),
+    getCurrentMadhouseHealthScreening(organisationId),
+  ]);
+  const profileData = profileResult.data;
+  const repeatPassData = object(repeatPassResult.data);
+  const healthStatus = object(healthStatusResult.data);
+  const repeatPassOptions = repeatPassData.eligible === true && Array.isArray(repeatPassData.products)
+    ? repeatPassData.products.filter((item): item is { id: string; name: string; price_minor: number; duration_days: number } => Boolean(item && typeof item === "object" && typeof (item as Row).id === "string")) as Array<{ id: string; name: string; price_minor: number; duration_days: number }>
+    : [];
   const profile = object(profileData);
   const customer = object(profile.customer);
   const induction = object(profile.induction);
@@ -32,7 +45,7 @@ export default async function MemberProfilePage() {
   const { current: activeMemberships, past: pastMemberships } = splitMemberProfileMemberships(profile.memberships);
 
   return <AppShell className={`module-page member-area-page ${styles.page}`}>
-    <PageHeader eyebrow="MADHOUSE GYM" title="Your profile" description="Your member details and gym preferences." />
+    <PageHeader eyebrow="MADHOUSE GYM" title="Membership Management" description="Manage your membership details, annual exercise readiness screening and eligible pass renewals." />
 
     <Surface className={styles.section}>
       <div className={styles.sectionHeading}><div><span className="eyebrow">PERSONAL DETAILS</span><h2>{displayName}</h2></div></div>
@@ -50,6 +63,9 @@ export default async function MemberProfilePage() {
       </article>)}</div> : <p className={styles.muted}>No active membership is recorded. Contact Madhouse staff if you expected one.</p>}
       {pastMemberships.length ? <details className={styles.history}><summary>Past memberships ({pastMemberships.length})</summary><div>{pastMemberships.map(item => <article key={text(item.id)}><strong>{text(item.product_name) || "Gym membership"}</strong><span>{statusLabel(text(item.status))}{text(item.starts_at) ? ` · Started ${localDate(text(item.starts_at))}` : ""}{text(item.ends_at) ? ` · Ended ${localDate(text(item.ends_at))}` : ""}</span></article>)}</div></details> : null}
     </Surface>
+
+    {currentHealth && repeatPassOptions.length ? <MadhouseRepeatPassPurchase organisationId={organisationId} options={repeatPassOptions} questions={currentHealth.questions} screeningVersionId={currentHealth.id} declarationVersionId={currentHealth.declarationId} /> : null}
+    {!repeatPassOptions.length && healthStatus.eligible === true && currentHealth ? <MadhouseRepeatPassPurchase organisationId={organisationId} options={[]} questions={currentHealth.questions} screeningVersionId={currentHealth.id} declarationVersionId={currentHealth.declarationId} renewalOnly renewalDue={healthStatus.due === true} /> : null}
 
     <Surface className={styles.section}>
       <div className={styles.sectionHeading}><div><span className="eyebrow">ACCESS &amp; INDUCTION</span><h2>Access and induction</h2></div></div>

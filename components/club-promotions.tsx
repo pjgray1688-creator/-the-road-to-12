@@ -3,7 +3,6 @@
 import { useState, useTransition } from "react";
 import { dealMakerOffers } from "@/lib/club-deal-maker";
 import {
-  configureGsnPotOGoldPromotionAction,
   saveClubPromotionAction,
   setClubPromotionStatusAction,
 } from "@/app/club/promotions/actions";
@@ -34,11 +33,6 @@ export function ClubPromotions({
   const [message, setMessage] = useState("");
   const [pending, startTransition] = useTransition();
 
-  const configureGsn = () => startTransition(async () => {
-    const result = await configureGsnPotOGoldPromotionAction({ organisationId });
-    setMessage(result.ok ? `GSN 10 Meals for £32 configured for ${result.eligibleProducts} current GSN products.` : (result.error ?? "Promotion action failed."));
-  });
-
   const toggleRetailPromotion = (promotion: PromotionRow) => startTransition(async () => {
     const result = await setClubPromotionStatusAction({ organisationId, promotionId: promotion.id, status: promotion.status === "active" ? "paused" : "active" });
     setMessage(result.ok ? "Promotion status updated." : (result.error ?? "Promotion action failed."));
@@ -48,28 +42,28 @@ export function ClubPromotions({
 
   return <section aria-label="Promotions and offers">
     <div className="card">
-      <div className="section-heading"><div><span className="eyebrow">SHOP PROMOTION MANAGEMENT</span><h2>Current and upcoming shop offers</h2></div><button type="button" className="secondary" onClick={configureGsn} disabled={pending}>Configure GSN 10 for £32</button></div>
-      {shopOffersUnavailable ? <p role="status">Shop offers could not be loaded. No offer has been changed.</p> : ["Live", "Scheduled", "Paused / disabled", "Ended"].map(group => <section key={group}>
+      <div className="section-heading"><div><span className="eyebrow">SHOP PROMOTION MANAGEMENT</span><h2>Offers</h2></div></div>
+      {shopOffersUnavailable ? <p role="status">Shop offers could not be loaded. No offer has been changed.</p> : ["Active offers", "Upcoming offers", "Membership benefits", "Archived offers"].map(group => <section key={group}>
         <h3>{group}</h3>
-        {promotions.filter(promotion => statusOf(promotion) === group).map(promotion => {
+        {(group === "Membership benefits" ? promotions.filter(promotion => promotion.eligibility?.golden_ticket === true) : group === "Active offers" ? promotions.filter(promotion => promotion.eligibility?.golden_ticket !== true && ["Live", "Paused / disabled"].includes(statusOf(promotion))) : group === "Upcoming offers" ? promotions.filter(promotion => promotion.eligibility?.golden_ticket !== true && statusOf(promotion) === "Scheduled") : promotions.filter(promotion => statusOf(promotion) === "Ended")).map(promotion => {
           const eligibility = promotion.eligibility ?? {};
           const bundle = Array.isArray(eligibility.bundle_groups) ? eligibility.bundle_groups[0] as Record<string, unknown> : undefined;
           return <article className="card" key={promotion.id}>
             <button type="button" className="text-button" onClick={() => setSelected(selected === promotion.id ? undefined : promotion.id)}><strong>{promotion.name}</strong></button>
             <p>{bundle ? `${bundle.required_quantity} items for £${(Number(eligibility.bundle_price_minor ?? 0) / 100).toFixed(2)} · ${Array.isArray(bundle.product_ids) ? bundle.product_ids.length : 0} products · Mix & match` : promotion.description ?? "Offer"}</p>
             <small>{promotion.ends_at ? `Ends ${localDate(promotion.ends_at)} · ` : "No end date · "}{promotion.location_ids?.length ? "Selected locations" : "All locations / global"}</small>
-            {selected === promotion.id && group !== "Ended" ? <button type="button" className="secondary" disabled={pending} onClick={() => toggleRetailPromotion(promotion)}>{promotion.status === "active" ? "Pause promotion" : "Reactivate promotion"}</button> : null}
+            {selected === promotion.id && group !== "Archived offers" ? <button type="button" className="secondary" disabled={pending} onClick={() => toggleRetailPromotion(promotion)}>{promotion.status === "active" ? "Pause offer" : "Reactivate offer"}</button> : null}
           </article>;
         })}
       </section>)}
     </div>
 
     <section className="card" aria-label="Membership offers">
-      <div className="section-heading"><div><h2>Membership offers</h2><p className="muted">Joining-fee offers use a separate membership promotion system.</p></div></div>
+      <div className="section-heading"><div><h2>Joining fee offers</h2><p className="muted">These offers apply to membership joining fees.</p></div></div>
       {membershipOffersUnavailable ? <p role="status">Membership offers could not be loaded. Their status is unknown.</p> : membershipPromotions.length ? <div className="club-promotion-list">{membershipPromotions.map(promotion => <article className="card" key={promotion.id}><div><strong>{promotion.name}</strong><p>{statusOf(promotion)}</p></div><small>{promotion.starts_at ? `Starts ${localDate(promotion.starts_at, promotion.timezone)}` : "Start date not recorded"}{promotion.ends_at ? ` · Ends ${localDate(promotion.ends_at, promotion.timezone)}` : " · No end date"}</small></article>)}</div> : <p className="muted">No membership offers are available to display.</p>}
     </section>
 
-    <details className="card"><summary>Create a promotion with Deal Maker</summary><form onSubmit={event => {
+    <details className="card"><summary>Create promotion</summary><form onSubmit={event => {
       event.preventDefault();
       startTransition(async () => {
         const form = new FormData(event.currentTarget);

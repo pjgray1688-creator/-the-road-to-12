@@ -30,11 +30,11 @@ test("venue access status is tenant-scoped and returns membership eligibility se
   assert.doesNotMatch(migration, /\b(insert into|update public\.|delete from)\b/i);
 });
 
-test("venue UI shows entitlement and electronic-door configuration as separate facts", () => {
-  assert.match(venueUi, /Membership eligibility/);
-  assert.match(venueUi, /Electronic entry/);
-  assert.match(venueUi, /Electronic door access disabled/);
-  assert.match(venueUi, /Check-in only/);
-  assert.match(venueUi, /Membership eligibility does not activate a venue’s door system/);
+test("venue UI shows only restricted-entry locations with a reason and next step", () => {
+  assert.match(venueUi, /club_get_my_venue_access_status/);
+  assert.match(venueUi, /if \(!restricted\.length\) return null/);
+  assert.match(venueUi, /Your current membership does not include this venue/);
+  assert.match(venueUi, /What to do:/);
+  assert.doesNotMatch(venueUi, /Membership eligibility does not activate a venue’s door system/);
   assert.match(venueUi, /club_get_my_venue_access_status/);
 });
