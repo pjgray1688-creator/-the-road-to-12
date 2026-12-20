@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
@@ -26,7 +25,10 @@ test("provider revenue is evidence-linked, deduplicated, and unresolved records 
   assert.match(page, /Classification exceptions/);
   assert.match(page, /Recorded customer payments/);
   const registration = readFileSync("supabase/deployment/2026-12-14-madhouse-final-production-ledger-registration.sql", "utf8");
-  const checksum = createHash("sha256").update(migration).digest("hex");
-  assert.match(registration, new RegExp(`supabase/migrations/2026-12-14-madhouse-finance-classification-acceptance\\.sql'[\\s\\S]*?'${checksum}'`));
+  // The classification migration is already part of the deployed Production
+  // baseline. The release ledger transaction must validate it there, not replay
+  // or register the historical migration as a new delta.
+  assert.match(registration, /Never register or replay historical finance migrations/);
+  assert.doesNotMatch(registration, /2026-12-14-madhouse-finance-classification-acceptance/);
   assert.match(registration, /migration_name in \(v_name,regexp_replace/);
 });

@@ -9,19 +9,11 @@ const postflight = readFileSync("supabase/deployment/2026-12-14-madhouse-final-p
 const registration = readFileSync("supabase/deployment/2026-12-14-madhouse-final-production-ledger-registration.sql", "utf8");
 
 const migrations = [
-  "2026-12-14-madhouse-finance-classification-acceptance.sql",
-  "2026-12-15-madhouse-finance-actual-transaction-dates.sql",
-  "2026-12-14-madhouse-system-administrator-database-guard.sql",
-  "2026-12-15-madhouse-price-match-workflow.sql",
-  "2026-12-16-madhouse-active-sports-cycle-exceptions.sql",
-  "2026-12-14-madhouse-pass-confirmation-venues.sql",
-  "2026-12-14-madhouse-health-screening-documents.sql",
-  "2026-12-15-madhouse-balance-card-split.sql",
-  "2026-12-16-madhouse-repeat-passes-and-card-balance.sql",
-  "2026-12-14-production-madhouse-controlled-acceptance.sql",
+  "2026-12-17-madhouse-active-sports-exception-acknowledgement.sql",
+  "2026-12-18-production-madhouse-day-pass-acceptance.sql",
 ];
 
-test("one authoritative ordered migration package hashes and registers each complete source", () => {
+test("Production release applies only its two-file delta and verifies existing Finance migrations", () => {
   const manifestOrder = migrations.map(name => releaseManifest.indexOf(name));
   assert.ok(manifestOrder.every(index => index >= 0));
   assert.deepEqual([...manifestOrder].sort((a, b) => a - b), manifestOrder);
@@ -33,11 +25,42 @@ test("one authoritative ordered migration package hashes and registers each comp
     assert.ok(preflight.includes(`'${path}','${checksum}'`), `${name} preflight checksum`);
     assert.ok(registration.includes(`'${path}','${checksum}'`), `${name} registration checksum`);
   }
-  assert.match(preflight, /NOT_REGISTERED/);
-  assert.match(preflight, /CHECKSUM_CONFLICT/);
+  assert.match(preflight, /NOT_REGISTERED_APPLY_ONLY_AFTER_REVIEW/);
+  assert.match(preflight, /CHECKSUM_CONFLICT_STOP/);
+  for (const baseline of [
+    "2026-12-03-gocardless-finance-reporting-dates.sql",
+    "2027-03-04-stripe-financial-history-deduplication-safety.sql",
+    "2026-12-15-madhouse-finance-membership-cash-history.sql",
+  ]) {
+    assert.ok(preflight.includes(baseline), `${baseline} is checked in the Production baseline`);
+    assert.ok(registration.includes(baseline), `${baseline} is checked before delta registration`);
+    assert.ok(!migrations.includes(baseline), `${baseline} is never part of the apply delta`);
+  }
+  assert.match(releaseManifest, /exactly two new migration files/);
+  assert.match(releaseManifest, /Do not replay or register a baseline migration/);
   assert.match(postflight, /acceptance gate remains closed/);
-  assert.match(registration, /Controlled member acceptance gate must remain disabled/);
-  assert.match(registration, /Final migration ledger registration failed/);
+  const dayPassSql = readFileSync("supabase/migrations/2026-12-18-production-madhouse-day-pass-acceptance.sql", "utf8");
+  const customerClassification = dayPassSql.indexOf("set acceptance_test=true where id=r.customer_id");
+  const holderInsert = dayPassSql.indexOf("insert into public.club_membership_holders(id,membership_id,organisation_id,user_id)");
+  const membershipClassification = dayPassSql.indexOf("set acceptance_test=true where id=m.id");
+  const entitlementInsert = dayPassSql.indexOf("insert into public.club_entitlement_grants");
+  assert.ok(customerClassification >= 0 && customerClassification < holderInsert, "synthetic customer is classified before holder/access triggers");
+  assert.ok(holderInsert < membershipClassification && membershipClassification < entitlementInsert, "membership is classified after holder requirement and before entitlements");
+  assert.match(dayPassSql, /Unexpected customer creation statement \(% matches\); no patch made/);
+  assert.match(dayPassSql, /Unexpected agreement wrapper tenant gate \(% matches\); no patch made/);
+  assert.match(registration, /A joining or invitation gate is unexpectedly open/);
+  assert.match(registration, /never register or replay historical finance migrations/i);
+  assert.match(postflight, /preserved GoCardless charge-date correction/);
+  assert.match(postflight, /preserved Stripe duplicate-recognition correction/);
+  assert.match(postflight, /preserved cash-history correction/);
+  assert.match(postflight, /Day Pass synthetic classification order/);
+  assert.match(postflight, /synthetic holder\/grant projection credential guard/);
+  assert.match(dayPassSql, /Synthetic access projection no longer skips permanent credential issuance/);
+  const activation = dayPassSql.slice(dayPassSql.indexOf("do $patch_activation$"), dayPassSql.indexOf("$patch_activation$;"));
+  assert.ok(activation.indexOf("set acceptance_test=true where id=r.customer_id") < activation.indexOf("insert into public.club_membership_holders"));
+  assert.ok(activation.indexOf("insert into public.club_membership_holders") < activation.indexOf("set acceptance_test=true where id=m.id"));
+  assert.ok(activation.indexOf("set acceptance_test=true where id=m.id") < activation.indexOf("insert into public.club_entitlement_grants"));
+  assert.match(activation, /Unexpected Stripe join holder insert \(% matches\); no patch made/);
 });
 
 test("final new-member joining retains the approved OTP/password requirements and health screening", () => {

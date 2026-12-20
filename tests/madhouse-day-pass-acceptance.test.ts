@@ -22,7 +22,7 @@ test("Database permits only an authenticated exact £5 one-day GBP Madhouse prod
   assert.match(migration, /p\.price_minor=500 and p\.currency='GBP' and p\.duration_days=1 and p\.billing<>'recurring'/);
   assert.match(migration, /o\.active and \(o\.member_joinable or public\.club_madhouse_day_pass_acceptance_allowed/);
   assert.match(migration, /acceptance_test\) values\([\s\S]*''customer'',false\) returning \* into v_customer/);
-  assert.match(migration, /update public\.club_customers set acceptance_test=true[\s\S]*r\.checkout_kind=''day_pass'' and r\.upfront_amount_minor=500/);
+  assert.match(migration, /update public\.club_customers set acceptance_test=true[\s\S]*r\.checkout_kind=''day_pass'' and r\.upfront_payment_state=''confirmed''[\s\S]*r\.upfront_amount_minor=500/);
   assert.match(migration, /club_guard_madhouse_acceptance_membership_privilege/);
   assert.match(migration, /new\.status is distinct from old\.status/);
   assert.match(migration, /club_guard_madhouse_acceptance_classification/);

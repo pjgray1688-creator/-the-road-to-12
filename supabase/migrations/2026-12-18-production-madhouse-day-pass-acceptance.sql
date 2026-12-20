@@ -26,6 +26,14 @@ begin
      or to_regprocedure('public.club_guard_madhouse_acceptance_access_credential()') is null then
     raise exception 'Controlled Day Pass acceptance prerequisites are missing';
   end if;
+  if to_regprocedure('public.club_refresh_holder_access_projection()') is null
+     or to_regprocedure('public.club_refresh_grant_access_projection()') is null then
+    raise exception 'Synthetic access projection guard migration is missing';
+  end if;
+  if regexp_count(pg_get_functiondef('public.club_refresh_holder_access_projection()'::regprocedure),'if[[:space:]]+not[[:space:]]+coalesce\(r\.acceptance_test,false\)[[:space:]]+then[[:space:]]+perform[[:space:]]+public\.club_ensure_person_access_credentials\(r\.organisation_id,r\.id\);')<>1
+     or regexp_count(pg_get_functiondef('public.club_refresh_grant_access_projection()'::regprocedure),'if[[:space:]]+not[[:space:]]+coalesce\(r\.acceptance_test,false\)[[:space:]]+then[[:space:]]+perform[[:space:]]+public\.club_ensure_person_access_credentials\(r\.organisation_id,r\.id\);')<>1 then
+    raise exception 'Synthetic access projection no longer skips permanent credential issuance';
+  end if;
   if exists(select 1 from public.club_organisations where id='fa44592a-1593-4ad3-a621-63a4a4bcbceb' and member_joinable) then
     raise exception 'General Madhouse joining is already open; controlled acceptance refuses this state';
   end if;
@@ -87,27 +95,39 @@ declare v_definition text; v_old text; v_new text; v_count integer;
 begin
   v_definition:=pg_get_functiondef('public.club_guard_madhouse_acceptance_customer()'::regprocedure);
   v_old:='select enabled and expires_at>now\(\) into controlled from public\.club_madhouse_acceptance_control[[:space:]]+where organisation_id=new\.organisation_id;';
+  v_count:=regexp_count(v_definition,v_old);
+  if v_count<>1 then raise exception 'Unexpected customer acceptance-window check (% matches); no patch made',v_count; end if;
   v_new:='select coalesce((select enabled and expires_at>now() from public.club_madhouse_acceptance_control where organisation_id=new.organisation_id),false) or exists(select 1 from public.club_madhouse_day_pass_acceptance_window w where w.organisation_id=new.organisation_id and w.recipient_email=normalized_email and w.enabled and w.expires_at>now()) or exists(select 1 from public.club_membership_join_requests j where j.organisation_id=new.organisation_id and j.customer_id=new.id and j.checkout_kind=''day_pass'' and j.upfront_amount_minor=500 and j.upfront_payment_state=''confirmed'' and not coalesce(j.stripe_initial_charge_reversed,false)) into controlled;';
   v_definition:=regexp_replace(v_definition,v_old,v_new,'g');
-  if position('club_madhouse_day_pass_acceptance_window' in v_definition)=0 then raise exception 'Acceptance customer window was not installed'; end if;
+  if regexp_count(v_definition,'club_madhouse_day_pass_acceptance_window')<>1 then raise exception 'Acceptance customer window was not installed exactly once'; end if;
+
   v_old:='not exists\([[:space:]]*select 1 from public\.club_madhouse_acceptance_recipients r[[:space:]]+where r\.organisation_id=new\.organisation_id[[:space:]]+and r\.active and r\.email=normalized_email\)';
+  v_count:=regexp_count(v_definition,v_old);
+  if v_count<>2 then raise exception 'Unexpected customer recipient allowlist (% matches; expected 2); no patch made',v_count; end if;
   v_new:='not exists(select 1 from public.club_madhouse_acceptance_recipients r where r.organisation_id=new.organisation_id and r.active and r.email=normalized_email) and not exists(select 1 from public.club_madhouse_day_pass_acceptance_window w where w.organisation_id=new.organisation_id and w.recipient_email=normalized_email and w.enabled and w.expires_at>now()) and not exists(select 1 from public.club_membership_join_requests j where j.organisation_id=new.organisation_id and j.customer_id=new.id and j.checkout_kind=''day_pass'' and j.upfront_amount_minor=500 and j.upfront_payment_state=''confirmed'' and not coalesce(j.stripe_initial_charge_reversed,false))';
   v_definition:=regexp_replace(v_definition,v_old,v_new,'g');
-  if position('r.email=normalized_email) and not exists(select 1 from public.club_madhouse_day_pass_acceptance_window' in v_definition)=0 then raise exception 'Acceptance customer recipient guard was not extended'; end if;
+  if regexp_count(v_definition,'r.email=normalized_email\) and not exists\(select 1 from public\.club_madhouse_day_pass_acceptance_window')<>2 then raise exception 'Both customer recipient guards were not extended'; end if;
   execute v_definition;
 
   v_definition:=pg_get_functiondef('public.club_guard_madhouse_acceptance_membership()'::regprocedure);
   v_old:='select enabled and expires_at>now\(\) into controlled from public\.club_madhouse_acceptance_control[[:space:]]+where organisation_id=new\.organisation_id;';
+  v_count:=regexp_count(v_definition,v_old);
+  if v_count<>1 then raise exception 'Unexpected membership acceptance-window check (% matches); no patch made',v_count; end if;
   v_new:='select coalesce((select enabled and expires_at>now() from public.club_madhouse_acceptance_control where organisation_id=new.organisation_id),false) or exists(select 1 from public.club_madhouse_day_pass_acceptance_window w where w.organisation_id=new.organisation_id and w.recipient_email=''testing3@r12.live'' and w.enabled and w.expires_at>now()) or exists(select 1 from public.club_membership_join_requests j where ''join:''||j.id::text=new.assignment_idempotency_key and j.organisation_id=new.organisation_id and j.checkout_kind=''day_pass'' and j.upfront_payment_state=''confirmed'' and not coalesce(j.stripe_initial_charge_reversed,false)) into controlled;';
   v_definition:=regexp_replace(v_definition,v_old,v_new,'g');
-  if position('club_madhouse_day_pass_acceptance_window' in v_definition)=0 then raise exception 'Acceptance membership window was not installed'; end if;
-  -- The membership holder check must accept a joining-window customer while
-  -- retaining the original two-recipient invitation allowlist.
+  if regexp_count(v_definition,'club_madhouse_day_pass_acceptance_window')<>1 then raise exception 'Acceptance membership window was not installed exactly once'; end if;
+
+  -- The holder check must admit exactly the recipient in either test lane.
   v_old:='join public\.club_madhouse_acceptance_recipients r[[:space:]]+on r\.organisation_id=c\.organisation_id and r\.email=lower\(btrim\(c\.email\)\) and r\.active';
+  v_count:=regexp_count(v_definition,v_old);
+  if v_count<>1 then raise exception 'Unexpected membership holder allowlist join (% matches); no patch made',v_count; end if;
   v_new:='left join public.club_madhouse_acceptance_recipients r on r.organisation_id=c.organisation_id and r.email=lower(btrim(c.email)) and r.active';
   v_definition:=regexp_replace(v_definition,v_old,v_new,'g');
-  if position('left join public.club_madhouse_acceptance_recipients r' in v_definition)=0 then raise exception 'Acceptance membership holder check was not patched'; end if;
+  if regexp_count(v_definition,'left join public\.club_madhouse_acceptance_recipients r')<>1 then raise exception 'Membership holder allowlist join was not patched exactly once'; end if;
+
   v_old:='and h\.membership_id=new\.id and c\.acceptance_test\)';
+  v_count:=regexp_count(v_definition,v_old);
+  if v_count<>1 then raise exception 'Unexpected synthetic holder predicate (% matches); no patch made',v_count; end if;
   v_new:='and h.membership_id=new.id and c.acceptance_test and (r.email is not null or exists(select 1 from public.club_madhouse_day_pass_acceptance_window w where w.organisation_id=c.organisation_id and w.recipient_email=lower(btrim(c.email)) and w.enabled and w.expires_at>now()) or exists(select 1 from public.club_membership_join_requests j where j.organisation_id=c.organisation_id and j.customer_id=c.id and j.user_id=c.user_id and ''join:''||j.id::text=new.assignment_idempotency_key and j.checkout_kind=''day_pass'' and j.upfront_payment_state=''confirmed'' and not coalesce(j.stripe_initial_charge_reversed,false))))';
   v_definition:=regexp_replace(v_definition,v_old,v_new,'g');
   if position('w.recipient_email=lower(btrim(c.email))' in v_definition)=0 then raise exception 'Acceptance membership recipient predicate was not patched'; end if;
@@ -118,18 +138,24 @@ $patch_acceptance_guards$;
 -- Authenticated directory RPCs expose Madhouse only to the exact verified
 -- recipient during the separate closed-by-default acceptance window.
 do $patch_directory$
-declare v_definition text;
+declare v_definition text; v_old text; v_new text; v_count integer;
 begin
   v_definition:=pg_get_functiondef('public.club_list_joinable_organisations()'::regprocedure);
-  if position('where active and member_joinable' in v_definition)=0 then raise exception 'Unexpected joinable-organisation function; no patch made'; end if;
-  v_definition:=replace(v_definition,'where active and member_joinable',
-    'where active and (member_joinable or (id=''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid and public.club_madhouse_day_pass_acceptance_recipient_enabled(id,auth.uid())))');
+  v_old:='where[[:space:]]+active[[:space:]]+and[[:space:]]+member_joinable';
+  v_count:=regexp_count(v_definition,v_old);
+  if v_count<>1 then raise exception 'Unexpected joinable-organisation gate (% matches); no patch made',v_count; end if;
+  v_new:='where active and (member_joinable or (id=''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid and public.club_madhouse_day_pass_acceptance_recipient_enabled(id,auth.uid())))';
+  v_definition:=regexp_replace(v_definition,v_old,v_new,'g');
+  if position('club_madhouse_day_pass_acceptance_recipient_enabled(id,auth.uid())' in v_definition)=0 then raise exception 'Joinable-organisation acceptance gate was not installed'; end if;
   execute v_definition;
 
   v_definition:=pg_get_functiondef('public.club_list_joinable_memberships(uuid)'::regprocedure);
-  if position('o.active and o.member_joinable' in v_definition)=0 then raise exception 'Unexpected joinable-product function; no patch made'; end if;
-  v_definition:=replace(v_definition,'o.active and o.member_joinable',
-    'o.active and (o.member_joinable or (o.id=''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid and public.club_madhouse_day_pass_acceptance_allowed(o.id,p.id,auth.uid())))');
+  v_old:='o\.active[[:space:]]+and[[:space:]]+o\.member_joinable';
+  v_count:=regexp_count(v_definition,v_old);
+  if v_count<>1 then raise exception 'Unexpected joinable-product gate (% matches); no patch made',v_count; end if;
+  v_new:='o.active and (o.member_joinable or (o.id=''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid and public.club_madhouse_day_pass_acceptance_allowed(o.id,p.id,auth.uid())))';
+  v_definition:=regexp_replace(v_definition,v_old,v_new,'g');
+  if position('club_madhouse_day_pass_acceptance_allowed(o.id,p.id,auth.uid())' in v_definition)=0 then raise exception 'Joinable-product acceptance gate was not installed'; end if;
   execute v_definition;
 end;
 $patch_directory$;
@@ -138,31 +164,42 @@ $patch_directory$;
 -- pricing, idempotency and agreement acceptance. Only the one verified test
 -- account can pass its tenant/product gate while member_joinable is false.
 do $patch_start$
-declare v_definition text; v_old text; v_new text;
+declare v_definition text; v_old text; v_new text; v_count integer;
 begin
   v_definition:=pg_get_functiondef('public.club_start_membership_joining(uuid,uuid,uuid,text,text,text,text,date,text,text,text,text,text,text,boolean,boolean,boolean,text,text)'::regprocedure);
-  v_old:='v_fee_configured boolean:=false;';
-  if position(v_old in v_definition)=0 then raise exception 'Unexpected joining RPC declaration; no patch made'; end if;
-  v_old:='if v_auth.email is distinct from lower(btrim(p_email)) then raise exception ''Joining email must match the signed-in account'' using errcode=''42501''; end if;';
-  if position(v_old in v_definition)=0 then raise exception 'Unexpected joining identity check; no patch made'; end if;
-  v_old:='o.active and o.member_joinable;';
-  if position(v_old in v_definition)=0 then raise exception 'Unexpected joining tenant gate; no patch made'; end if;
-  v_definition:=replace(v_definition,v_old,'o.active and (o.member_joinable or public.club_madhouse_day_pass_acceptance_allowed(p_organisation_id,p_product_id,v_user));');
-  v_old:='insert into public.club_customers(organisation_id,user_id,display_name,email,phone,status) values(p_organisation_id,v_user,btrim(p_first_name)||'' ''||btrim(p_last_name),v_auth.email,btrim(p_phone),''customer'') returning * into v_customer;';
-  -- The synthetic classification is applied only after signed Stripe success,
-  -- by the service-role fulfilment function. Authenticated signup cannot self-label.
+  v_old:='v_fee_configured[[:space:]]+boolean[[:space:]]*:=false;';
+  v_count:=regexp_count(v_definition,v_old);
+  if v_count<>1 then raise exception 'Unexpected joining RPC declaration (% matches); no patch made',v_count; end if;
+  v_old:='if[[:space:]]+v_auth\.email[[:space:]]+is[[:space:]]+distinct[[:space:]]+from[[:space:]]+lower\(btrim\(p_email\)\)[[:space:]]+then[[:space:]]+raise[[:space:]]+exception[[:space:]]+''Joining email must match the signed-in account''[[:space:]]+using[[:space:]]+errcode=''42501''[[:space:]]*;[[:space:]]+end[[:space:]]+if;';
+  v_count:=regexp_count(v_definition,v_old);
+  if v_count<>1 then raise exception 'Unexpected joining identity check (% matches); no patch made',v_count; end if;
+
+  v_old:='o\.active[[:space:]]+and[[:space:]]+o\.member_joinable;';
+  v_count:=regexp_count(v_definition,v_old);
+  if v_count<>1 then raise exception 'Unexpected joining tenant gate (% matches); no patch made',v_count; end if;
+  v_new:='o.active and (o.member_joinable or public.club_madhouse_day_pass_acceptance_allowed(p_organisation_id,p_product_id,v_user));';
+  v_definition:=regexp_replace(v_definition,v_old,v_new,'g');
+
+  -- The creation form is whitespace-tolerant and unique. Authenticated signup
+  -- cannot set acceptance_test; the service-role fulfilment marks only after
+  -- verified payment and before any membership-holder side effects.
+  v_old:='insert[[:space:]]+into[[:space:]]+public\.club_customers[[:space:]]*\([[:space:]]*organisation_id[[:space:]]*,[[:space:]]*user_id[[:space:]]*,[[:space:]]*display_name[[:space:]]*,[[:space:]]*email[[:space:]]*,[[:space:]]*phone[[:space:]]*,[[:space:]]*status[[:space:]]*\)[[:space:]]*values[[:space:]]*\([^;]*?\)[[:space:]]*returning[[:space:]]+\*[[:space:]]+into[[:space:]]+v_customer[[:space:]]*;';
+  v_count:=regexp_count(v_definition,v_old);
+  if v_count<>1 then raise exception 'Unexpected customer creation statement (% matches); no patch made',v_count; end if;
   v_new:='insert into public.club_customers(organisation_id,user_id,display_name,email,phone,status,acceptance_test) values(p_organisation_id,v_user,btrim(p_first_name)||'' ''||btrim(p_last_name),v_auth.email,btrim(p_phone),''customer'',false) returning * into v_customer;';
-  if position(v_old in v_definition)=0 then raise exception 'Unexpected customer creation statement; no patch made'; end if;
-  v_definition:=replace(v_definition,v_old,v_new);
-  v_old:='update public.club_customers set display_name=';
-  if position(v_old in v_definition)=0 then raise exception 'Unexpected customer update statement; no patch made'; end if;
-  v_definition:=replace(v_definition,v_old,'update public.club_customers set display_name=');
+  v_definition:=regexp_replace(v_definition,v_old,v_new,'g');
+
+  v_old:='update[[:space:]]+public\.club_customers[[:space:]]+set[[:space:]]+display_name[[:space:]]*=';
+  if regexp_count(v_definition,v_old)<>1 then raise exception 'Unexpected joining customer update statement; no patch made'; end if;
   execute v_definition;
 
   v_definition:=pg_get_functiondef('public.club_start_madhouse_public_joining_optional_home_location(uuid,uuid,uuid,text,text,text,text,date,text,text,text,text,text,text,boolean,boolean,boolean,text,text,text,text,text,text)'::regprocedure);
-  v_old:='and active and member_joinable)';
-  if position(v_old in v_definition)=0 then raise exception 'Unexpected agreement wrapper tenant gate; no patch made'; end if;
-  v_definition:=replace(v_definition,v_old,'and active and (member_joinable or public.club_madhouse_day_pass_acceptance_allowed(p_organisation_id,p_product_id,auth.uid())))');
+  v_old:='and[[:space:]]+member_joinable';
+  v_count:=regexp_count(v_definition,v_old);
+  if v_count<>1 then raise exception 'Unexpected agreement wrapper tenant gate (% matches); no patch made',v_count; end if;
+  v_new:='and (member_joinable or public.club_madhouse_day_pass_acceptance_allowed(p_organisation_id,p_product_id,auth.uid()))';
+  v_definition:=regexp_replace(v_definition,v_old,v_new,'g');
+  if position('club_madhouse_day_pass_acceptance_allowed(p_organisation_id,p_product_id,auth.uid())' in v_definition)=0 then raise exception 'Agreement wrapper acceptance gate was not installed'; end if;
   execute v_definition;
 end;
 $patch_start$;
@@ -170,13 +207,28 @@ $patch_start$;
 -- Classify the just-created paid Day Pass membership after its holder row
 -- exists, but before product entitlements are allocated by verified Stripe
 -- fulfilment. Never create a provider billing arrangement for this pass.
+-- The Stripe function reaches this patch only after its top-level checks have
+-- required a confirmed, unreversed payment and (for monthly products) a
+-- confirmed active subscription. Mark the exact one-day Day Pass customer
+-- synthetic before inserting the holder, because holder/access projection
+-- triggers can run synchronously. Mark the membership after the holder exists
+-- but before entitlement grants are allocated. No billing arrangement is made.
 do $patch_activation$
-declare v_definition text; v_old text;
+declare v_definition text; v_old text; v_new text; v_count integer;
 begin
   v_definition:=pg_get_functiondef('public.club_activate_verified_stripe_join(uuid)'::regprocedure);
-  v_old:='insert into public.club_membership_holders(id,membership_id,organisation_id,user_id) values(gen_random_uuid(),m.id,r.organisation_id,r.user_id) on conflict do nothing;';
-  if position(v_old in v_definition)=0 then raise exception 'Unexpected Stripe join holder assignment; no patch made'; end if;
-  v_definition:=replace(v_definition,v_old,v_old||E'\n  update public.club_customers set acceptance_test=true where id=r.customer_id and organisation_id=r.organisation_id and lower(btrim(email))=''testing3@r12.live'' and r.checkout_kind=''day_pass'' and r.upfront_amount_minor=500 and p.currency=''GBP'' and r.stripe_subscription_id is null and m.ends_at=m.starts_at+interval ''1 day'' and exists(select 1 from public.club_madhouse_day_pass_acceptance_window w where w.organisation_id=r.organisation_id and w.recipient_email=''testing3@r12.live'');\n  update public.club_memberships set acceptance_test=true where id=m.id and organisation_id=r.organisation_id and exists(select 1 from public.club_customers c where c.id=r.customer_id and c.organisation_id=r.organisation_id and c.acceptance_test);');
+  v_old:='insert[[:space:]]+into[[:space:]]+public\.club_membership_holders[[:space:]]*\([[:space:]]*id[[:space:]]*,[[:space:]]*membership_id[[:space:]]*,[[:space:]]*organisation_id[[:space:]]*,[[:space:]]*user_id[[:space:]]*\)[[:space:]]*values[[:space:]]*\([[:space:]]*gen_random_uuid\(\)[[:space:]]*,[[:space:]]*m\.id[[:space:]]*,[[:space:]]*r\.organisation_id[[:space:]]*,[[:space:]]*r\.user_id[[:space:]]*\)[[:space:]]*on[[:space:]]+conflict[[:space:]]+do[[:space:]]+nothing[[:space:]]*;';
+  v_count:=regexp_count(v_definition,v_old);
+  if v_count<>1 then raise exception 'Unexpected Stripe join holder insert (% matches); no patch made',v_count; end if;
+  v_new:='update public.club_customers set acceptance_test=true where id=r.customer_id and organisation_id=r.organisation_id and lower(btrim(email))=''testing3@r12.live'' and r.checkout_kind=''day_pass'' and r.upfront_payment_state=''confirmed'' and not coalesce(r.stripe_initial_charge_reversed,false) and r.upfront_amount_minor=500 and p.currency=''GBP'' and r.stripe_subscription_id is null and m.ends_at=m.starts_at+interval ''1 day'' and exists(select 1 from public.club_madhouse_day_pass_acceptance_window w where w.organisation_id=r.organisation_id and w.recipient_email=''testing3@r12.live''); insert into public.club_membership_holders(id,membership_id,organisation_id,user_id) values(gen_random_uuid(),m.id,r.organisation_id,r.user_id) on conflict do nothing; update public.club_memberships set acceptance_test=true where id=m.id and organisation_id=r.organisation_id and exists(select 1 from public.club_customers c where c.id=r.customer_id and c.organisation_id=r.organisation_id and c.acceptance_test);';
+  v_definition:=regexp_replace(v_definition,v_old,v_new,'g');
+  if regexp_count(v_definition,'set acceptance_test=true where id=r.customer_id')<>1
+     or regexp_count(v_definition,'set acceptance_test=true where id=m.id')<>1
+     or position('acceptance_test=true where id=r.customer_id' in v_definition)>position('insert into public.club_membership_holders' in v_definition)
+     or position('acceptance_test=true where id=m.id' in v_definition)<position('insert into public.club_membership_holders' in v_definition)
+     or position('acceptance_test=true where id=m.id' in v_definition)>position('insert into public.club_entitlement_grants' in v_definition) then
+    raise exception 'Synthetic classification is not ordered before access projection and entitlement allocation';
+  end if;
   execute v_definition;
 end;
 $patch_activation$;
