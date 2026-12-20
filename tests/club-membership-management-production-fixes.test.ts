@@ -57,3 +57,31 @@ test("Member identity resolution permits only exact self lookup for ordinary mem
   assert.match(migration, /to authenticated/);
   assert.match(migration, /has_function_privilege\('anon'/);
 });
+
+test("consolidated migration registration is guarded, full-path, checksum-exact, and verifies all four effects first", () => {
+  const registration = readFileSync("supabase/deployment/2026-12-20-club-membership-management-ledger-registration.sql", "utf8");
+  for (const name of [
+    "2026-12-20-club-operational-alert-filtering.sql",
+    "2026-12-20-club-membership-provider-payment-history.sql",
+    "2026-12-20-club-membership-household-conversion.sql",
+    "2026-12-20-club-member-self-identity-resolution-hotfix.sql",
+  ]) assert.match(registration, new RegExp(`supabase/migrations/${name.replaceAll(".", "\\.")}`));
+  assert.match(registration, /checksum is distinct from item\.checksum/);
+  assert.match(registration, /One or more of the four migration effects are not installed/);
+  assert.match(registration, /Four-migration ledger postflight failed/);
+  assert.match(registration, /on conflict\(migration_name\) do nothing/);
+  assert.match(registration, /Authenticated workflow grants are missing/);
+  assert.match(registration, /has_function_privilege\('authenticated'/);
+});
+
+test("household conversion displays configured Couples pricing and preserves collection records", () => {
+  const ui = readFileSync("components/club-membership-conversion.tsx", "utf8");
+  const migration = readFileSync("supabase/migrations/2026-12-20-club-membership-household-conversion.sql", "utf8");
+  assert.match(ui, /priceLabel\(item\.priceMinor, item\.currency\)/);
+  assert.match(ui, /current payer, billing arrangement and paid-through date/);
+  assert.match(migration, /update public\.club_memberships set product_id=p\.id/);
+  assert.match(migration, /billing_arrangement_changed',false/);
+  assert.match(migration, /amount_or_collection_changed',false/);
+  assert.doesNotMatch(migration, /insert into public\.club_membership_billing_arrangements/i);
+  assert.doesNotMatch(migration, /insert into public\.club_membership_billing_obligations/i);
+});
