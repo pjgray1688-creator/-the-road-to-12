@@ -13,6 +13,7 @@ import { membershipPresentation } from "@/lib/club-membership-presentation";
 import { type EditableCustomerProfile } from "@/components/club-member-profile-editor";
 import { type MembershipManagementDetail } from "@/components/club-membership-manager";
 import { ClubMemberProfileLayout } from "@/components/club-member-profile-layout";
+import { selectMemberProfileMembership } from "@/lib/member-profile-view";
 import type { ClubMemberOperationalRead } from "@/lib/club-operational";
 import styles from "@/components/club-member-management.module.css";
 
@@ -77,7 +78,11 @@ export default async function ClubCustomerProfilePage({ params, searchParams }: 
   const stripeTransactions = Array.isArray(stripeHistory.data) ? stripeHistory.data as Array<{ id: string; amount_minor: number; currency: string; provider_status: string; event_kind: string | null; provider_account_key: string; provider_transaction_reference: string; provider_created_at: string | null; reconciliation_state: string }> : [];
   const memberships = customerMemberships.map(item => ({ id: item.id, productId: products.find(product => product.name === item.product_name)?.id ?? "", productName: item.product_name, status: item.status, startsAt: item.starts_at, ...(item.ends_at ? { endsAt: item.ends_at } : {}), source: "migration", holderUserIds: customer.userId ? [customer.userId] : [] }));
   const activeMembership = memberships.find(item => clubMembershipIsCurrent(item.status, item.startsAt, item.endsAt));
-  const current = activeMembership ?? memberships.find(item => item.status === "paused");
+  const current = selectMemberProfileMembership(
+    memberships,
+    item => clubMembershipIsCurrent(item.status, item.startsAt, item.endsAt),
+    item => clubMembershipHasExpiredActiveDates(item.status, item.startsAt, item.endsAt),
+  );
   const hasExpiredActiveMembership = memberships.some(item => clubMembershipHasExpiredActiveDates(item.status, item.startsAt, item.endsAt));
   const activeProduct = products.find(product => product.id === activeMembership?.productId);
   const membershipWithinDates = membershipIsWithinCurrentDateWindow(activeMembership);

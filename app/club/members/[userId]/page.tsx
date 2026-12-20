@@ -13,6 +13,7 @@ import { type EditableCustomerProfile } from "@/components/club-member-profile-e
 import { type MembershipManagementDetail } from "@/components/club-membership-manager";
 import type { ExistingMemberStripeFlow } from "@/components/club-existing-member-stripe-payments";
 import { ClubMemberProfileLayout } from "@/components/club-member-profile-layout";
+import { selectMemberProfileMembership } from "@/lib/member-profile-view";
 
 type BillingRow = { id: string; amount_minor: number; currency: string; state: string; next_due_at: string; payment_method_family?: string; provider_type?: string; stripe_merchant_entity?: string | null; provider_status?: string; provider_charge_date?: string; mandate_status?: string; collection_status?: string; action_required_reason?: string };
 type JoinState = { id: string; status: string; product_name: string; location_name?: string; payment_state: string; checkout_kind?: string; upfront_amount_minor?: number; upfront_payment_state?: string; recurring_authority_state?: string; membership_id?: string; updated_at: string };
@@ -65,8 +66,11 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
     const contact = contactResult.data && typeof contactResult.data === "object" ? contactResult.data as { phone?: string | null; address_line_1?: string | null; address_line_2?: string | null; town_city?: string | null; postcode?: string | null } : undefined;
     const emergencyResult = customer && canViewEmergencyContact ? await supabase.rpc("club_get_member_emergency_contact", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : { data: null, error: null };
     const emergency = emergencyResult.data && typeof emergencyResult.data === "object" ? emergencyResult.data as { name?: string | null; phone?: string | null } : undefined;
-    const current = profile.memberships.find(item => clubMembershipIsCurrent(item.status, item.startsAt, item.endsAt))
-      ?? profile.memberships.find(item => item.status === "paused");
+    const current = selectMemberProfileMembership(
+      profile.memberships,
+      item => clubMembershipIsCurrent(item.status, item.startsAt, item.endsAt),
+      item => clubMembershipHasExpiredActiveDates(item.status, item.startsAt, item.endsAt),
+    );
     const hasExpiredActiveMembership = profile.memberships.some(item => clubMembershipHasExpiredActiveDates(item.status, item.startsAt, item.endsAt));
     const currentPresentation = current ? membershipPresentation(current.productName, products.some(product => product.id === current.productId && product.isLifetime)) : undefined;
     const [safetyResult, householdResult] = customer ? await Promise.all([

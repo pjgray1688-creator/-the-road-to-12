@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { uniqueMemberEntitlements } from "../lib/club-member-entitlement-view";
+import { selectMemberProfileMembership } from "../lib/member-profile-view";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
@@ -39,6 +40,24 @@ test("member profile surfaces active-but-expired records without offering a dupl
   assert.match(customerPage, /clubMembershipIsCurrent/);
   assert.match(linkedPage, /hasExpiredActiveMembership/);
   assert.match(customerPage, /hasExpiredActiveMembership/);
+  assert.match(layout, /currentNeedsReview/);
+  assert.match(layout, /ClubMembershipManager organisationId=\{organisationId\}/);
+  assert.match(layout, /Expires \$\{membershipPaidThroughDate\(current\.endsAt\)\}/);
+});
+
+test("profile management target includes current and expired active records while retaining lifetime memberships", () => {
+  const current = { id: "current", status: "active", startsAt: "2026-12-01", endsAt: "2027-01-01", productId: "monthly" };
+  const expired = { id: "expired", status: "active", startsAt: "2026-01-01", endsAt: "2026-02-01", productId: "monthly" };
+  const lifetime = { id: "lifetime", status: "active", startsAt: "2020-01-01", productId: "lifetime" };
+  const selectFor = (memberships: Array<{ id: string; status: string; startsAt: string; endsAt?: string; productId: string }>) => selectMemberProfileMembership(
+    memberships,
+    membership => membership.id === "current" || membership.id === "lifetime",
+    membership => membership.id === "expired",
+  );
+
+  assert.equal(selectFor([current])?.id, "current");
+  assert.equal(selectFor([expired])?.id, "expired");
+  assert.equal(selectFor([lifetime])?.id, "lifetime");
 });
 
 test("create-order action appears once beside Payments & Purchases, not in Current Membership", () => {
