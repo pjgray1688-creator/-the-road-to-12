@@ -177,9 +177,19 @@ test("management sending requires explicit confirmation and worker configuration
   const genuineInvitation = renderNotification({ templateKey: "madhouse_member_invitation", payload: {
     name: "Alex Member", maskedEmail: "a••••@example.test", activationUrl: `https://app.r12.live/member-hub/activate?invitation=${invitationId}#token=${deriveMemberInvitationToken(invitationId, secret)}`,
   } });
+  const activationUrl = `https://app.r12.live/member-hub/activate?invitation=${invitationId}#token=${deriveMemberInvitationToken(invitationId, secret)}`;
   assert.equal(genuineInvitation.subject, "Activate your Madhouse Gym Member App today!");
+  assert.ok(genuineInvitation.text.includes(activationUrl), "the SMTP text body must preserve the full bearer fragment");
+  assert.ok(genuineInvitation.html.includes(`href="${activationUrl}"`), "the delivered CTA must preserve the full bearer fragment");
   assert.match(genuineInvitation.html, /<h1[^>]*>MADHOUSE GYM<\/h1><div[^>]*>ROTHERHAM &amp; CARLTON<\/div><img src="[^"]*madhouse-club-wide\.png" width="164"/);
   assert.doesNotMatch(genuineInvitation.html, /\[TEST\]|R12 × MADHOUSE|MADHOUSE · ROTHERHAM · CARLTON/);
+  const claim = readFileSync(new URL("../components/member-activation-claim.tsx", import.meta.url), "utf8");
+  assert.match(claim, /captureMemberInvitationToken/);
+  assert.match(claim, /sessionStorage is unavailable|Keep the captured bearer in memory/);
+  assert.match(claim, /verifiedSignInHref/);
+  assert.match(claim, /verifiedSignUpHref/);
+  assert.match(claim, /member-hub\/link/);
+  assert.match(claim, /invitation ID alone does not identify you/);
   if (previousFrom === undefined) delete env.MADHOUSE_APPAREL_EMAIL_FROM;
   else env.MADHOUSE_APPAREL_EMAIL_FROM = previousFrom;
   for (const key of environmentKeys) {

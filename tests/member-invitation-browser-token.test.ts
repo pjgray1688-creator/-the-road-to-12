@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { captureMemberInvitationToken } from "../lib/member-invitation-browser-token";
+
+const invitationId = "d7d19286-9eec-4bb5-b7bf-1df5df2ebc09";
+const token = "a".repeat(64);
+
+test("captures a valid email fragment even when sessionStorage writes are blocked", () => {
+  const captured = captureMemberInvitationToken(invitationId, `#token=${token}`, () => { throw new Error("storage blocked"); }, () => { throw new Error("storage blocked"); });
+  assert.equal(captured, token);
+});
+
+test("reads the session token when the browser removed the email fragment", () => {
+  const captured = captureMemberInvitationToken(invitationId, "", key => key === `r12-member-activation:${invitationId}` ? token : null, () => undefined);
+  assert.equal(captured, token);
+});
+
+test("rejects malformed or absent bearer tokens without treating the invitation ID as proof", () => {
+  const captured = captureMemberInvitationToken(invitationId, "#token=not-a-token", () => null, () => undefined);
+  assert.equal(captured, "");
+});

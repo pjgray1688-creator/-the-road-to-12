@@ -16,11 +16,12 @@ function query(result: Result) {
   return chain;
 }
 
-function fakeClient(options: { tables?: Record<string, Result[]>; rpcs?: Record<string, Result> } = {}) {
+function fakeClient(options: { tables?: Record<string, Result[]>; rpcs?: Record<string, Result>; authUserId?: string | null } = {}) {
   const tableCalls: string[] = []; const rpcCalls: RpcCall[] = [];
   const client = {
     from(name: string) { tableCalls.push(name); const result = options.tables?.[name]?.shift() ?? { data: [], error: null }; return query(result); },
     async rpc(name: string, args: Record<string, unknown>) { rpcCalls.push({ name, args }); return options.rpcs?.[name] ?? { data: null, error: null }; },
+    auth: { async getUser() { return { data: { user: options.authUserId ? { id: options.authUserId } : null }, error: null }; } },
   } as unknown as SupabaseClient;
   return { client, tableCalls, rpcCalls };
 }
@@ -59,6 +60,35 @@ test("Club identity resolver maps authorised account profile data without exposi
   assert.deepEqual(identity, { userId: "user-1", displayName: "Peter Gray", email: "peter@example.com" });
   assert.equal(fake.rpcCalls[0].name, "club_resolve_member_identity");
   assert.equal(fake.tableCalls.length, 0);
+});
+
+test("Member Hub uses the authenticated operational profile identity without a redundant staff-only identity RPC", async () => {
+  const fake = fakeClient({ authUserId: "user-1", rpcs: {
+    club_get_member_operational_profile: { data: {
+      member: { id: "member-1", organisation_id: "org-1", user_id: "user-1", role: "member", active: true },
+      customer: { id: "customer-1", display_name: "Test Member", email: "testing@r12.live", status: "customer" },
+      memberships: [], entitlements: [], service_credits: [], access: { state: "needs_attention", reason: "synthetic_acceptance_test" },
+    }, error: null },
+  } });
+  const profile = await new SupabaseClubRepository(fake.client).getMemberOperationalProfile("org-1", "user-1");
+  assert.equal(profile.customer?.id, "customer-1");
+  assert.equal(profile.customer?.email, "testing@r12.live");
+  assert.equal(profile.access?.reason, "synthetic_acceptance_test");
+  assert.equal(fake.rpcCalls.some(call => call.name === "club_resolve_member_identity"), false);
+});
+
+test("a self Member Hub profile does not call the staff-scoped identity fallback when its customer projection is absent", async () => {
+  const fake = fakeClient({ authUserId: "user-1", rpcs: {
+    club_get_member_operational_profile: { data: {
+      member: { id: "member-1", organisation_id: "org-1", user_id: "user-1", role: "member", active: true },
+      customer: null, memberships: [], entitlements: [], service_credits: [], access: { state: "needs_attention", reason: "synthetic_acceptance_test" },
+    }, error: null },
+  } });
+  const profile = await new SupabaseClubRepository(fake.client).getMemberOperationalProfile("org-1", "user-1");
+  assert.equal(profile.member.userId, "user-1");
+  assert.equal(profile.customer, undefined);
+  assert.equal(profile.access?.reason, "synthetic_acceptance_test");
+  assert.equal(fake.rpcCalls.some(call => call.name === "club_resolve_member_identity"), false);
 });
 
 test("malformed organisation branding falls back to constrained R12 branding", () => {

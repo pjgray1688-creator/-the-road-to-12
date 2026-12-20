@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { browserSupabase } from "@/lib/supabase-browser";
 import { validateMadhouseMemberInvitationAction, redeemMadhouseMemberInvitationAction } from "@/app/club/members/activation/actions";
+import { captureMemberInvitationToken } from "@/lib/member-invitation-browser-token";
 import styles from "./member-activation-claim.module.css";
 
 const TOKEN = /^[a-f0-9]{64}$/i;
@@ -17,14 +18,15 @@ export function MemberActivationClaim({ invitationId, userEmail, emailVerified }
   const linking = useRef(false);
 
   useEffect(() => {
-    const key = `r12-member-activation:${invitationId}`;
-    let presented = "";
+    const presented = captureMemberInvitationToken(
+      invitationId,
+      window.location.hash,
+      key => window.sessionStorage.getItem(key),
+      (key, value) => window.sessionStorage.setItem(key, value),
+    );
     try {
-      presented = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("token") ?? "";
-      if (TOKEN.test(presented)) window.sessionStorage.setItem(key, presented);
-      else presented = window.sessionStorage.getItem(key) ?? "";
       if (window.location.hash) window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
-    } catch { presented = ""; }
+    } catch { /* Keep the captured bearer in memory if URL cleanup is unavailable. */ }
     let active = true;
     if (!TOKEN.test(presented)) {
       const timer = window.setTimeout(() => { if (active) setState("invalid"); }, 0);
@@ -46,6 +48,9 @@ export function MemberActivationClaim({ invitationId, userEmail, emailVerified }
   }, [token]);
   const signInHref = returnTo ? `/account?mode=signIn&next=${encodeURIComponent(returnTo)}` : "#";
   const signUpHref = returnTo ? `/account?mode=signUp&next=${encodeURIComponent(returnTo)}` : "#";
+  const verifiedClaimNext = encodeURIComponent("/member-hub/link");
+  const verifiedSignInHref = `/account?mode=signIn&next=${verifiedClaimNext}`;
+  const verifiedSignUpHref = `/account?mode=signUp&next=${verifiedClaimNext}`;
 
   useEffect(() => {
     if (state !== "ready" || !userEmail || !emailVerified || !token || linking.current) return;
@@ -67,7 +72,19 @@ export function MemberActivationClaim({ invitationId, userEmail, emailVerified }
   }
 
   if (state === "loading") return <div className={styles.panel} aria-busy="true"><p role="status">Checking your secure invitation…</p></div>;
-  if (state === "invalid") return <div className={styles.panel} role="alert"><h2>This invitation can’t be verified</h2><p>It may have expired, already been used, or the link may be incomplete. Reopen the original email or contact the Madhouse team.</p></div>;
+  if (state === "invalid") return <section className={styles.panel} aria-labelledby="activation-recovery-title">
+    <h2 id="activation-recovery-title">This invitation link can’t be verified</h2>
+    <p>The email link may have lost its secure token. You can still link your existing membership by signing in or creating an account with the exact email held by Madhouse and verifying that email address.</p>
+    <div className={styles.options}>
+      <Link className={styles.option} href={verifiedSignInHref}>
+        <span><strong>Sign in to R12</strong><small>We’ll check your verified email against your existing Madhouse record.</small></span><b aria-hidden="true">›</b>
+      </Link>
+      <Link className={styles.option} href={verifiedSignUpHref}>
+        <span><strong>Create an R12 account</strong><small>Confirm your email, then we’ll check for your existing membership.</small></span><b aria-hidden="true">›</b>
+      </Link>
+    </div>
+    <p className={styles.note}>The invitation ID alone does not identify you. No membership is linked until your account email is verified and matches an unambiguous member record.</p>
+  </section>;
   if (state === "linked") return <div className={styles.panel} role="status"><h2>Your membership is connected</h2><p>Your existing membership and its payment arrangements have been retained.</p><Link className={styles.primary} href="/member-hub">Open R12 Member</Link></div>;
   if (state === "staff_review") return <div className={styles.panel} role="alert"><h2>Madhouse staff need to verify your details</h2><p>Your membership has not been changed. Contact the Madhouse team to resolve the identity match.</p></div>;
   if (state === "account_mismatch") return <div className={styles.panel} role="alert"><h2>Sign in with the invited email address</h2><p>This invitation is for {maskedEmail}. Your currently signed-in account uses a different email.</p><button className={styles.secondary} type="button" onClick={() => void signOutAndRetry()}>Sign out and choose another account</button></div>;
