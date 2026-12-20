@@ -8,10 +8,12 @@ import { createStripeClassCheckoutSession, expireStripeClassCheckoutSession, ret
 import { StripeMerchantApiError, StripeMerchantNetworkError } from "@/lib/stripe-merchant";
 import { siteUrl } from "@/lib/site-url";
 import { isStripeCheckoutSessionId } from "@/lib/stripe-session-id";
+import { CLASS_BOOKING_COMING_SOON_MESSAGE, MADHOUSE_CUSTOMER_CLASS_BOOKING_ENABLED } from "@/lib/madhouse-class-booking-gate";
 type Result = { ok: true; booking: ClubClassBooking } | { ok: false; error: string };
 const safeCode = (value: unknown) => typeof value === "string" && /^[0-9A-Z_]{1,64}$/.test(value) ? value : undefined;
 async function context() { const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser(); if (!user) return undefined; const organisation = await resolveClubOrganisationContext(client, user.id); return organisation ? { ...organisation, client, userId: user.id } : undefined; }
 export async function bookMemberClassAction(input: { sessionId: string; funding: "included" | "class_credit" | "stripe" | "cash" }): Promise<Result & { checkoutUrl?: string; message?: string }> {
+  if (!MADHOUSE_CUSTOMER_CLASS_BOOKING_ENABLED) return { ok: false, error: CLASS_BOOKING_COMING_SOON_MESSAGE };
   try {
     const resolved = await context();
     if (!resolved) return { ok: false, error: "Sign in to book a class." };
