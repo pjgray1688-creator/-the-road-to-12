@@ -21,6 +21,25 @@ test("verified Madhouse account invokes the server-side automatic link RPC idemp
   assert.equal(calls.length, 1);
 });
 
+test("ordinary email verification links once, tolerates a transient RPC failure, and later sign-in is idempotent", async () => {
+  const calls: string[] = [];
+  let linked = false;
+  const client = { rpc: async (name: string) => {
+    calls.push(name);
+    if (calls.length === 1) return { data: null, error: { message: "temporary session propagation failure" } };
+    if (linked) return { data: { state: "already_linked" }, error: null };
+    linked = true;
+    return { data: { state: "linked" }, error: null };
+  } };
+  const verifiedSessionUser = { email_confirmed_at: "2026-12-20T12:00:00Z" };
+
+  assert.equal(await autoLinkVerifiedMadhouseMember(client, undefined, verifiedSessionUser), "linked");
+  // A later ordinary sign-in / Member Hub entry uses the same idempotent RPC.
+  assert.equal(await autoLinkVerifiedMadhouseMember(client, undefined, verifiedSessionUser), "already_linked");
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every(name => name === "club_auto_link_verified_imported_member"));
+});
+
 test("linking runs before Member Hub, membership-link and Madhouse join state loads", () => {
   assert.match(memberHub, /autoLinkVerifiedMadhouseMember[\s\S]*club_list_my_memberships/);
   assert.match(joinPage, /autoLinkVerifiedMadhouseMember[\s\S]*club_get_my_join_state/);

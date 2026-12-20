@@ -46,9 +46,9 @@ test("activation gives clear sign-in and new-account routes and preserves the in
   const returnTo = "/member-hub/activate?invitation=d7d19286-9eec-4bb5-b7bf-1df5df2ebc09#token=" + "a".repeat(64);
   assert.equal(safeInternalReturnTo(returnTo), returnTo);
   assert.match(page, /title="Activate your Madhouse membership"/);
-  assert.match(callback, /club_auto_link_verified_imported_member/);
-  assert.match(verifyPage, /verifyOtp\([\s\S]*club_auto_link_verified_imported_member/);
-  assert.match(accountPage, /signInWithPassword\([\s\S]*club_auto_link_verified_imported_member/);
+  assert.match(callback, /autoLinkVerifiedMadhouseMember/);
+  assert.match(verifyPage, /verifyOtp\([\s\S]*autoLinkVerifiedMadhouseMember/);
+  assert.match(accountPage, /signInWithPassword\([\s\S]*autoLinkVerifiedMadhouseMember/);
   assert.match(memberHub, /autoLinkVerifiedMadhouseMember[\s\S]*club_list_my_memberships/);
   assert.match(migration, /if not c\.acceptance_test then/);
   assert.match(migration, /club_ensure_person_access_credentials/);

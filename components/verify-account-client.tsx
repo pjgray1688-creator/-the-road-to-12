@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AuthBrand } from "@/components/auth-brand";
 import { browserSupabase } from "@/lib/supabase-browser";
+import { autoLinkVerifiedMadhouseMember } from "@/lib/madhouse-auto-link";
 import { authCallbackUrl } from "@/lib/auth-return";
 import { authAccountHref, type AuthApp } from "@/lib/auth-app";
 
@@ -55,7 +56,7 @@ export default function VerifyAccountClient({ app, next, initialEmail = "" }: { 
     // Recognise a uniquely matching Madhouse customer as part of the shared
     // verified-email path, including native apps that use this web screen.
     // The RPC is a safe no-op for other users and ambiguous identities.
-    await supabase.rpc("club_auto_link_verified_imported_member").then(() => undefined, () => undefined);
+    await autoLinkVerifiedMadhouseMember(supabase, undefined, data.user);
     try {
       window.sessionStorage.removeItem("r12.pending-auth-email");
       window.sessionStorage.removeItem("r12.pending-auth-code-sent-at");

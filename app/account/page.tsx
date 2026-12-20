@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { browserSupabase } from "@/lib/supabase-browser";
+import { autoLinkVerifiedMadhouseMember } from "@/lib/madhouse-auto-link";
 import { AppNav } from "@/components/app-nav";
 import { AppShell, NavigationRow, PageHeader, Surface } from "@/components/ui";
 import { BrandLockup } from "@/components/brand-lockup";
@@ -82,7 +83,7 @@ export default function AccountPage() {
     if (result.data.user?.email_confirmed_at) {
       // Keep verified email/password sign-in and signup-session completion on
       // the same server-authoritative membership recognition path.
-      await supabase.rpc("club_auto_link_verified_imported_member").then(() => undefined, () => undefined);
+      await autoLinkVerifiedMadhouseMember(supabase, undefined, result.data.user);
     }
     if (authMode === "signUp") {
       if (result.data.session && result.data.user?.email_confirmed_at) {

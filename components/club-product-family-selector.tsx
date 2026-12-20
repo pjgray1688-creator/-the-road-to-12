@@ -6,7 +6,7 @@ import { filterRenderableFamilyCards, groupProductFamilies, memberProductFamilyT
 import { memberProductFulfilmentLabel, type MemberAvailabilityState } from "@/lib/club-member-availability";
 import { ClubProductGallery, ClubProductMedia, productImageUrl, productWithImage, sharedProductImage } from "./club-product-media";
 
-type Props = { compact?: boolean; products: ClubCommerceProduct[]; families?: ClubProductFamily[]; cards?: FamilyCard[]; organisationId: string; availability?: Record<string, MemberAvailabilityState>; locationChoices?: Array<{ id: string; name: string }>; locationChoicesFor?: (product: ClubCommerceProduct) => Array<{ id: string; name: string }>; selectedLocationId?: string; onLocationChange?: (locationId: string) => void; onAdd: (product: ClubCommerceProduct, quantity?: number) => void; onPriceMatch?: (product: ClubCommerceProduct) => void; title?: string };
+type Props = { compact?: boolean; products: ClubCommerceProduct[]; families?: ClubProductFamily[]; cards?: FamilyCard[]; organisationId: string; availability?: Record<string, MemberAvailabilityState>; locationChoices?: Array<{ id: string; name: string }>; locationChoicesFor?: (product: ClubCommerceProduct) => Array<{ id: string; name: string }>; selectedLocationId?: string; onLocationChange?: (locationId: string) => void; onAdd: (product: ClubCommerceProduct, quantity?: number) => void; onPriceMatch?: (product: ClubCommerceProduct, variants?: ClubCommerceProduct[]) => void; title?: string };
 const stateFor = (product: ClubCommerceProduct, availability: Record<string, MemberAvailabilityState>): MemberAvailabilityState => availability[product.id] ?? (product.stockTracked ? "IN_GYM" : product.supplierAvailabilityStatus === "available" ? "SUPPLIER_ORDER" : "UNAVAILABLE");
 const familyState = (card: FamilyCard, availability: Record<string, MemberAvailabilityState>) => card.variants.some(p => stateFor(p, availability) === "IN_GYM") ? "IN_GYM" : card.variants.some(p => stateFor(p, availability) === "OTHER_GYM") ? "OTHER_GYM" : card.variants.some(p => stateFor(p, availability) === "SUPPLIER_ORDER") ? "SUPPLIER_ORDER" : "UNAVAILABLE";
 
@@ -56,6 +56,7 @@ export function ClubProductFamilySelector({ compact = false, products, families 
         const title = memberProductFamilyTitle(card.label, card.variants[0]);
         const status = familyState(card, availability);
         const apparel = card.variants.some(variant => variant.brand?.trim().toLocaleLowerCase() === "madhouse apparel");
+        const matchableVariant = card.variants.find(variant => variant.active && variant.sellPriceMinor > 0 && stateFor(variant, availability) !== "UNAVAILABLE");
         return <article className="club-family-card" key={card.family?.id ?? card.label}>
           <button className="club-family-select" type="button" onClick={event => open(card, event.currentTarget)}>
             <div className="club-family-image">{sharedProductImage(card.variants) ? <ClubProductMedia product={cardImage} style={{ objectFit: "contain", objectPosition: "center", padding: 8 }} /> : null}</div>
@@ -64,6 +65,7 @@ export function ClubProductFamilySelector({ compact = false, products, families 
             <span>{availableVariantPriceLabel(card.variants, availability)}</span>
             {status !== "UNAVAILABLE" ? <small className="club-family-fulfilment">{memberProductFulfilmentLabel(status, apparel)}</small> : null}
           </button>
+          {onPriceMatch && matchableVariant ? <button type="button" className="secondary club-family-card-price-match" aria-label={`Found it cheaper? ${title}${card.variants.length > 1 ? ", choose a variant" : ""}`} onClick={() => onPriceMatch(matchableVariant, card.variants)}>Found it cheaper?</button> : null}
         </article>;
       })}
     </div>
@@ -89,7 +91,7 @@ export function ClubProductFamilySelector({ compact = false, products, families 
             })}
             {resolved && resolvedLocations.length > 1 ? <label className="club-family-collection">Collection location<select value={selectedLocationId ?? ""} onChange={event => onLocationChange?.(event.target.value)}>{resolvedLocations.map(location => <option value={location.id} key={location.id}>{location.name}</option>)}</select></label> : null}
             {!compact ? <div className="club-family-quantity"><span className="club-family-option-label">Quantity</span><div role="group" aria-label="Quantity"><button type="button" aria-label="Decrease quantity" disabled={quantity === 1} onClick={() => setQuantity(value => Math.max(1, value - 1))}>−</button><strong aria-live="polite">{quantity}</strong><button type="button" aria-label="Increase quantity" disabled={quantity === 20} onClick={() => setQuantity(value => Math.min(20, value + 1))}>+</button></div></div> : null}
-            {onPriceMatch && resolved?.active && resolved.sellPriceMinor > 0 ? <button type="button" className="secondary club-family-price-match" onClick={() => { onPriceMatch(resolved); setPicked(undefined); }}>Found it cheaper?</button> : null}
+            {onPriceMatch && resolved?.active && resolved.sellPriceMinor > 0 ? <button type="button" className="secondary club-family-price-match" onClick={() => { onPriceMatch(resolved, picked.variants); setPicked(undefined); }}>Found it cheaper?</button> : null}
             <button type="button" className="primary full club-family-add" disabled={!resolved || stateFor(resolved, availability) === "UNAVAILABLE"} onClick={() => { if (resolved) { onAdd(resolved, quantity); setPicked(undefined); setQuantity(1); } }}>Add to basket</button>
           </div>
         </div>

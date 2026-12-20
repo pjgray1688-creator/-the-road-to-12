@@ -35,12 +35,14 @@ test("price match is a compact product action with the exact product and variant
   const selector = read("components/club-product-family-selector.tsx");
   const shop = read("components/club-shop.tsx");
   assert.match(request, /Found it cheaper\?/);
-  assert.match(request, /prefill\.product\.id/);
-  assert.match(request, /variantLabel\(prefill\.product\)/);
+  assert.match(request, /prefill\?\.product\.id/);
+  assert.match(request, /variantLabel\(selectedProduct\)/);
   assert.match(request, /member-price-match-form/);
-  assert.doesNotMatch(request, /<select|required value=\{productId\}|price-match-products/);
+  assert.match(request, /prefill\.variants && prefill\.variants\.length > 1/);
+  assert.match(request, /value=\{selectedProductId\}/);
+  assert.doesNotMatch(request, /price-match-products|allProducts|catalogueProducts/);
   assert.doesNotMatch(shop, /Found it cheaper\?/);
-  assert.match(selector, /onPriceMatch\(resolved\)/);
+  assert.match(selector, /onPriceMatch\(resolved, picked\.variants\)/);
   assert.match(shop, /priceMatchPrefill/);
   assert.match(request, /Additional discount codes, promotional offers and vouchers cannot be used/);
   assert.match(request, /beginApprovedPriceMatchCheckoutAction/);
