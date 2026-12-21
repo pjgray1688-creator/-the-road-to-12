@@ -28,6 +28,8 @@ test("expired membership date uses inclusive paid-through date and count/list sh
  assert.match(catalogue,/name: "Gym Day Pass", kind: "membership"[\s\S]*durationDays: 1/);
  assert.match(catalogue,/name: "Week Pass", kind: "membership"[\s\S]*durationDays: 7/);
  assert.match(migration,/pg_get_functiondef/); assert.match(migration,/do \$migration\$/);
+ assert.ok(migration.indexOf("execute v_def;") < migration.indexOf("v_def:=pg_get_functiondef('public.club_get_madhouse_operations_dashboard(uuid)'::regprocedure);", migration.indexOf("execute v_def;")));
+ assert.ok(migration.indexOf("v_first_ended_predicate:=strpos(v_def,'m.ended_at is null');") > migration.indexOf("execute v_def;"),"postflight predicate is read from the installed replacement function");
  const registration=read("../supabase/deployment/2026-12-21-madhouse-expired-coverage-ledger-registration.sql");
  const manifest=read("../supabase/deployment/2026-11-22-madhouse-launch-migrations.txt");
  const checksum=createHash("sha256").update(migration).digest("hex");

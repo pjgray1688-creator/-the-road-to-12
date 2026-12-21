@@ -5,7 +5,7 @@ set local statement_timeout='30s';
 do $register$
 declare
   v_name constant text:='supabase/migrations/2026-12-21-madhouse-expired-coverage-alerts.sql';
-  v_checksum constant text:='fcf7de3ba47d328319a98cd2abc1b457daf53e07e3777969eb23d7e7e448269e';
+  v_checksum constant text:='7ce9899715ef7c60fd651ae53841a74b1af7a26303c8bc920fbefc044956b9fb';
   v_existing text;
   v_def text;
   v_first_ended_predicate integer;

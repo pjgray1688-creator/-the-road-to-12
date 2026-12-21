@@ -72,7 +72,6 @@ begin
     raise exception 'Installed operations dashboard is missing';
   end if;
   v_def:=pg_get_functiondef('public.club_get_madhouse_operations_dashboard(uuid)'::regprocedure);
-  v_first_ended_predicate:=strpos(v_def,'m.ended_at is null');
   if position('o.next_due_at>=now()-interval ''7 days'' and o.next_due_at<=now()' in v_def)=0
      or position('m.ends_at>=now()-interval ''30 days''' in v_def)=0
      or position('club_location_authorized(p_organisation_id,permitted_location.id)' in v_def)=0 then
@@ -87,6 +86,7 @@ begin
   v_def:=overlay(v_def placing v_new from v_start for length(v_old));
   execute v_def;
   v_def:=pg_get_functiondef('public.club_get_madhouse_operations_dashboard(uuid)'::regprocedure);
+  v_first_ended_predicate:=strpos(v_def,'m.ended_at is null');
   if position('expired_passes' in v_def)=0
      or position('vp.kind=''membership''' in v_def)=0
      or position('vp.is_lifetime or vm.ends_at is null or vm.ends_at>now()' in v_def)=0
