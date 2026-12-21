@@ -8,11 +8,11 @@ The Production baseline already contains the verified member-linking and Apple i
 
 Apply each migration once, verify its in-transaction postflight, then run its matching ledger registration transaction.
 
-1. `supabase/migrations/2026-12-21-club-membership-household-management-search-role.sql`  
-   SHA-256 `7d52934c5c033a39def41ee4c9dc80df49be6fe2bf636900e690ac95ab99da9d`  
+1. `supabase/migrations/2026-12-21-club-membership-household-management-search-role.sql`
+   SHA-256 `7d52934c5c033a39def41ee4c9dc80df49be6fe2bf636900e690ac95ab99da9d`
    Registration: `supabase/deployment/2026-12-21-club-membership-household-management-ledger-registration.sql`
-2. `supabase/migrations/2026-12-21-madhouse-current-membership-selection.sql`  
-   SHA-256 `b262aa62de30d6fa96b071f609682c35967ee64ba2b26d6015eb74474cbd0b3f`  
+2. `supabase/migrations/2026-12-21-madhouse-current-membership-selection.sql`
+   SHA-256 `b262aa62de30d6fa96b071f609682c35967ee64ba2b26d6015eb74474cbd0b3f`
    Registration: `supabase/deployment/2026-12-21-madhouse-current-membership-selection-ledger-registration.sql`
 
 Both are forward changes. The selection migration changes only membership read projections and function grants; it does not edit customers, contracts, payment arrangements, payments, holders, entitlements, credentials, invitations or provider records.
