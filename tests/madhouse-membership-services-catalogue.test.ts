@@ -8,6 +8,7 @@ const serviceSeedSql = readFileSync("supabase/deployment/2027-01-24-madhouse-ser
 const joinPage = readFileSync("app/join/[clubSlug]/page.tsx", "utf8");
 const joinForm = readFileSync("components/club-joining-form.tsx", "utf8");
 const household = readFileSync("components/club-membership-household.tsx", "utf8");
+const membershipManager = readFileSync("components/club-membership-manager.tsx", "utf8");
 const eligibility = readFileSync("components/club-membership-eligibility.tsx", "utf8");
 const memberActions = readFileSync("app/club/members/actions.ts", "utf8");
 const joinActions = readFileSync("app/club/join/actions.ts", "utf8");
@@ -44,7 +45,9 @@ test("membership rules preserve the production catalogue and household limits", 
   assert.equal(membershipSupportsAdditionalPerson("Couples Membership"), true);
   assert.equal(membershipSupportsAdditionalPerson("Family Membership"), true);
   assert.equal(membershipSupportsAdditionalPerson("Standard Monthly"), false);
-  assert.match(household, /if \(!supportsAdditionalPerson\) return null/);
+  assert.match(membershipManager, /membershipSupportsAdditionalPerson\(productOptions\.find\(product => product\.id === editDraft\.productId\)/);
+  assert.match(membershipManager, /membership-household-conversion-fields/);
+  assert.match(household, /export function ClubMembershipHousehold/);
   assert.doesNotMatch(compatibilitySql, /Off Peak|membership_access_window_guard/);
   assert.doesNotMatch(compatibilitySql, /club_guard_membership_holder_limit/);
 });

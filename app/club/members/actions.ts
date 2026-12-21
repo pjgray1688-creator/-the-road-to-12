@@ -213,17 +213,17 @@ export async function verifyMemberPersonalEmailAction(input: { organisationId: s
   } catch { return { ok: false, error: "Email verification could not be recorded." }; }
 }
 
-export async function endMembershipAction(input: { organisationId: string; membershipId: string; effectiveAt?: string; status?: "cancelled" | "expired" }): Promise<ActionResult> {
+export async function endMembershipAction(input: { organisationId: string; membershipId: string; effectiveAt?: string; status?: "cancelled" | "expired"; reason: string }): Promise<ActionResult> {
   try {
     const supabase = await serverSupabase(); const { data: { user } } = await supabase.auth.getUser();
     if (!user) return { ok: false, error: "Sign in to manage memberships." };
     const context = await resolveClubOperationalContext(supabase, user.id, input.organisationId);
     if (!context || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.assign"))) return { ok: false, error: "You don’t have permission to end memberships." };
     const effectiveAt = input.effectiveAt ? Date.parse(input.effectiveAt) : Date.now();
-    if (!Number.isFinite(effectiveAt)) return { ok: false, error: "Choose a valid end date." };
+    if (!Number.isFinite(effectiveAt) || input.reason.trim().length < 8 || input.reason.trim().length > 500) return { ok: false, error: "Choose a valid end date and record a reason of at least eight characters." };
     if (effectiveAt <= Date.now() && !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.end_immediately"))) return { ok: false, error: "You don’t have permission to end memberships immediately." };
-    const membership = await context.repository.endMembership({ organisationId: context.organisation.id, membershipId: input.membershipId, effectiveAt: input.effectiveAt, status: input.status });
-    await context.repository.appendAuditEvent({ organisationId: context.organisation.id, action: "membership.end_requested", targetType: "membership", targetId: membership.id });
+    const membership = await context.repository.endMembership({ organisationId: context.organisation.id, membershipId: input.membershipId, effectiveAt: input.effectiveAt, status: input.status, reason: input.reason.trim() });
+    await context.repository.appendAuditEvent({ organisationId: context.organisation.id, action: "membership.end_requested", targetType: "membership", targetId: membership.id, reason: input.reason.trim() });
     revalidatePath(`/club/members?org=${encodeURIComponent(context.organisation.id)}`);
     return { ok: true, membershipId: membership.id };
   } catch (error) { console.error("[club-members] membership end failed", { operation: "end_membership" }); return { ok: false, error: "Membership couldn’t be ended." }; }
@@ -382,6 +382,44 @@ export async function convertMembershipToSharedAction(input: { organisationId: s
     revalidatePath("/club/members", "page");
     return { ok: true };
   } catch { return { ok: false, error: "The household conversion could not be saved. Existing billing was not changed." }; }
+}
+
+export async function searchMembershipHouseholdCandidatesAction(input: { organisationId: string; membershipId: string; query: string }): Promise<{ ok: true; candidates: Array<{ id: string; displayName: string; email?: string; memberReference?: string; dateOfBirth?: string }> } | { ok: false; error: string }> {
+  try {
+    const supabase = await serverSupabase();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Sign in to search members." };
+    const context = await resolveClubOperationalContext(supabase, user.id, input.organisationId);
+    const query = input.query.trim();
+    if (!context || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.assign"))) return { ok: false, error: "You don’t have permission to manage household members." };
+    if (query.length < 2 || query.length > 100) return { ok: false, error: "Enter at least two characters to search." };
+    const { data, error } = await supabase.rpc("club_search_membership_household_candidates", { p_organisation_id: context.organisation.id, p_membership_id: input.membershipId, p_query: query, p_limit: 20 });
+    if (error) return { ok: false, error: "Member search is unavailable. No membership was changed." };
+    const rows = Array.isArray(data) ? data : [];
+    return { ok: true, candidates: rows.flatMap(value => {
+      if (!value || typeof value !== "object") return [];
+      const row = value as Record<string, unknown>;
+      if (typeof row.customerId !== "string" || typeof row.displayName !== "string") return [];
+      return [{ id: row.customerId, displayName: row.displayName, ...(typeof row.email === "string" ? { email: row.email } : {}), ...(typeof row.memberReference === "string" ? { memberReference: row.memberReference } : {}), ...(typeof row.dateOfBirth === "string" ? { dateOfBirth: row.dateOfBirth } : {}) }];
+    }) };
+  } catch { return { ok: false, error: "Member search is unavailable. No membership was changed." }; }
+}
+
+export async function updateMembershipHouseholdRoleAction(input: { organisationId: string; membershipId: string; customerId: string; coverageRole: "adult" | "child" | "other"; reason: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const supabase = await serverSupabase();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Sign in to update the household." };
+    const context = await resolveClubOperationalContext(supabase, user.id, input.organisationId);
+    const reason = input.reason.trim();
+    if (!context || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.assign"))) return { ok: false, error: "You don’t have permission to update household members." };
+    if (reason.length < 3 || reason.length > 500) return { ok: false, error: "Add a short reason for the classification change." };
+    const { error } = await supabase.rpc("club_set_membership_household_member", { p_organisation_id: context.organisation.id, p_membership_id: input.membershipId, p_customer_id: input.customerId, p_action: "update_role", p_reason: reason, p_coverage_role: input.coverageRole });
+    if (error) return { ok: false, error: error.code === "42501" ? "You aren’t authorised to update this household." : "The household classification could not be saved. No payment or membership terms were changed." };
+    revalidatePath(`/club/members/customer/${encodeURIComponent(input.customerId)}`);
+    revalidatePath("/club/members", "page");
+    return { ok: true };
+  } catch { return { ok: false, error: "The household classification could not be saved." }; }
 }
 
 export async function recordExistingMembershipCashPaymentAction(input: { organisationId: string; customerId: string; membershipId: string; locationId: string; amountMinor: number; receiptDate: string; periodStart: string; periodEnd: string; paidThrough: string; note: string; idempotencyKey: string }): Promise<{ ok: true; paidThrough: string } | { ok: false; error: string }> {

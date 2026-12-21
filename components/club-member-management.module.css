@@ -195,6 +195,29 @@
   border-top: 1px solid #eeeaf1;
 }
 
+.membershipSummary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #e8dff0;
+  border-radius: 12px;
+  background: #fcfaff;
+}
+
+.membershipSummary > div { display: grid; gap: 3px; min-width: 0; }
+.membershipSummary span, .membershipSummary small { color: #766b7c; font-size: 11px; }
+.membershipSummary strong { color: #302338; font-size: 13px; overflow-wrap: anywhere; }
+.membershipSummaryWide { grid-column: 1 / -1; }
+.cancellation { display: grid; gap: 10px; }
+.cancellation > div { display: grid; gap: 10px; padding: 12px; border: 1px solid #ead8d8; border-radius: 12px; background: #fffafa; }
+
+@media (max-width: 600px) {
+  .membershipSummary { grid-template-columns: minmax(0, 1fr); }
+  .membershipSummaryWide { grid-column: auto; }
+}
+
 .paymentHistory summary {
   display: flex;
   align-items: center;

@@ -5,8 +5,10 @@ import { resolveClubOperationalContext } from "@/lib/club-server-context";
 import { serverSupabase } from "@/lib/supabase-server";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { notificationConfig } from "@/lib/notification-provider";
+import { membershipPaidThroughDateInput, todayClubDateInput } from "@/lib/club-date-display";
+import { cancelGoCardlessMandate } from "@/lib/gocardless-join-provider";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
-import { createExistingMemberStripeCustomer, createExistingMemberStripeSetupSession, createExistingMembershipObligationCheckout, createExistingMemberStripeSubscription, replaceExistingMemberStripeSubscriptionPaymentMethod } from "@/lib/stripe-join-provider";
+import { createExistingMemberStripeCustomer, createExistingMemberStripeSetupSession, createExistingMembershipObligationCheckout, createExistingMemberStripeSubscription, replaceExistingMemberStripeSubscriptionPaymentMethod, scheduleExistingMemberStripeSubscriptionCancellation, reverseExistingMemberStripeSubscriptionCancellation } from "@/lib/stripe-join-provider";
 
 type Result = { ok: true; url?: string; flowId?: string; message?: string } | { ok: false; error: string };
 const enabled = () => process.env.R12_EXISTING_MEMBER_STRIPE_PAYMENTS_ENABLED === "true";
@@ -17,6 +19,15 @@ async function manager(input: { organisationId: string }) {
   const context = await resolveClubOperationalContext(client, user.id, input.organisationId);
   if (!context || context.organisation.slug !== "madhouse-gym" || !["owner", "gym_admin"].includes(context.role)
     || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.manage"))) return null;
+  return { client, context, user };
+}
+async function memberOrManager(input: { organisationId: string; membershipId: string; customerId: string }) {
+  const staff = await manager(input);
+  if (staff) return staff;
+  const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser();
+  if (!user) return null;
+  const context = await resolveClubOperationalContext(client, user.id, input.organisationId);
+  if (!context || context.organisation.slug !== "madhouse-gym" || context.role !== "member") return null;
   return { client, context, user };
 }
 function record(value: unknown): Record<string, unknown> | null { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null; }
@@ -43,7 +54,7 @@ export async function createExistingMemberCardSetupAction(input: { organisationI
   try {
     if (!enabled()) return { ok: false, error: "Existing-member Stripe setup is disabled until its isolated release checks are approved." };
     stage = "staff_authorization";
-    const auth = await manager(input); if (!auth) return { ok: false, error: "Authorised Madhouse management access is required." };
+    const auth = await memberOrManager(input); if (!auth) return { ok: false, error: "Sign in as the member or an authorised Madhouse manager." };
     if (!/^[0-9a-f-]{36}$/i.test(input.membershipId) || !/^[0-9a-f-]{36}$/i.test(input.customerId) || !/^[0-9a-f-]{36}$/i.test(input.idempotencyKey) || input.confirmBillingTerms !== true) return { ok: false, error: "Confirm the displayed membership amount, billing frequency and next collection date before creating a link." };
     stage = "setup_flow_rpc";
     const staged = await auth.client.rpc("club_prepare_existing_member_stripe_card_setup", { p_organisation_id: input.organisationId, p_membership_id: input.membershipId, p_customer_id: input.customerId, p_idempotency_key: input.idempotencyKey });
@@ -56,9 +67,12 @@ export async function createExistingMemberCardSetupAction(input: { organisationI
     const currency = typeof flow.currency === "string" ? flow.currency.toUpperCase() : "";
     const frequency = flow.frequency;
     const nextDueAt = typeof flow.next_due_at === "string" ? flow.next_due_at : "";
-    if (!Number.isSafeInteger(amountMinor) || !["weekly", "monthly", "quarterly", "annual"].includes(String(frequency)) || !nextDueAt) return { ok: false, error: "Current agreed billing terms are unavailable; no setup link was created." };
+    if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || !["weekly", "monthly", "quarterly", "annual"].includes(String(frequency)) || !nextDueAt) return { ok: false, error: "Current agreed billing terms are unavailable; no setup link was created." };
     stage = "stripe_setup_checkout";
-    const session = await createExistingMemberStripeSetupSession({ setupId: flow.flow_id, memberId: input.customerId, membershipId: input.membershipId, stripeCustomerId: customerId, amountMinor, currency, frequency: frequency as "weekly" | "monthly" | "quarterly" | "annual", nextDueAt, successUrl: `${origin}/club/payment-setup/complete?flow=${encodeURIComponent(flow.flow_id)}`, cancelUrl: `${origin}/club/payment-setup/cancelled?flow=${encodeURIComponent(flow.flow_id)}` });
+    const memberReturn = auth.context.role === "member";
+    const successUrl = memberReturn ? `${origin}/member-hub/profile?payment_setup=complete` : `${origin}/club/payment-setup/complete?flow=${encodeURIComponent(flow.flow_id)}`;
+    const cancelUrl = memberReturn ? `${origin}/member-hub/profile?payment_setup=cancelled` : `${origin}/club/payment-setup/cancelled?flow=${encodeURIComponent(flow.flow_id)}`;
+    const session = await createExistingMemberStripeSetupSession({ setupId: flow.flow_id, memberId: input.customerId, membershipId: input.membershipId, stripeCustomerId: customerId, amountMinor, currency, frequency: frequency as "weekly" | "monthly" | "quarterly" | "annual", nextDueAt, successUrl, cancelUrl });
     if (!session.url) return { ok: false, error: "Stripe did not return a secure card setup link." };
     let stripeCheckoutOrigin: string;
     try { stripeCheckoutOrigin = new URL(session.url).origin; } catch { return { ok: false, error: "Stripe returned an invalid card setup link." }; }
@@ -69,6 +83,7 @@ export async function createExistingMemberCardSetupAction(input: { organisationI
     if (stored.error) return { ok: false, error: "The secure card setup link could not be recorded. Do not send or reuse it; ask an administrator to review the member payment history." };
     stage = "profile_revalidation";
     revalidatePath(`/club/members/${encodeURIComponent(input.customerId)}`);
+    revalidatePath("/member-hub/profile");
     return { ok: true, url: session.url, flowId: flow.flow_id, message: "Card setup link created. This authorises a card only; it does not start recurring billing." };
   } catch (error) {
     const source = error && typeof error === "object" ? error as { name?: unknown; code?: unknown; safe?: { status?: unknown; code?: unknown; type?: unknown; parameter?: unknown; missingPermission?: unknown } } : {};
@@ -162,4 +177,75 @@ export async function emailExistingMemberStripeSetupAction(input: { organisation
     if (error) return { ok: false, error: "The member payment link could not be queued for email." };
     const result = record(data); return result?.queued === true ? { ok: true, flowId: input.flowId, message: "Payment setup email queued. It does not activate a membership or recurring billing." } : { ok: false, error: safeError() };
   } catch { return { ok: false, error: safeError() }; }
+}
+
+export async function scheduleStripeMembershipCancellationAction(input: { organisationId: string; membershipId: string; effectiveAt: string; reason: string; idempotencyKey: string }): Promise<Result> {
+  try {
+    const auth = await manager(input);
+    if (!auth) return { ok: false, error: "Authorised Madhouse management access is required." };
+    if (!(await auth.context.repository.hasCapability(auth.context.organisation.id, auth.user.id, "memberships.assign"))) return { ok: false, error: "Membership assignment permission is required to record a cancellation." };
+    if (!/^[0-9a-f-]{36}$/i.test(input.membershipId) || !/^[0-9a-f-]{36}$/i.test(input.idempotencyKey) || input.reason.trim().length < 8 || input.reason.trim().length > 500) return { ok: false, error: "Enter an effective date and a clear cancellation reason." };
+    const effective = Date.parse(input.effectiveAt);
+    if (!Number.isFinite(effective) || effective <= Date.now()) return { ok: false, error: "Stripe cancellation must be scheduled for a future date." };
+    const { data, error } = await auth.client.rpc("club_get_membership_management_detail", { p_organisation_id: auth.context.organisation.id, p_membership_id: input.membershipId });
+    const detail = record(data); const arrangement = record(detail?.billing_arrangement);
+    if (error || !detail || !arrangement || arrangement.provider_type !== "stripe" || arrangement.collection_control !== "r12" || arrangement.provider_authority_state !== "active" || typeof arrangement.provider_subscription_reference !== "string") return { ok: false, error: "Only an active R12-managed Stripe subscription can be scheduled here. Legacy Club Manager and GoCardless arrangements need their own confirmed provider workflow." };
+    if (typeof detail.ends_at === "string" && Number.isFinite(Date.parse(detail.ends_at)) && effective > Date.parse(detail.ends_at)) return { ok: false, error: "The cancellation date cannot extend beyond the membership’s recorded paid-through date." };
+    if (arrangement.stripe_merchant_entity !== "madhouse_franchise") return { ok: false, error: "The membership Stripe merchant could not be verified; no cancellation was submitted." };
+    const config = readStripeMerchantConfig("madhouse_franchise");
+    if (arrangement.stripe_account_id !== config.accountId) return { ok: false, error: "The Stripe account identity does not match the recorded membership arrangement; no cancellation was submitted." };
+    const updated = await scheduleExistingMemberStripeSubscriptionCancellation({ subscriptionId: arrangement.provider_subscription_reference, effectiveAt: input.effectiveAt, requestId: input.idempotencyKey });
+    const observed = Number(updated.cancel_at) * 1000;
+    if (updated.id !== arrangement.provider_subscription_reference || !Number.isFinite(observed) || Math.abs(observed - effective) > 1000) return { ok: false, error: "Stripe did not confirm the requested cancellation date. The R12 membership was not changed." };
+    const saved = await auth.client.rpc("club_record_madhouse_stripe_cancellation", { p_organisation_id: auth.context.organisation.id, p_membership_id: input.membershipId, p_subscription_id: arrangement.provider_subscription_reference, p_stripe_account_id: arrangement.stripe_account_id, p_effective_at: input.effectiveAt, p_reason: input.reason.trim() });
+    if (saved.error || record(saved.data)?.recorded !== true) {
+      return { ok: false, error: "Stripe confirmed the scheduled cancellation, but R12 could not save the membership end date. Do not retry in Stripe; ask an administrator to reconcile the confirmed provider change." };
+    }
+    revalidatePath(`/club/members/customer/${encodeURIComponent(String(arrangement.customer_id ?? ""))}`);
+    revalidatePath("/club/members", "page");
+    return { ok: true, message: `Stripe confirmed cancellation for ${new Date(observed).toLocaleDateString("en-GB", { timeZone: "Europe/London" })}. Access remains available until the agreed date; no payment was taken now.` };
+  } catch { return { ok: false, error: "Stripe cancellation could not be confirmed. The R12 membership was not changed." }; }
+}
+
+export async function reverseStripeMembershipCancellationAction(input: { organisationId: string; membershipId: string; idempotencyKey: string }): Promise<Result> {
+  try {
+    const auth = await manager(input);
+    if (!auth) return { ok: false, error: "Authorised Madhouse management access is required." };
+    if (!(await auth.context.repository.hasCapability(auth.context.organisation.id, auth.user.id, "memberships.assign"))) return { ok: false, error: "Membership assignment permission is required to reverse a cancellation." };
+    if (!/^[0-9a-f-]{36}$/i.test(input.membershipId) || !/^[0-9a-f-]{36}$/i.test(input.idempotencyKey)) return { ok: false, error: "Refresh the member record and try again." };
+    const { data, error } = await auth.client.rpc("club_get_scheduled_madhouse_stripe_cancellation", { p_organisation_id: auth.context.organisation.id, p_membership_id: input.membershipId });
+    const cancellation = record(data);
+    if (error || !cancellation || cancellation.available !== true) return { ok: false, error: "There is no uncompleted, provider-confirmed Stripe cancellation that can be reversed." };
+    const detailResult = await auth.client.rpc("club_get_membership_management_detail", { p_organisation_id: auth.context.organisation.id, p_membership_id: input.membershipId });
+    const arrangement = record(record(detailResult.data)?.billing_arrangement);
+    if (detailResult.error || !arrangement || arrangement.provider_type !== "stripe" || arrangement.collection_control !== "r12" || arrangement.provider_authority_state !== "active" || arrangement.provider_subscription_reference !== cancellation.provider_subscription_reference || arrangement.stripe_account_id !== cancellation.stripe_account_id || arrangement.stripe_merchant_entity !== "madhouse_franchise") return { ok: false, error: "The current Stripe arrangement no longer matches the scheduled cancellation. No provider change was made." };
+    const updated = await reverseExistingMemberStripeSubscriptionCancellation({ subscriptionId: String(cancellation.provider_subscription_reference), requestId: input.idempotencyKey });
+    if (updated.id !== cancellation.provider_subscription_reference || updated.cancel_at !== null) return { ok: false, error: "Stripe did not confirm that the scheduled cancellation was removed. R12 membership dates were not changed." };
+    const restored = await auth.client.rpc("club_reverse_madhouse_stripe_cancellation", { p_organisation_id: auth.context.organisation.id, p_membership_id: input.membershipId });
+    if (restored.error || record(restored.data)?.reversed !== true) return { ok: false, error: "Stripe removed the cancellation, but R12 could not restore the recorded membership date. Do not retry in Stripe; ask an administrator to reconcile the confirmed provider change." };
+    revalidatePath("/club/members", "page");
+    revalidatePath(`/club/members/customer/${encodeURIComponent(String(arrangement.customer_id ?? ""))}`);
+    return { ok: true, message: "Stripe confirmed the future cancellation was removed and R12 restored the previous membership end date." };
+  } catch { return { ok: false, error: "Cancellation reversal could not be confirmed. Check the provider and membership history before retrying." }; }
+}
+
+export async function cancelGoCardlessMembershipArrangementAction(input: { organisationId: string; membershipId: string; effectiveAt: string; reason: string }): Promise<Result> {
+  try {
+    const auth = await manager(input);
+    if (!auth) return { ok: false, error: "Authorised Madhouse management access is required." };
+    if (!(await auth.context.repository.hasCapability(auth.context.organisation.id, auth.user.id, "memberships.assign"))) return { ok: false, error: "Membership assignment permission is required to record a cancellation." };
+    if (input.reason.trim().length < 8 || !Number.isFinite(Date.parse(input.effectiveAt)) || membershipPaidThroughDateInput(input.effectiveAt) !== todayClubDateInput()) return { ok: false, error: "GoCardless cancellation must be confirmed for today; it cannot be scheduled for a future date in this workflow." };
+    const { data, error } = await auth.client.rpc("club_get_membership_management_detail", { p_organisation_id: auth.context.organisation.id, p_membership_id: input.membershipId });
+    const arrangement = record(record(data)?.billing_arrangement);
+    if (error || !arrangement || arrangement.provider_type !== "gocardless" || arrangement.collection_control !== "r12" || arrangement.provider_authority_state !== "active" || typeof arrangement.provider_subscription_reference !== "string" || !["carlton", "rotherham"].includes(String(arrangement.provider_account_key))) return { ok: false, error: "Only an active R12-controlled GoCardless mandate can be cancelled here. External Club Manager collections must be cancelled there." };
+    const account = arrangement.provider_account_key as "carlton" | "rotherham";
+    const mandate = await cancelGoCardlessMandate(arrangement.provider_subscription_reference, undefined, account);
+    if (mandate.status !== "cancelled") return { ok: false, error: "GoCardless did not confirm cancellation; the R12 membership was not changed." };
+    try {
+      await auth.context.repository.endMembership({ organisationId: auth.context.organisation.id, membershipId: input.membershipId, effectiveAt: input.effectiveAt, status: "cancelled", reason: input.reason.trim() });
+      await auth.context.repository.appendAuditEvent({ organisationId: auth.context.organisation.id, action: "membership.gocardless_mandate_cancelled", targetType: "membership", targetId: input.membershipId, reason: input.reason.trim() });
+    } catch { return { ok: false, error: "GoCardless confirmed the mandate cancellation, but R12 could not save the membership end date. Do not retry the provider action; ask an administrator to reconcile it." }; }
+    revalidatePath("/club/members", "page"); revalidatePath("/member-hub/profile");
+    return { ok: true, message: "GoCardless confirmed the mandate is cancelled. Membership access remains until the agreed end date; no further payments can be collected under this mandate." };
+  } catch { return { ok: false, error: "GoCardless cancellation could not be confirmed. The R12 membership was not changed." }; }
 }

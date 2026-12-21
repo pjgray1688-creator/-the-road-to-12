@@ -6,6 +6,8 @@ import { splitMemberProfileMemberships } from "@/lib/member-profile-view";
 import styles from "./profile.module.css";
 import { MadhouseRepeatPassPurchase } from "@/components/madhouse-repeat-pass-purchase";
 import { getCurrentMadhouseHealthScreening } from "@/app/club/join/actions";
+import { MemberStripePaymentMethod } from "@/components/member-stripe-payment-method";
+import { MemberDateOfBirthForm } from "@/components/member-date-of-birth-form";
 
 type Row = Record<string, unknown>;
 const object = (value: unknown): Row => value && typeof value === "object" && !Array.isArray(value) ? value as Row : {};
@@ -25,11 +27,13 @@ export default async function MemberProfilePage() {
 
   const organisation = object(madhouse.organisation);
   const organisationId = text(organisation.id);
-  const [profileResult, repeatPassResult, healthStatusResult, currentHealth] = await Promise.all([
+  const [profileResult, repeatPassResult, healthStatusResult, currentHealth, billingResult, paymentFlowResult] = await Promise.all([
     client.rpc("club_get_member_operational_profile", { p_organisation_id: organisationId, p_user_id: user.id }),
     client.rpc("club_list_my_madhouse_repeat_pass_options", { p_organisation_id: organisationId }),
     client.rpc("club_get_my_madhouse_health_screening_status", { p_organisation_id: organisationId }),
     getCurrentMadhouseHealthScreening(organisationId),
+    client.rpc("club_get_member_billing", { p_organisation_id: organisationId, p_user_id: user.id }),
+    client.rpc("club_list_my_madhouse_stripe_flows", { p_organisation_id: organisationId }),
   ]);
   const profileData = profileResult.data;
   const repeatPassData = object(repeatPassResult.data);
@@ -39,6 +43,8 @@ export default async function MemberProfilePage() {
     : [];
   const profile = object(profileData);
   const customer = object(profile.customer);
+  const billingRows = Array.isArray(billingResult.data) ? billingResult.data as Row[] : [];
+  const paymentFlows = Array.isArray(paymentFlowResult.data) ? paymentFlowResult.data as Row[] : [];
   const induction = object(profile.induction);
   const inductionState = object(induction.state);
   const displayName = text(customer.display_name) || [text(user.user_metadata?.first_name), text(user.user_metadata?.last_name)].filter(Boolean).join(" ") || text(user.user_metadata?.display_name) || "R12 member";
@@ -52,7 +58,9 @@ export default async function MemberProfilePage() {
       <dl className={styles.details}>
         <div><dt>Email</dt><dd>{text(user.email) || "Not available"}</dd></div>
         {text(customer.phone) ? <div><dt>Phone</dt><dd>{text(customer.phone)}</dd></div> : null}
+        {text(customer.date_of_birth) ? <div><dt>Date of birth</dt><dd>{localDate(text(customer.date_of_birth))}</dd></div> : null}
       </dl>
+      <MemberDateOfBirthForm current={text(customer.date_of_birth) || undefined} />
     </Surface>
 
     <Surface className={styles.section}>
@@ -60,6 +68,7 @@ export default async function MemberProfilePage() {
       {activeMemberships.length ? <div className={styles.memberships}>{activeMemberships.map(item => <article className={styles.membership} key={text(item.id)}>
         <div><strong>{text(item.product_name) || "Gym membership"}</strong><span className={item.status === "active" ? styles.active : styles.paused}>{statusLabel(text(item.status))}</span></div>
         <p>Started {text(item.starts_at) ? localDate(text(item.starts_at)) : "Date not recorded"}{text(item.ends_at) ? ` · Paid through ${localDate(text(item.ends_at))}` : " · No expiry recorded"}</p>
+        {item.status === "active" && text(customer.id) ? (() => { const billing = billingRows.find(row => text(row.membership_id) === text(item.id) && ["stripe", "gocardless"].includes(text(row.provider_type)) && Number.isSafeInteger(row.amount_minor) && typeof row.next_due_at === "string"); const flows = paymentFlows.filter(flow => text(flow.membership_id) === text(item.id) && typeof flow.state === "string").map(flow => ({ state: text(flow.state), card_brand: text(flow.card_brand) || undefined, card_last4: text(flow.card_last4) || undefined, card_exp_month: typeof flow.card_exp_month === "number" ? flow.card_exp_month : undefined, card_exp_year: typeof flow.card_exp_year === "number" ? flow.card_exp_year : undefined })); return billing ? <MemberStripePaymentMethod organisationId={organisationId} membershipId={text(item.id)} customerId={text(customer.id)} currentProvider={text(billing.provider_type)} billing={{ amount_minor: Number(billing.amount_minor), currency: text(billing.currency) || "GBP", frequency: text(billing.frequency) || "monthly", next_due_at: text(billing.arrangement_next_due_at) || text(billing.next_due_at) }} flows={flows} /> : null; })() : null}
       </article>)}</div> : <p className={styles.muted}>No active membership is recorded. Contact Madhouse staff if you expected one.</p>}
       {pastMemberships.length ? <details className={styles.history}><summary>Past memberships ({pastMemberships.length})</summary><div>{pastMemberships.map(item => <article key={text(item.id)}><strong>{text(item.product_name) || "Gym membership"}</strong><span>{statusLabel(text(item.status))}{text(item.starts_at) ? ` · Started ${localDate(text(item.starts_at))}` : ""}{text(item.ends_at) ? ` · Ended ${localDate(text(item.ends_at))}` : ""}</span></article>)}</div></details> : null}
     </Surface>

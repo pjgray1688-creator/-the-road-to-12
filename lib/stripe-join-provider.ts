@@ -132,6 +132,36 @@ export function replaceExistingMemberStripeSubscriptionPaymentMethod(input: { su
   })();
 }
 
+export function scheduleExistingMemberStripeSubscriptionCancellation(input: { subscriptionId: string; effectiveAt: string; requestId: string }, fetcher?: typeof fetch) {
+  if (!/^sub_[A-Za-z0-9]+$/.test(input.subscriptionId) || !/^[0-9a-f-]{36}$/i.test(input.requestId)) throw new Error("A verified Stripe subscription is required");
+  const timestamp = Date.parse(input.effectiveAt);
+  if (!Number.isFinite(timestamp) || timestamp <= Date.now()) throw new Error("Stripe cancellation must be scheduled for a future date");
+  const entity = stripeMerchantForCategory("gym_membership");
+  const config = readStripeMerchantConfig(entity); assertStripeLiveCheckoutEnabled(entity, config.mode);
+  return (async () => {
+    await verifyStripeMerchantAccount(entity, fetcher);
+    const body = new URLSearchParams({ cancel_at: String(Math.floor(timestamp / 1000)), proration_behavior: "none" });
+    return stripeMerchantRequest<{ id: string; status: string; cancel_at: number | null; customer: string | { id: string } }>(entity, `/subscriptions/${encodeURIComponent(input.subscriptionId)}`, {
+      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `r12-member-cancellation-${input.requestId}` }, body,
+    }, fetcher);
+  })();
+}
+
+/** Removes an uncompleted future cancellation. Stripe must confirm cancel_at=null
+ * before the database restores the membership's pre-cancellation paid-through date. */
+export function reverseExistingMemberStripeSubscriptionCancellation(input: { subscriptionId: string; requestId: string }, fetcher?: typeof fetch) {
+  if (!/^sub_[A-Za-z0-9]+$/.test(input.subscriptionId) || !/^[0-9a-f-]{36}$/i.test(input.requestId)) throw new Error("A verified Stripe subscription is required");
+  const entity = stripeMerchantForCategory("gym_membership");
+  const config = readStripeMerchantConfig(entity); assertStripeLiveCheckoutEnabled(entity, config.mode);
+  return (async () => {
+    await verifyStripeMerchantAccount(entity, fetcher);
+    const body = new URLSearchParams({ cancel_at: "" });
+    return stripeMerchantRequest<{ id: string; status: string; cancel_at: number | null; customer: string | { id: string } }>(entity, `/subscriptions/${encodeURIComponent(input.subscriptionId)}`, {
+      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `r12-member-cancellation-reversal-${input.requestId}` }, body,
+    }, fetcher);
+  })();
+}
+
 export function createExistingMembershipObligationCheckout(input: Parameters<typeof buildExistingMembershipObligationCheckoutBody>[0], fetcher?: typeof fetch) {
   assertExistingMemberStripeActionEnabled();
   const entity = stripeMerchantForCategory("gym_membership");

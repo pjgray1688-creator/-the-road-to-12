@@ -57,7 +57,7 @@ test("Club V2 surfaces are role-aware and organisation-scoped", () => {
 test("member profile presents operational language without narrowing home-gym access", () => {
   const profile = read("components/club-member-profile-layout.tsx");
   assert.match(profile, /preference only/i);
-  assert.match(profile, /All current and future locations/);
+  assert.doesNotMatch(profile, /All current and future locations/);
   assert.match(profile, /Madhouse Balance/);
   assert.match(profile, /Awaiting cash verification/);
   assert.doesNotMatch(profile, /entitlement grant|RPC/);
