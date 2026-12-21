@@ -17,3 +17,17 @@ discount, and final payable total. The split RPCs validate that arithmetic and
 use the discounted payable amount for the card leg. Stripe `price_data` remains
 the provider's existing dynamic fallback when a product has no Stripe catalogue
 IDs.
+
+The dynamic-pricing migration above was applied successfully in Production.
+The follow-up member ownership correction is
+`supabase/migrations/2026-12-20-club-commerce-split-member-order-ownership.sql`.
+Apply that migration after the already-applied dynamic-pricing migration, then
+execute its separate guarded ledger registration SQL. It ports the existing
+canonical member-app ownership correction to both split-attempt paths: only an
+unowned pending order for `member_app`, created by the current authenticated
+user at the requested organisation/location, may be attached to that user.
+The final order checks still require the same owner, channel, location, pending
+status, subtotal and discount equation.
+
+Ownership migration SHA-256: `c012801e5a5277ef58237877f8a970c75585c839c1dbf0fefd2c3a4593ad8c6f`.
+Registration SQL: `supabase/deployment/2026-12-20-club-commerce-split-member-order-ownership-registration.sql`.
