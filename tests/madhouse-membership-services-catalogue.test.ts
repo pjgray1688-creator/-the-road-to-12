@@ -45,7 +45,7 @@ test("membership rules preserve the production catalogue and household limits", 
   assert.equal(membershipSupportsAdditionalPerson("Couples Membership"), true);
   assert.equal(membershipSupportsAdditionalPerson("Family Membership"), true);
   assert.equal(membershipSupportsAdditionalPerson("Standard Monthly"), false);
-  assert.match(membershipManager, /membershipSupportsAdditionalPerson\(productOptions\.find\(product => product\.id === editDraft\.productId\)/);
+  assert.match(membershipManager, /membershipSupportsAdditionalPerson\(editingProduct\?\.name\)/);
   assert.match(membershipManager, /membership-household-conversion-fields/);
   assert.match(household, /export function ClubMembershipHousehold/);
   assert.doesNotMatch(compatibilitySql, /Off Peak|membership_access_window_guard/);

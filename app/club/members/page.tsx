@@ -15,7 +15,7 @@ export default async function ClubMembersPage({ searchParams }: { searchParams?:
   const params = await searchParams;
   const context = await resolveClubOperationalContext(supabase, user.id, params?.org);
   if (!context || !context.navigation.members) return <AppShell className="module-page club-page"><PageHeader title="Members" /><EmptyState title="Member access required">Choose an authorised Club organisation.</EmptyState><AppNav /></AppShell>;
-  const [members, customers, products, locations, canAssign, canExtendGrace, canReviewPayments] = await Promise.all([
+  const [members, customers, products, locations, canAssign, canExtendGrace, canReviewPayments, canManageFamilyPricing] = await Promise.all([
     context.repository.listMemberSummaries(context.organisation.id),
     context.repository.listCustomers(context.organisation.id),
     context.repository.listProducts(context.organisation.id, true),
@@ -23,6 +23,7 @@ export default async function ClubMembersPage({ searchParams }: { searchParams?:
     context.repository.hasCapability(context.organisation.id, user.id, "memberships.assign"),
     context.repository.hasCapability(context.organisation.id, user.id, "payments.extend_grace"),
     context.repository.hasCapability(context.organisation.id, user.id, "payments.take"),
+    context.repository.hasCapability(context.organisation.id, user.id, "memberships.pricing_sensitive"),
   ]);
   const [unlinkedMembershipResult, billingAttentionResult, directoryAccessResult] = await Promise.all([
     supabase.rpc("club_list_unlinked_membership_customers", { p_organisation_id: context.organisation.id }),
@@ -89,7 +90,7 @@ export default async function ClubMembersPage({ searchParams }: { searchParams?:
     <PageHeader title="Members" description="Search member records, manage memberships and open access or billing details." />
     <ClubSectionNav organisation={context.organisation} role={context.role} contexts={context.availableContexts} />
     {context.organisation.id === "fa44592a-1593-4ad3-a621-63a4a4bcbceb" && ["owner", "gym_admin"].includes(context.role) ? <Surface><div className="section-heading"><div><h2>R12 member activation</h2><p className="muted">Preview current members who can securely link their existing membership.</p></div><Link className="primary" href={`/club/members/activation?org=${encodeURIComponent(context.organisation.id)}`}>Invite existing members to R12</Link></div></Surface> : null}
-    {canAssign ? <Surface><ClubMemberOnboarding organisationId={context.organisation.id} organisationSlug={context.organisation.slug} customers={onboardingCustomers} products={products} locations={locations.filter(location => location.active).map(location => ({ id: location.id, name: location.name }))} role={context.role} canAssign={canAssign} /></Surface> : null}
+    {canAssign ? <Surface><ClubMemberOnboarding organisationId={context.organisation.id} organisationSlug={context.organisation.slug} customers={onboardingCustomers} products={products} locations={locations.filter(location => location.active).map(location => ({ id: location.id, name: location.name }))} role={context.role} canAssign={canAssign} canManageFamilyPricing={canManageFamilyPricing} /></Surface> : null}
     <Surface><ClubMembersDirectory members={directoryMembers} customers={unlinkedMembershipCustomers} organisationId={context.organisation.id} billingStatusAvailable={billingStatusAvailable} arrearsUserIds={arrearsUserIds} initialQuery={params?.q ?? ""} initialStatus={allowedStatuses.has(params?.status ?? "") ? params?.status : "all"} initialAccess={allowedAccess.has(params?.access ?? "") ? params?.access : "all"} initialHome={params?.home ?? "all"} initialPlan={params?.plan ?? "all"} initialSort={sort} initialDirection={params?.dir === "desc" ? "desc" : "asc"} initialPage={page} /></Surface>
     {canExtendGrace ? <Surface><h2>Authorised payment grace</h2><p className="muted">Open a member profile to review failed or overdue obligations. Payment remains outstanding until genuinely recovered.</p></Surface> : null}
     <AppNav />

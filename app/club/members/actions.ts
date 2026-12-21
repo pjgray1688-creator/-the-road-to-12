@@ -372,23 +372,86 @@ export async function updateClubMembershipAction(input: { organisationId: string
   } catch { return { ok: false, error: "Membership changes could not be saved." }; }
 }
 
-export async function convertMembershipToSharedAction(input: { organisationId: string; membershipId: string; productId: string; payerCustomerId: string; additionalCustomerId: string; coverageRole: "adult" | "child" | "other"; reason: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function createSharedMembershipAction(input: { organisationId: string; productId: string; payerCustomerId: string; additionalHolders: Array<{ customerId: string; coverageRole: "adult" | "child" | "other" }>; startsOn: string; paidThroughDate: string; amountMinor: number; frequency: "weekly" | "monthly" | "quarterly" | "annual" | "other"; reason: string; idempotencyKey: string }): Promise<{ ok: true; membershipId: string } | { ok: false; error: string }> {
+  try {
+    const supabase = await serverSupabase();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Sign in to create a household membership." };
+    const context = await resolveClubOperationalContext(supabase, user.id, input.organisationId);
+    if (!context || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.assign"))) return { ok: false, error: "You don’t have permission to create this membership." };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.startsOn) || !/^\d{4}-\d{2}-\d{2}$/.test(input.paidThroughDate) || input.paidThroughDate < input.startsOn || !Number.isSafeInteger(input.amountMinor) || input.amountMinor < 1 || input.reason.trim().length < 8 || !input.idempotencyKey) return { ok: false, error: "Check the dates, agreed amount, covered people and source note." };
+    const product = (await context.repository.listProducts(context.organisation.id, true)).find(item => item.id === input.productId && item.kind === "membership");
+    if (!product || !membershipSupportsSharedProduct(product.name)) return { ok: false, error: "Choose an available Couples or Family membership." };
+    if (product.name === "Family Membership" && !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.pricing_sensitive"))) return { ok: false, error: "Sensitive Family pricing permission is required." };
+    const { data, error } = await supabase.rpc("club_create_staff_shared_membership", {
+      p_organisation_id: context.organisation.id, p_product_id: product.id, p_payer_customer_id: input.payerCustomerId,
+      p_additional_holders: input.additionalHolders.map(holder => ({ customer_id: holder.customerId, coverage_role: holder.coverageRole })),
+      p_starts_on: input.startsOn, p_paid_through_date: input.paidThroughDate, p_amount_minor: input.amountMinor,
+      p_frequency: input.frequency, p_reason: input.reason.trim(), p_idempotency_key: input.idempotencyKey,
+    });
+    if (error || !data || typeof data !== "object" || !("membership_id" in data)) return { ok: false, error: error?.code === "23505" ? "This person already has current membership coverage. Open the existing contract to manage its household." : error?.code === "42501" ? "You don’t have permission to create this household contract." : "The household membership could not be saved. No payment or collection was created." };
+    const membershipId = String((data as { membership_id: unknown }).membership_id);
+    revalidatePath("/club/members", "page");
+    for (const customerId of [input.payerCustomerId, ...input.additionalHolders.map(holder => holder.customerId)]) revalidatePath(`/club/members/customer/${encodeURIComponent(customerId)}`);
+    return { ok: true, membershipId };
+  } catch { return { ok: false, error: "The household membership could not be saved. No payment or collection was created." }; }
+}
+
+function membershipSupportsSharedProduct(name: string) { return name === "Couples Membership" || name === "Family Membership"; }
+
+export async function convertMembershipToSharedAction(input: { organisationId: string; membershipId: string; productId: string; payerCustomerId: string; additionalCustomerId: string; coverageRole: "adult" | "child" | "other"; amountMinor: number; frequency: "weekly" | "monthly" | "quarterly" | "annual" | "other"; reason: string }): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     const supabase = await serverSupabase();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return { ok: false, error: "Sign in to manage this membership." };
     const context = await resolveClubOperationalContext(supabase, user.id, input.organisationId);
     if (!context || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.manage"))
-      || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.assign"))) return { ok: false, error: "You don’t have permission to manage shared memberships." };
+      || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.assign"))) return { ok: false, error: "You don’t have permission to manage shared membership terms." };
     if (!input.reason.trim() || input.reason.trim().length < 8 || input.payerCustomerId === input.additionalCustomerId) return { ok: false, error: "Choose a responsible payer, another existing member, and a clear reason." };
-    const { error } = await supabase.rpc("club_convert_membership_to_shared", { p_organisation_id: context.organisation.id,
+    if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0) return { ok: false, error: "Enter the agreed household amount." };
+    const product = (await context.repository.listProducts(context.organisation.id, true)).find(item => item.id === input.productId && membershipSupportsSharedProduct(item.name));
+    if (!product || (product.name === "Family Membership" && !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.pricing_sensitive")))) return { ok: false, error: "Choose a current shared membership with the required pricing permission." };
+    const { error } = await supabase.rpc("club_convert_membership_to_shared_with_terms", { p_organisation_id: context.organisation.id,
       p_membership_id: input.membershipId, p_product_id: input.productId, p_payer_customer_id: input.payerCustomerId,
-      p_additional_customer_id: input.additionalCustomerId, p_coverage_role: input.coverageRole, p_reason: input.reason.trim() });
+      p_additional_customer_id: input.additionalCustomerId, p_coverage_role: input.coverageRole, p_amount_minor: input.amountMinor,
+      p_frequency: input.frequency, p_reason: input.reason.trim() });
     if (error) return { ok: false, error: error.code === "55000" ? "This contract has payment or entitlement history that needs review before household conversion. Existing billing was not changed." : error.code === "42501" ? "You aren’t authorised to convert this membership." : "The household conversion could not be saved. Existing billing and membership records were preserved." };
     revalidatePath(`/club/members/customer/${encodeURIComponent(input.payerCustomerId)}`);
     revalidatePath("/club/members", "page");
     return { ok: true };
   } catch { return { ok: false, error: "The household conversion could not be saved. Existing billing was not changed." }; }
+}
+
+export async function changeSharedMembershipProductAction(input: { organisationId: string; membershipId: string; productId: string; amountMinor: number; frequency: "weekly" | "monthly" | "quarterly" | "annual" | "other"; reason: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const supabase = await serverSupabase();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Sign in to update the household contract." };
+    const context = await resolveClubOperationalContext(supabase, user.id, input.organisationId);
+    if (!context || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.manage")) || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.assign")) || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.pricing_sensitive"))) return { ok: false, error: "Authorised household pricing permission is required." };
+    if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0 || input.reason.trim().length < 8) return { ok: false, error: "Enter the agreed amount and a clear reason." };
+    const { error } = await supabase.rpc("club_change_shared_membership_product", { p_organisation_id: context.organisation.id, p_membership_id: input.membershipId, p_product_id: input.productId, p_amount_minor: input.amountMinor, p_frequency: input.frequency, p_reason: input.reason.trim() });
+    if (error) return { ok: false, error: error.code === "42501" ? "You don’t have permission to change this household contract." : error.code === "55000" ? "This contract has payment or benefit history that needs individual review. Nothing was changed." : "The contract type could not be changed. Existing dates and collection arrangements were preserved." };
+    revalidatePath("/club/members", "layout");
+    revalidatePath("/club/memberships", "page");
+    return { ok: true };
+  } catch { return { ok: false, error: "The contract type could not be changed. Existing dates and collection arrangements were preserved." }; }
+}
+
+export async function convertSharedMembershipToIndividualAction(input: { organisationId: string; membershipId: string; productId: string; reason: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const supabase = await serverSupabase();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Sign in to change this membership." };
+    const context = await resolveClubOperationalContext(supabase, user.id, input.organisationId);
+    if (!context || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.manage")) || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.assign"))) return { ok: false, error: "You don’t have permission to change this membership." };
+    if (input.reason.trim().length < 8) return { ok: false, error: "Add a clear reason for the contract change." };
+    const { error } = await supabase.rpc("club_convert_shared_membership_to_individual", { p_organisation_id: context.organisation.id, p_membership_id: input.membershipId, p_product_id: input.productId, p_reason: input.reason.trim() });
+    if (error) return { ok: false, error: error.code === "55000" ? "Resolve the household payer or used-benefit issue first. No collection or access was changed." : error.code === "22023" ? "Remove everyone except the responsible payer and choose a current individual membership product." : "The individual membership could not be saved. Existing dates and provider arrangements were preserved." };
+    revalidatePath("/club/members", "layout");
+    revalidatePath("/club/memberships", "page");
+    return { ok: true };
+  } catch { return { ok: false, error: "The individual membership could not be saved. Existing dates and provider arrangements were preserved." }; }
 }
 
 export async function searchMembershipHouseholdCandidatesAction(input: { organisationId: string; membershipId: string; query: string }): Promise<{ ok: true; candidates: Array<{ id: string; displayName: string; email?: string; memberReference?: string; dateOfBirth?: string }> } | { ok: false; error: string }> {
@@ -401,8 +464,9 @@ export async function searchMembershipHouseholdCandidatesAction(input: { organis
     if (!context || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.assign"))) return { ok: false, error: "You don’t have permission to manage household members." };
     if (query.length < 2 || query.length > 100) return { ok: false, error: "Enter at least two characters to search." };
     const { data, error } = await supabase.rpc("club_search_membership_household_candidates", { p_organisation_id: context.organisation.id, p_membership_id: input.membershipId, p_query: query, p_limit: 20 });
-    if (error) return { ok: false, error: "Member search is unavailable. No membership was changed." };
-    const rows = Array.isArray(data) ? data : [];
+    const searched = error ? await supabase.rpc("club_search_membership_conversion_candidates", { p_organisation_id: context.organisation.id, p_membership_id: input.membershipId, p_query: query, p_limit: 20 }) : { data, error: null };
+    if (searched.error) return { ok: false, error: "Member search is unavailable. No membership was changed." };
+    const rows = Array.isArray(searched.data) ? searched.data : [];
     return { ok: true, candidates: rows.flatMap(value => {
       if (!value || typeof value !== "object") return [];
       const row = value as Record<string, unknown>;

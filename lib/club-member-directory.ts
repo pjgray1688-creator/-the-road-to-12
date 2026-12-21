@@ -67,6 +67,24 @@ export function clubMembershipIsCurrent(status: string | undefined, startsAt: st
     && (!endsAt || Date.parse(endsAt) > now.getTime());
 }
 
+export type PrimaryMembershipCandidate = { id?: string; status?: string; startsAt: string; endsAt?: string | null; isLifetime?: boolean };
+
+/** Select the most recent effective contract when history contains overlapping or superseded rows. */
+export function selectPrimaryClubMembership<T extends PrimaryMembershipCandidate>(memberships: T[], now = new Date()): T | undefined {
+  const dated = memberships.filter(item => {
+    const start = Date.parse(item.startsAt);
+    const end = item.endsAt ? Date.parse(item.endsAt) : Number.POSITIVE_INFINITY;
+    return Number.isFinite(start) && start <= now.getTime() && end > now.getTime()
+      && (item.status === "active" || item.status === "paused");
+  });
+  const active = dated.filter(item => item.status === "active");
+  const candidates = active.length ? active : dated;
+  return [...candidates].sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt)
+    || (b.isLifetime === true ? 1 : 0) - (a.isLifetime === true ? 1 : 0)
+    || (Date.parse(b.endsAt ?? "9999-12-31") || 0) - (Date.parse(a.endsAt ?? "9999-12-31") || 0)
+    || String(a.id ?? "").localeCompare(String(b.id ?? "")))[0];
+}
+
 export function formatClubMemberDisplayName(value?: string) {
   // Presentation-only cleanup: preserve Unicode spelling and letter case.
   return value?.normalize("NFC").trim().replace(/\s+/g, " ") || "Member";

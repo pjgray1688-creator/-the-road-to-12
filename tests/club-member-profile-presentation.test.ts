@@ -37,8 +37,8 @@ test("member profile surfaces active-but-expired records without offering a dupl
   assert.match(layout, /!current && !hasExpiredActiveMembership/);
   assert.match(layout, /membershipDisplayLabel/);
   assert.match(layout, /product\.isLifetime/);
-  assert.match(linkedPage, /clubMembershipIsCurrent/);
-  assert.match(customerPage, /clubMembershipIsCurrent/);
+  assert.match(linkedPage, /selectPrimaryClubMembership/);
+  assert.match(customerPage, /selectPrimaryClubMembership/);
   assert.match(linkedPage, /hasExpiredActiveMembership/);
   assert.match(customerPage, /hasExpiredActiveMembership/);
 });

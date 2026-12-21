@@ -3,12 +3,12 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { ClubProduct, OrganisationLocation } from "@/lib/club";
-import { endMembershipAction, recordExistingMembershipCashPaymentAction, updateClubMembershipAction } from "@/app/club/members/actions";
+import { convertSharedMembershipToIndividualAction, endMembershipAction, recordExistingMembershipCashPaymentAction, updateClubMembershipAction } from "@/app/club/members/actions";
 import { cancelGoCardlessMembershipArrangementAction, reverseStripeMembershipCancellationAction, scheduleStripeMembershipCancellationAction } from "@/app/club/members/stripe-payments/actions";
 import { clubDateInput, formatClubDate, membershipEndBoundaryFromPaidThroughDate, membershipPaidThroughDateInput, todayClubDateInput } from "@/lib/club-date-display";
 import { ClubExistingMemberStripePayments, type ExistingMemberStripeFlow } from "@/components/club-existing-member-stripe-payments";
 import { ClubMembershipHousehold, HouseholdPersonPicker, type HouseholdHolder, type HouseholdPerson } from "@/components/club-membership-household";
-import { convertMembershipToSharedAction } from "@/app/club/members/actions";
+import { changeSharedMembershipProductAction, convertMembershipToSharedAction } from "@/app/club/members/actions";
 import { ClubFamilyContractTerms } from "@/components/club-family-contract-terms";
 import { membershipSupportsAdditionalPerson } from "@/lib/madhouse-catalogue";
 import styles from "./club-member-management.module.css";
@@ -35,26 +35,55 @@ export function ClubMembershipManager({ organisationId, customerId, detail, cust
   const [paymentKey, setPaymentKey] = useState(() => crypto.randomUUID());
   const [conversionPerson, setConversionPerson] = useState<HouseholdPerson>();
   const [conversionRole, setConversionRole] = useState<"adult" | "child" | "other">("other");
+  const [sharedAmount, setSharedAmount] = useState(""); const [sharedFrequency, setSharedFrequency] = useState<"weekly" | "monthly" | "quarterly" | "annual" | "other">("monthly");
   const recordedRefs = new Set(detail.payments.map(payment => payment.external_reference).filter((value): value is string => Boolean(value)));
   const distinctProviderPayments = providerPayments.filter(payment => !payment.reference || !recordedRefs.has(payment.reference));
   const latestLinkedProviderPayment = providerPayments.filter(payment => providerPaymentSucceeded(payment.status)).sort((left, right) => Date.parse(right.date ?? "") - Date.parse(left.date ?? ""))[0];
   const providerManaged = Boolean(detail.billing_arrangement);
   const productOptions = products.filter(product => product.kind === "membership"
     && (product.id === detail.product_id || (!product.archivedAt && !product.legacyImportCategory)));
+  const editingProduct = productOptions.find(product => product.id === editDraft.productId);
   const configuredProduct = products.find(product => product.id === detail.product_id);
   const currentPayerCustomerId = household.find(holder => holder.billingContact)?.customerId ?? customerId;
   const currentPayerName = household.find(holder => holder.billingContact)?.displayName ?? "payer not recorded";
   function update(form: FormData) {
     const selectedProduct = productOptions.find(product => product.id === String(form.get("productId") ?? detail.product_id));
     const isSharedProduct = Boolean(selectedProduct && membershipSupportsAdditionalPerson(selectedProduct.name));
+    if (detail.shared_contract && selectedProduct && !isSharedProduct && selectedProduct.id !== detail.product_id) {
+      const reason = String(form.get("reason") ?? "").trim();
+      if (reason.length < 8) { setMessage("Add a clear reason for the contract change."); return; }
+      if (!window.confirm(`Change this to ${selectedProduct.name}? Only the responsible payer may remain covered. Paid-through access and the existing collection arrangement will be preserved; no collection will be started or changed.`)) return;
+      startTransition(async () => {
+        setMessage("");
+        const result = await convertSharedMembershipToIndividualAction({ organisationId, membershipId: detail.id, productId: selectedProduct.id, reason });
+        if (!result.ok) { setMessage(result.error); return; }
+        setMessage("Membership changed to an individual contract. Paid-through access and collection arrangements were preserved."); setEditing(false); router.refresh();
+      });
+      return;
+    }
+    if (isSharedProduct && detail.shared_contract && selectedProduct?.id !== detail.product_id) {
+      if (!selectedProduct) { setMessage("Choose a current shared membership product."); return; }
+      const amountMinor = /^\d+(?:\.\d{1,2})?$/.test(sharedAmount.trim()) ? Math.round(Number(sharedAmount) * 100) : NaN;
+      if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) { setMessage("Enter the agreed household amount before changing the contract type."); return; }
+      if (!window.confirm(`Change this household contract to ${selectedProduct?.name}, preserving its paid-through date, holder identities and existing external collection arrangement? R12 will not start or change a collection.`)) return;
+      startTransition(async () => {
+        setMessage("");
+        const result = await changeSharedMembershipProductAction({ organisationId, membershipId: detail.id, productId: selectedProduct.id, amountMinor, frequency: sharedFrequency, reason: String(form.get("reason") ?? "").trim() });
+        if (!result.ok) { setMessage(result.error); return; }
+        setMessage("Household contract updated. Paid-through access and collection arrangements were preserved."); setEditing(false); router.refresh();
+      });
+      return;
+    }
     if (isSharedProduct && !detail.shared_contract) {
       if (!conversionPerson) { setMessage("Search for and select the additional covered member before converting this membership."); return; }
       const reason = String(form.get("reason") ?? "");
       if (reason.trim().length < 8) { setMessage("Add a clear reason for the household conversion."); return; }
+      const amountMinor = /^\d+(?:\.\d{1,2})?$/.test(sharedAmount.trim()) ? Math.round(Number(sharedAmount) * 100) : NaN;
+      if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) { setMessage("Enter the agreed household amount before converting."); return; }
       if (!window.confirm(`Convert this membership to ${selectedProduct?.name}, keep ${currentPayerName} as payer and add ${conversionPerson.displayName} as a covered ${conversionRole === "child" ? "Junior" : conversionRole === "adult" ? "Adult" : "member"}? Current payment arrangements and paid-through dates will remain unchanged.`)) return;
       startTransition(async () => {
         setMessage("");
-        const result = await convertMembershipToSharedAction({ organisationId, membershipId: detail.id, productId: String(form.get("productId")), payerCustomerId: currentPayerCustomerId, additionalCustomerId: conversionPerson.id, coverageRole: conversionRole, reason: reason.trim() });
+        const result = await convertMembershipToSharedAction({ organisationId, membershipId: detail.id, productId: String(form.get("productId")), payerCustomerId: currentPayerCustomerId, additionalCustomerId: conversionPerson.id, coverageRole: conversionRole, amountMinor, frequency: sharedFrequency, reason: reason.trim() });
         if (!result.ok) { setMessage(result.error); return; }
         setMessage("Household membership saved. The existing payer and collection arrangement were preserved."); setEditing(false); setConversionPerson(undefined); router.refresh();
       });
@@ -92,15 +121,20 @@ export function ClubMembershipManager({ organisationId, customerId, detail, cust
   return <section className={styles.manager}>
     <div className={styles.membershipTools}>
       <div>{providerLabel ? <span>{providerLabel}{detail.billing_arrangement?.provider_subscription_reference ? ` · Ref ${detail.billing_arrangement.provider_subscription_reference}` : ""}</span> : null}{detail.shared_contract ? <span>Managed through household agreement</span> : null}{providerManaged ? <span>Paid-through status follows verified provider records</span> : null}</div>
-      {canManage && detail.status !== "cancelled" ? <button className="secondary" type="button" onClick={() => { if (!editing) { setEditDraft({ productId: detail.product_id, status: detail.status === "cancelled" ? "expired" : detail.status, startsOn: clubDateInput(detail.starts_at), endsOn: detail.is_lifetime ? "" : membershipPaidThroughDateInput(detail.ends_at), reason: "" }); setConversionPerson(undefined); } setEditing(value => !value); setMessage(""); }}>{editing ? "Close editor" : "Edit membership"}</button> : providerManaged ? <span className={styles.readOnly}>Provider managed</span> : detail.shared_contract ? <span className={styles.readOnly}>Household managed</span> : null}
+      {canManage && detail.status !== "cancelled" ? <button className="secondary" type="button" onClick={() => { if (!editing) { setEditDraft({ productId: detail.product_id, status: detail.status === "cancelled" ? "expired" : detail.status, startsOn: clubDateInput(detail.starts_at), endsOn: detail.is_lifetime ? "" : membershipPaidThroughDateInput(detail.ends_at), reason: "" }); setConversionPerson(undefined); setSharedAmount(configuredProduct?.name === "Couples Membership" ? (configuredProduct.priceMinor / 100).toFixed(2) : familyTerms?.amountMinor ? (familyTerms.amountMinor / 100).toFixed(2) : ""); setSharedFrequency((familyTerms?.frequency ?? "monthly") as typeof sharedFrequency); } setEditing(value => !value); setMessage(""); }}>{editing ? "Close editor" : "Edit membership"}</button> : providerManaged ? <span className={styles.readOnly}>Provider managed</span> : detail.shared_contract ? <span className={styles.readOnly}>Household managed</span> : null}
     </div>
     {editing ? <form onSubmit={event => { event.preventDefault(); update(new FormData(event.currentTarget)); }} className={styles.manager}>
-      <label>Membership product<select name="productId" value={editDraft.productId} disabled={providerManaged || detail.shared_contract} onChange={event => setEditDraft(value => ({ ...value, productId: event.target.value }))}>{productOptions.map(product => <option key={product.id} value={product.id}>{product.name}{product.isLifetime ? " · Lifetime" : product.fixedTermValue ? ` · ${product.fixedTermValue} ${product.fixedTermUnit} fixed term` : ` · ${product.billing}`}{product.archivedAt || product.legacyImportCategory ? " · existing record" : ""}</option>)}</select></label>
+      <label>Membership product<select name="productId" value={editDraft.productId} disabled={detail.shared_contract && !canManageFamilyPricing} onChange={event => { const next = productOptions.find(product => product.id === event.target.value); setEditDraft(value => ({ ...value, productId: event.target.value })); setSharedAmount(next?.name === "Couples Membership" ? (next.priceMinor / 100).toFixed(2) : next?.name === "Family Membership" ? familyTerms?.amountMinor ? (familyTerms.amountMinor / 100).toFixed(2) : "" : ""); setSharedFrequency((next?.name === "Couples Membership" ? "monthly" : familyTerms?.frequency ?? "monthly") as typeof sharedFrequency); }}>{productOptions.map(product => <option key={product.id} value={product.id}>{product.name}{product.isLifetime ? " · Lifetime" : product.fixedTermValue ? ` · ${product.fixedTermValue} ${product.fixedTermUnit} fixed term` : ` · ${product.billing}`}{product.archivedAt || product.legacyImportCategory ? " · existing record" : ""}</option>)}</select></label>
       <label>Status<select name="status" value={editDraft.status} onChange={event => setEditDraft(value => ({ ...value, status: event.target.value as typeof value.status }))} disabled={detail.status === "cancelled"}><option value="active">Active</option><option value="paused">Paused</option><option value="expired">Lapsed</option></select></label>
       <label>Start date<input name="startsOn" type="date" required value={editDraft.startsOn} onChange={event => setEditDraft(value => ({ ...value, startsOn: event.target.value }))} /></label>
       <label>Paid through / expiry date<input name="endsOn" type="date" value={editDraft.endsOn} onChange={event => setEditDraft(value => ({ ...value, endsOn: event.target.value }))} disabled={detail.is_lifetime} /></label>
       {detail.is_lifetime ? <p className="muted">This verified lifetime product has no expiry date.</p> : providerManaged ? <p className="muted">You can correct membership validity here. This does not change the existing provider, amount, payment method, collection date or authority.</p> : null}
-      {membershipSupportsAdditionalPerson(productOptions.find(product => product.id === editDraft.productId)?.name ?? "") && !detail.shared_contract ? <div className="membership-household-conversion-fields"><p><strong>Household payment</strong> · Existing payer {currentPayerName} · Current paid through {detail.ends_at ? formatClubDate(detail.ends_at) : "not recorded"}. The product price is not a new collection instruction.</p><HouseholdPersonPicker organisationId={organisationId} membershipId={detail.id} excludedCustomerIds={[currentPayerCustomerId]} onSelect={setConversionPerson} onRoleChange={setConversionRole} heading="Add an existing covered member" initialRole="other" /></div> : null}
+      {membershipSupportsAdditionalPerson(editingProduct?.name) && (!detail.shared_contract || editingProduct?.id !== detail.product_id) ? <div className="membership-household-conversion-fields"><p><strong>Household terms</strong> · Payer {currentPayerName} · Paid through {detail.ends_at ? formatClubDate(detail.ends_at) : "not recorded"}. Saving terms does not start or change a provider collection.</p>
+        {!detail.shared_contract ? <HouseholdPersonPicker organisationId={organisationId} membershipId={detail.id} excludedCustomerIds={[currentPayerCustomerId]} onSelect={setConversionPerson} onRoleChange={setConversionRole} heading="Add an existing covered member" initialRole="other" /> : <p className="muted">Current covered people and payer remain linked. Family-to-Couples conversion requires at most two covered people.</p>}
+        <label>Household payment · agreed recurring amount (£)<input inputMode="decimal" required value={sharedAmount} onChange={event => setSharedAmount(event.target.value)} placeholder={editingProduct?.name === "Couples Membership" ? "45.00" : "Agreed Family amount"} /></label>
+        <label>Billing frequency<select value={sharedFrequency} onChange={event => setSharedFrequency(event.target.value as typeof sharedFrequency)}><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="annual">Annual</option><option value="other">Other</option></select></label>
+      </div> : null}
+      {detail.shared_contract && editingProduct && !membershipSupportsAdditionalPerson(editingProduct.name) && editingProduct.id !== detail.product_id ? <p className="muted">To change to an individual membership, first remove everyone except the responsible payer from Household members below. The paid-through date and provider arrangement will be preserved.</p> : null}
       {detail.shared_contract ? <p className="muted">This household contract already exists. Manage its payer and covered people below; product and payment terms stay unchanged here.</p> : null}
       <label>Reason for change<textarea name="reason" value={editDraft.reason} onChange={event => setEditDraft(value => ({ ...value, reason: event.target.value }))} required minLength={8} maxLength={500} /></label>
       <div className={styles.actions}><button className="primary" disabled={pending} type="submit">{pending ? "Saving…" : "Save membership"}</button><button className="secondary" type="button" disabled={pending} onClick={() => setEditing(false)}>Cancel</button></div>

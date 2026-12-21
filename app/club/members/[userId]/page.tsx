@@ -7,7 +7,7 @@ import { AppShell, EmptyState, PageHeader, Surface } from "@/components/ui";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext, isClubStaffRole } from "@/lib/club-server-context";
 import { membershipPresentation } from "@/lib/club-membership-presentation";
-import { clubMembershipHasExpiredActiveDates, clubMembershipIsCurrent, formatClubMemberDisplayName } from "@/lib/club-member-directory";
+import { clubMembershipHasExpiredActiveDates, formatClubMemberDisplayName, selectPrimaryClubMembership } from "@/lib/club-member-directory";
 import type { GraceExtensionContext } from "@/lib/club-payment-grace";
 import { type EditableCustomerProfile } from "@/components/club-member-profile-editor";
 import { type MembershipManagementDetail } from "@/components/club-membership-manager";
@@ -74,8 +74,7 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
     const contact = contactResult.data && typeof contactResult.data === "object" ? contactResult.data as { phone?: string | null; address_line_1?: string | null; address_line_2?: string | null; town_city?: string | null; postcode?: string | null } : undefined;
     const emergencyResult = customer && canViewEmergencyContact ? await supabase.rpc("club_get_member_emergency_contact", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : { data: null, error: null };
     const emergency = emergencyResult.data && typeof emergencyResult.data === "object" ? emergencyResult.data as { name?: string | null; phone?: string | null } : undefined;
-    const current = profile.memberships.find(item => clubMembershipIsCurrent(item.status, item.startsAt, item.endsAt))
-      ?? profile.memberships.find(item => item.status === "paused");
+    const current = selectPrimaryClubMembership(profile.memberships);
     const cancellationReview = canManageMemberships && current ? await supabase.rpc("club_get_scheduled_madhouse_stripe_cancellation", { p_organisation_id: context.organisation.id, p_membership_id: current.id }) : { data: null, error: null };
     const stripeCancellationScheduled = cancellationReview.data && typeof cancellationReview.data === "object" && (cancellationReview.data as { available?: unknown }).available === true;
     const hasExpiredActiveMembership = profile.memberships.some(item => clubMembershipHasExpiredActiveDates(item.status, item.startsAt, item.endsAt));

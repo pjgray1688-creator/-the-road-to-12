@@ -8,7 +8,7 @@ import { ClubMemberPersonalEmailVerification } from "@/components/club-member-pe
 import type { GraceExtensionContext } from "@/lib/club-payment-grace";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext, isClubStaffRole } from "@/lib/club-server-context";
-import { clubMembershipHasExpiredActiveDates, clubMembershipIsCurrent, formatClubMemberDisplayName } from "@/lib/club-member-directory";
+import { clubMembershipHasExpiredActiveDates, formatClubMemberDisplayName, selectPrimaryClubMembership } from "@/lib/club-member-directory";
 import { membershipPresentation } from "@/lib/club-membership-presentation";
 import { type EditableCustomerProfile } from "@/components/club-member-profile-editor";
 import { type MembershipManagementDetail } from "@/components/club-membership-manager";
@@ -83,8 +83,8 @@ export default async function ClubCustomerProfilePage({ params, searchParams }: 
   const stripeHistory = canViewPaymentHistory ? await supabase.rpc("club_list_customer_stripe_transactions", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : { data: [], error: null };
   const stripeTransactions = Array.isArray(stripeHistory.data) ? stripeHistory.data as Array<{ id: string; amount_minor: number; currency: string; provider_status: string; event_kind: string | null; provider_account_key: string; provider_transaction_reference: string; provider_created_at: string | null; reconciliation_state: string }> : [];
   const memberships = customerMemberships.map(item => ({ id: item.id, productId: products.find(product => product.name === item.product_name)?.id ?? "", productName: item.product_name, status: item.status, startsAt: item.starts_at, ...(item.ends_at ? { endsAt: item.ends_at } : {}), source: "migration", holderUserIds: customer.userId ? [customer.userId] : [] }));
-  const activeMembership = memberships.find(item => clubMembershipIsCurrent(item.status, item.startsAt, item.endsAt));
-  const current = activeMembership ?? memberships.find(item => item.status === "paused");
+  const current = selectPrimaryClubMembership(memberships);
+  const activeMembership = current?.status === "active" ? current : undefined;
   const cancellationReview = canManageMemberships && current ? await supabase.rpc("club_get_scheduled_madhouse_stripe_cancellation", { p_organisation_id: context.organisation.id, p_membership_id: current.id }) : { data: null, error: null };
   const stripeCancellationScheduled = cancellationReview.data && typeof cancellationReview.data === "object" && (cancellationReview.data as { available?: unknown }).available === true;
   const hasExpiredActiveMembership = memberships.some(item => clubMembershipHasExpiredActiveDates(item.status, item.startsAt, item.endsAt));

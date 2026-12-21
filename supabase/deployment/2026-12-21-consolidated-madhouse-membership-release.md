@@ -22,3 +22,13 @@ Apply each migration once, verify its in-transaction postflight, then run its ma
 Both are forward changes. The selection migration changes only membership read projections and function grants; it does not edit customers, contracts, payment arrangements, payments, holders, entitlements, credentials, invitations or provider records.
 
 The package does not include a Production database result. Static SQL checks and application tests pass. This session had no PostgreSQL executable, local server, or authorised Supabase SQL connection, so compilation against the deployed catalogue and ledger preflight remain part of the database operator's apply step.
+
+## Follow-on Club household workflow
+
+4. `supabase/migrations/2026-12-21-02-club-shared-membership-creation-and-conversion.sql`
+   SHA-256 `94c48d792525248a8c9fc9fff249dc54779981f6d76d225c27fa96510e24c34e`
+   Registration: `supabase/deployment/2026-12-21-02-club-shared-membership-creation-and-conversion-ledger-registration.sql`
+
+This migration is a forward-only addition and depends on the already registered `2026-12-21-01-club-membership-edit-and-family-setup.sql` plus the installed household/product-rule and staff-assignment routines. It adds authenticated, capability-checked staff RPCs for new negotiated Family/Couples contracts, conversion in both directions, shared product changes and searchable customer selection. It reuses the canonical membership assignment and household-holder routines, restores the reviewed membership date after the legacy import expiry trigger, and records shared contract terms. It does not insert or alter billing arrangements, obligations, mandates, subscriptions, payments, or collection authority. Each covered R12-linked account receives the product entitlement through the canonical household routine; unlinked customers receive the entitlement on the existing verified account-link flow.
+
+The migration and ledger registration have not been executed against Production in this work. No provider calls, payments, invitations or access credential creation are part of this release.
