@@ -98,6 +98,17 @@ test("profiles fail closed when access safety cannot load and distinguish unavai
   assert.match(layout, /Staff notes and a general member activity feed are not recorded in Club/);
 });
 
+test("directory performance diagnostic is one read-only catalog and aggregate-statistics script", () => {
+  const sql = read("supabase/deployment/2026-12-21-club-member-directory-performance-diagnostic-readonly.sql");
+  assert.match(sql, /begin transaction read only/i);
+  assert.match(sql, /pg_get_functiondef/);
+  assert.match(sql, /pg_indexes/);
+  assert.match(sql, /estimated_rows/);
+  assert.match(sql, /r12_schema_migrations/);
+  assert.match(sql, /rollback;/i);
+  assert.doesNotMatch(sql, /\b(insert|update|delete|alter|create)\s+(into|table|index|function)/i);
+});
+
 test("unlinked customer order action can preselect an imported customer", () => {
   const orders = read("app/club/orders/page.tsx");
   assert.match(orders, /customer\?:string/);
