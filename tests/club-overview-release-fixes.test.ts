@@ -48,7 +48,7 @@ test("Club navigation preserves organisation and venue context and management li
 });
 test("global Club member search is available in the shared desktop shell and retains tenant and venue",()=>{
  const shell=read("../components/club-desktop-shell.tsx"), tests=read("../tests/club-ui-micro-fixes.test.ts");
- assert.match(shell,/access\.members && !pathname\.startsWith\("\/club\/members"\)/);
+ assert.match(shell,/\{access\.members \? <div className=\{styles\.searchControl\}/);
  assert.match(shell,/name="org" value=\{selected\.organisation\.id\}/);
  assert.match(shell,/name="location" value=\{searchParams\.get\("location"\)!\}/);
  assert.match(tests,/global member search has one outside label and submits to the existing members route/);

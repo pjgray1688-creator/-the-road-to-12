@@ -27,7 +27,7 @@ test("operational Shop navigation stays available while catalogue administration
 test("overview does not promote scanner use or duplicate member search and staff invitations", () => {
   assert.doesNotMatch(overview, /Open check-in|Pending Staff Invitations|Pending staff invitations/);
   assert.doesNotMatch(overview, /Find a member/);
-  assert.match(shell, /pathname\.startsWith\("\/club\/members"\)/);
+  assert.match(shell, /access\.members \? <div className=\{styles\.searchControl\}/);
   assert.doesNotMatch(shell, /href: `\/club\/check-in\$\{q\}`/);
 });
 

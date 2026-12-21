@@ -26,7 +26,7 @@ test("existing capabilities gate finance, management, supplier administration an
   assert.match(shell, /access\.finance \? \[\{ label: "Finance & sales"/);
   assert.match(shell, /access\.suppliers && selected\.organisation\.slug !== "madhouse-gym" \? \[\{ label: "Supplier catalogue"/);
   assert.match(shell, /access\.workReview \? \[\{ label: "Work submissions"/);
-  assert.match(context, /hasCapability\(organisation\.id, userId, "staff\.work_review"\)/);
+  assert.match(context, /cachedClubCapability\(client, organisation\.id, userId, "staff\.work_review"\)/);
   assert.equal(resolveClubCapabilities("gym_staff").includes("finance.view"), false);
   assert.equal(resolveClubCapabilities("owner").includes("finance.view"), true);
 });

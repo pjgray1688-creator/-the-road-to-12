@@ -45,7 +45,7 @@ test("cash payment action checks management capabilities and calls only the exis
 test("customer profile distinguishes RPC failure and places account linking in a collapsed section", () => {
   assert.match(page, /club_get_membership_management_detail/);
   assert.match(profile, /Membership controls could not be loaded\. Refresh or ask an administrator/);
-  assert.match(page, /membershipManagementResults\[index\]\?\.data/);
+  assert.match(page, /membershipManagementResults\[0\]\?\.data/);
   assert.match(profile, /<details className=\{styles\.accountDetails\}>/);
   assert.match(profile, /<summary>Link R12 account<\/summary>/);
   assert.doesNotMatch(page, /Glow Zone age verification/);
