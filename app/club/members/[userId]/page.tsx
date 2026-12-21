@@ -30,81 +30,68 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
   try {
     const member = context.members.find(item => item.userId === decodeURIComponent(userId));
     if (!member) return <AppShell className="module-page club-page"><PageHeader title="Member" /><EmptyState title="Member not found">This person is not part of the selected organisation.</EmptyState><AppNav /></AppShell>;
-    const [profile, products, joinResult, canChangeMembershipAccess, customers, canManageHousehold, canPerformInduction, canExtendPaymentGrace, locations, canEditMemberContact, canViewEmergencyContact, canManageOrders, canManageMemberships, canRecordMembershipCash, canViewAccessCredentials] = await Promise.all([
+    const [profile, products, joinResult, canChangeMembershipAccess, canManageHousehold, canPerformInduction, canExtendPaymentGrace, locations, canEditMemberContact, canViewEmergencyContact, canManageOrders, canManageMemberships, canRecordMembershipCash, canViewAccessCredentials, canManageFamilyPricing, canTakeMembershipPayment, canViewFinance, orders] = await Promise.all([
       context.repository.getMemberOperationalProfile(context.organisation.id, member.userId),
       context.repository.listProducts(context.organisation.id, true),
       supabase.rpc("club_get_member_join_state", { p_organisation_id: context.organisation.id, p_user_id: member.userId }),
-      context.repository.hasCapability(context.organisation.id, user.id, "memberships.end_immediately"),
-      context.repository.listCustomerChoices(context.organisation.id),
-      context.repository.hasCapability(context.organisation.id, user.id, "memberships.assign"),
-      context.repository.hasCapability(context.organisation.id, user.id, "induction.perform"),
-      context.repository.hasCapability(context.organisation.id, user.id, "payments.extend_grace"),
+      context.hasCapability("memberships.end_immediately"),
+      context.hasCapability("memberships.assign"),
+      context.hasCapability("induction.perform"),
+      context.hasCapability("payments.extend_grace"),
       context.repository.listLocations(context.organisation.id),
-      context.repository.hasCapability(context.organisation.id, user.id, "members.create"),
+      context.hasCapability("members.create"),
       Promise.resolve(context.navigation.members),
-      context.repository.hasCapability(context.organisation.id, user.id, "finance.manage"),
-      context.repository.hasCapability(context.organisation.id, user.id, "memberships.manage"),
-      context.repository.hasCapability(context.organisation.id, user.id, "payments.record_cash"),
-      context.repository.hasCapability(context.organisation.id, user.id, "members.link_account"),
+      context.hasCapability("finance.manage"),
+      context.hasCapability("memberships.manage"),
+      context.hasCapability("payments.record_cash"),
+      context.hasCapability("members.link_account"),
+      context.hasCapability("memberships.pricing_sensitive"),
+      context.hasCapability("payments.take"),
+      context.hasCapability("finance.view"),
+      context.repository.listOrdersForMember(context.organisation.id, undefined, member.userId),
     ]);
     const customer = profile.customer;
-    const [orders, canTakeMembershipPayment, canViewFinance] = await Promise.all([
-      context.repository.listOrdersForMember(context.organisation.id, customer?.id, member.userId),
-      context.repository.hasCapability(context.organisation.id, user.id, "payments.take"),
-      context.repository.hasCapability(context.organisation.id, user.id, "finance.view"),
-    ]);
     const canViewPaymentHistory = canTakeMembershipPayment || canViewFinance;
-    const [contactResult, editableProfileResult, membershipDetailResults] = await Promise.all([
-      customer && canEditMemberContact ? supabase.rpc("club_get_member_contact_secure", { p_organisation_id: context.organisation.id, p_user_id: member.userId }) : Promise.resolve({ data: null, error: null }),
-      customer && canEditMemberContact ? supabase.rpc("club_get_customer_profile_details", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : Promise.resolve({ data: null, error: null }),
-      canManageMemberships ? Promise.all(profile.memberships.map(item => supabase.rpc("club_get_membership_management_detail", { p_organisation_id: context.organisation.id, p_membership_id: item.id }))) : Promise.resolve([]),
-    ]);
-    const editableProfile = editableProfileResult.data && typeof editableProfileResult.data === "object" ? editableProfileResult.data as EditableCustomerProfile : undefined;
-    const membershipDetails = new Map(profile.memberships.flatMap((item, index) => {
-      const data = membershipDetailResults[index]?.data;
-      return data && typeof data === "object" ? [[item.id, data as MembershipManagementDetail] as const] : [];
-    }));
-    const canManageFamilyPricing = await context.repository.hasCapability(context.organisation.id, user.id, "memberships.pricing_sensitive");
-    const familyContractsResult = canManageMemberships ? await supabase.rpc("club_list_family_contracts_secure", { p_organisation_id: context.organisation.id }) : { data: [] };
-    const familyContracts = Object.fromEntries((Array.isArray(familyContractsResult.data) ? familyContractsResult.data : []).flatMap((item: unknown) => {
-      if (!item || typeof item !== "object") return [];
-      const row = item as { membership_id?: string; agreed_amount_minor?: number | null; frequency?: string | null; billing_state?: string | null; paid_through_date?: string | null };
-      return row.membership_id ? [[row.membership_id, { amountMinor: row.agreed_amount_minor ?? undefined, frequency: row.frequency ?? undefined, state: row.billing_state ?? undefined, paidThroughDate: row.paid_through_date ?? undefined }]] : [];
-    }));
-    const contact = contactResult.data && typeof contactResult.data === "object" ? contactResult.data as { phone?: string | null; address_line_1?: string | null; address_line_2?: string | null; town_city?: string | null; postcode?: string | null } : undefined;
-    const emergencyResult = customer && canViewEmergencyContact ? await supabase.rpc("club_get_member_emergency_contact", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : { data: null, error: null };
-    const emergency = emergencyResult.data && typeof emergencyResult.data === "object" ? emergencyResult.data as { name?: string | null; phone?: string | null } : undefined;
     const current = profile.memberships.find(item => clubMembershipIsCurrent(item.status, item.startsAt, item.endsAt))
       ?? profile.memberships.find(item => item.status === "paused");
-    const cancellationReview = canManageMemberships && current ? await supabase.rpc("club_get_scheduled_madhouse_stripe_cancellation", { p_organisation_id: context.organisation.id, p_membership_id: current.id }) : { data: null, error: null };
-    const stripeCancellationScheduled = cancellationReview.data && typeof cancellationReview.data === "object" && (cancellationReview.data as { available?: unknown }).available === true;
-    const hasExpiredActiveMembership = profile.memberships.some(item => clubMembershipHasExpiredActiveDates(item.status, item.startsAt, item.endsAt));
-    const currentPresentation = current ? membershipPresentation(current.productName, products.some(product => product.id === current.productId && product.isLifetime)) : undefined;
-    const [safetyResult, householdResult] = customer ? await Promise.all([
-      supabase.rpc("club_get_member_access_safety", { p_organisation_id: context.organisation.id, p_customer_id: customer.id, p_location_id: null }),
-      current ? supabase.rpc("club_get_membership_household", { p_organisation_id: context.organisation.id, p_membership_id: current.id }) : Promise.resolve({ data: null }),
-    ]) : [{ data: null }, { data: null }];
-    const safety = safetyResult.data && typeof safetyResult.data === "object" ? safetyResult.data as { ageState?: string; inductionState?: string; inductionRequired?: boolean; twentyFourHourEligible?: boolean; membershipEligible?: boolean; inductionBooking?: { id?: string; startsAt?: string; locationId?: string } | null } : undefined;
-    const household = Array.isArray(householdResult.data) ? householdResult.data as Array<{ customerId: string; displayName?: string; billingContact?: boolean; coverageRole?: "adult" | "child" | "other" }> : [];
-    const [balance, billingResult, goCardlessResult, stripeResult, stripeSetupFlowsResult] = await Promise.all([
-      customer ? context.repository.getBalanceAccountForCustomer(context.organisation.id, customer.id) : undefined,
-      customer ? supabase.rpc("club_list_customer_billing_secure", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : Promise.resolve({ data: [] }),
+    const [contactResult, editableProfileResult, membershipDetailResults, emergencyResult, safetyResult, householdResult, cancellationReview, balance, billingResult, goCardlessResult, stripeResult, stripeSetupFlowsResult] = await Promise.all([
+      customer && canEditMemberContact ? supabase.rpc("club_get_member_contact_secure", { p_organisation_id: context.organisation.id, p_user_id: member.userId }) : Promise.resolve({ data: null, error: null }),
+      customer && canEditMemberContact ? supabase.rpc("club_get_customer_profile_details", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : Promise.resolve({ data: null, error: null }),
+      canManageMemberships && current ? supabase.rpc("club_get_membership_management_detail", { p_organisation_id: context.organisation.id, p_membership_id: current.id }).then(result => [result]) : Promise.resolve([]),
+      customer && canViewEmergencyContact ? supabase.rpc("club_get_member_emergency_contact", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : Promise.resolve({ data: null, error: null }),
+      customer ? supabase.rpc("club_get_member_access_safety", { p_organisation_id: context.organisation.id, p_customer_id: customer.id, p_location_id: null }) : Promise.resolve({ data: null, error: null }),
+      customer && current ? supabase.rpc("club_get_membership_household", { p_organisation_id: context.organisation.id, p_membership_id: current.id }) : Promise.resolve({ data: null, error: null }),
+      canManageMemberships && current ? supabase.rpc("club_get_scheduled_madhouse_stripe_cancellation", { p_organisation_id: context.organisation.id, p_membership_id: current.id }) : Promise.resolve({ data: null, error: null }),
+      customer ? context.repository.getBalanceAccountForCustomer(context.organisation.id, customer.id) : Promise.resolve(undefined),
+      customer ? supabase.rpc("club_list_customer_billing_secure", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : Promise.resolve({ data: [], error: null }),
       customer && (canExtendPaymentGrace || canRecordMembershipCash) ? supabase.rpc("club_list_customer_gocardless_transactions", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : Promise.resolve({ data: [], error: null }),
       customer && canViewPaymentHistory ? supabase.rpc("club_list_customer_stripe_transactions", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : Promise.resolve({ data: [], error: null }),
       customer && canManageMemberships ? supabase.rpc("club_list_customer_existing_member_stripe_flows", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : Promise.resolve({ data: [], error: null }),
     ]);
+    const editableProfile = editableProfileResult.data && typeof editableProfileResult.data === "object" ? editableProfileResult.data as EditableCustomerProfile : undefined;
+    const currentDetailData = membershipDetailResults[0]?.data;
+    const membershipDetails = new Map(current && currentDetailData && typeof currentDetailData === "object" ? [[current.id, currentDetailData as MembershipManagementDetail] as const] : []);
+    const familyContracts = Object.fromEntries([...membershipDetails].flatMap(([membershipId, detail]) => detail.shared_contract ? [[membershipId, { amountMinor: detail.billing_arrangement?.amount_minor, frequency: detail.billing_arrangement?.frequency, state: detail.billing_arrangement?.state, paidThroughDate: detail.ends_at ? detail.ends_at.slice(0, 10) : undefined }]] : []));
+    const contact = contactResult.data && typeof contactResult.data === "object" ? contactResult.data as { phone?: string | null; address_line_1?: string | null; address_line_2?: string | null; town_city?: string | null; postcode?: string | null } : undefined;
+    const emergency = emergencyResult.data && typeof emergencyResult.data === "object" ? emergencyResult.data as { name?: string | null; phone?: string | null } : undefined;
+    const stripeCancellationScheduled = cancellationReview.data && typeof cancellationReview.data === "object" && (cancellationReview.data as { available?: unknown }).available === true;
+    const hasExpiredActiveMembership = profile.memberships.some(item => clubMembershipHasExpiredActiveDates(item.status, item.startsAt, item.endsAt));
+    const currentPresentation = current ? membershipPresentation(current.productName, products.some(product => product.id === current.productId && product.isLifetime)) : undefined;
+    const safety = safetyResult.data && typeof safetyResult.data === "object" ? safetyResult.data as { ageState?: string; inductionState?: string; inductionRequired?: boolean; twentyFourHourEligible?: boolean; membershipEligible?: boolean; inductionBooking?: { id?: string; startsAt?: string; locationId?: string } | null } : undefined;
+    const household = Array.isArray(householdResult.data) ? householdResult.data as Array<{ customerId: string; displayName?: string; billingContact?: boolean; coverageRole?: "adult" | "child" | "other" }> : [];
     const billingRows = Array.isArray(billingResult.data) ? billingResult.data as BillingRow[] : [];
     const goCardlessTransactions = Array.isArray(goCardlessResult.data) ? goCardlessResult.data as Array<{ id: string; amount_minor: number; currency: string; status: string; charge_date: string | null; account_key: string; reference: string; reconciliation_state: string }> : [];
     const stripeTransactions = Array.isArray(stripeResult.data) ? stripeResult.data as Array<{ id: string; amount_minor: number; currency: string; provider_status: string; event_kind: string | null; provider_account_key: string; provider_transaction_reference: string; provider_created_at: string | null; reconciliation_state: string }> : [];
     const stripeSetupFlows = Array.isArray(stripeSetupFlowsResult.data) ? stripeSetupFlowsResult.data as ExistingMemberStripeFlow[] : [];
-    const graceContexts = canExtendPaymentGrace ? new Map((await Promise.all(billingRows.map(async row => {
+    const graceEligibleRows = billingRows.filter(row => ["failed", "grace", "overdue", "retry_scheduled"].includes(row.state));
+    const graceContexts = canExtendPaymentGrace ? new Map((await Promise.all(graceEligibleRows.map(async row => {
       const result = await supabase.rpc("club_get_payment_grace_extension_context", { p_organisation_id: context.organisation.id, p_obligation_id: row.id });
       return result.error || !result.data ? undefined : [row.id, result.data as GraceExtensionContext] as const;
     }))).filter((entry): entry is readonly [string, GraceExtensionContext] => Boolean(entry))) : new Map<string, GraceExtensionContext>();
     const joinState = !joinResult.error && joinResult.data && typeof joinResult.data === "object" ? joinResult.data as JoinState : undefined;
     const memberOrders = orders;
     return <AppShell className="module-page club-page"><PageHeader title={formatClubMemberDisplayName(customer?.displayName)} /><ClubSectionNav organisation={context.organisation} role={context.role} contexts={context.availableContexts} />
-      <ClubMemberProfileLayout organisationId={context.organisation.id} organisationSlug={context.organisation.slug} memberUserId={member.userId} memberRole={context.role} profile={profile} customerId={customer?.id} contact={contact} emergency={emergency} editableProfile={editableProfile} canEditMemberContact={canEditMemberContact} editLoadFailed={Boolean(editableProfileResult.error)} safety={safety} current={current} hasExpiredActiveMembership={hasExpiredActiveMembership} currentPresentation={currentPresentation} membershipDetails={membershipDetails} familyContracts={familyContracts} canManageFamilyPricing={canManageFamilyPricing} products={products} locations={locations} household={household} customers={customers.map(person => ({ id: person.id, displayName: person.displayName }))} canManageHousehold={canManageHousehold} canChangeMembershipAccess={canChangeMembershipAccess} canManageMemberships={canManageMemberships} canViewAccessCredentials={canViewAccessCredentials} canRecordMembershipCash={canRecordMembershipCash} canTakeMembershipPayment={canTakeMembershipPayment} canPerformInduction={canPerformInduction} canManageOrders={canManageOrders} joinState={joinState} billingRows={billingRows} stripeSetupFlows={stripeSetupFlows} allowSyntheticHandover={process.env.VERCEL_ENV === "preview" && context.organisation.id === "59a3cef9-13ce-4ce3-b231-8011d3c678d4" && customer?.id === "31614680-a955-494c-b42d-b166bfc1d9b0" && member.userId === "a04afec0-399e-4afe-af01-9b61d802951b"} goCardlessTransactions={goCardlessTransactions} goCardlessHistoryUnavailable={Boolean(goCardlessResult.error)} stripeTransactions={stripeTransactions} stripeHistoryUnavailable={Boolean(stripeResult.error)} graceContexts={graceContexts} balance={balance} memberOrders={memberOrders} stripeCancellationScheduled={stripeCancellationScheduled} />
+      <ClubMemberProfileLayout organisationId={context.organisation.id} organisationSlug={context.organisation.slug} memberUserId={member.userId} memberRole={context.role} profile={profile} customerId={customer?.id} contact={contact} emergency={emergency} emergencyContactUnavailable={Boolean(emergencyResult.error)} safetyUnavailable={Boolean(safetyResult.error)} householdUnavailable={Boolean(householdResult.error)} editableProfile={editableProfile} canEditMemberContact={canEditMemberContact} editLoadFailed={Boolean(editableProfileResult.error)} safety={safety} current={current} hasExpiredActiveMembership={hasExpiredActiveMembership} currentPresentation={currentPresentation} membershipDetails={membershipDetails} familyContracts={familyContracts} canManageFamilyPricing={canManageFamilyPricing} products={products} locations={locations} household={household} canManageHousehold={canManageHousehold} canChangeMembershipAccess={canChangeMembershipAccess} canManageMemberships={canManageMemberships} canViewAccessCredentials={canViewAccessCredentials} canRecordMembershipCash={canRecordMembershipCash} canTakeMembershipPayment={canTakeMembershipPayment} canPerformInduction={canPerformInduction} canManageOrders={canManageOrders} joinState={joinState} billingRows={billingRows} billingHistoryUnavailable={Boolean(billingResult.error)} stripeSetupFlows={stripeSetupFlows} allowSyntheticHandover={process.env.VERCEL_ENV === "preview" && context.organisation.id === "59a3cef9-13ce-4ce3-b231-8011d3c678d4" && customer?.id === "31614680-a955-494c-b42d-b166bfc1d9b0" && member.userId === "a04afec0-399e-4afe-af01-9b61d802951b"} goCardlessTransactions={goCardlessTransactions} goCardlessHistoryUnavailable={Boolean(goCardlessResult.error)} stripeTransactions={stripeTransactions} stripeHistoryUnavailable={Boolean(stripeResult.error)} graceContexts={graceContexts} balance={balance} memberOrders={memberOrders} stripeCancellationScheduled={stripeCancellationScheduled} />
       <Link className="club-profile-back" href={pageParams?.returnTo?.startsWith("/club/members?") ? pageParams.returnTo : `/club/members?org=${encodeURIComponent(context.organisation.id)}`}>‹ <span>Back to members</span></Link><AppNav />
     </AppShell>;
   } catch {

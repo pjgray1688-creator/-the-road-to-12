@@ -101,8 +101,8 @@ test("member order history uses organisation and member identity filters in the 
 test("member profiles use the targeted customer lookup and recent member-order query", () => {
   const memberProfile = readFileSync("app/club/members/[userId]/page.tsx", "utf8");
   const customerProfile = readFileSync("app/club/members/customer/[customerId]/page.tsx", "utf8");
-  assert.match(memberProfile, /listOrdersForMember\(context\.organisation\.id, customer\?\.id, member\.userId\)/);
-  assert.match(memberProfile, /listCustomerChoices\(context\.organisation\.id\)/);
+  assert.match(memberProfile, /listOrdersForMember\(context\.organisation\.id, undefined, member\.userId\)/);
+  assert.doesNotMatch(memberProfile, /listCustomerChoices\(context\.organisation\.id\)/);
   assert.doesNotMatch(memberProfile, /repository\.listOrders\(/);
   assert.match(customerProfile, /getCustomer\(context\.organisation\.id, decodeURIComponent\(route\.customerId\)\)/);
   assert.match(customerProfile, /listOrdersForMember\(context\.organisation\.id, customer\.id, customer\.userId\)/);
