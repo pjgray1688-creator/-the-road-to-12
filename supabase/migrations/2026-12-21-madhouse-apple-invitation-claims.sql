@@ -29,7 +29,7 @@ $preflight$;
 create or replace function public.club_claim_existing_member(p_organisation_id uuid,p_customer_id uuid)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 declare v_email text; v_verified timestamptz; v_count integer; c public.club_customers%rowtype;
-  h record; e record; actor_role text; v_local text; v_domain text; v_invitation_proof boolean;
+  h record; actor_role text; v_local text; v_domain text; v_invitation_proof boolean;
 begin
   select lower(btrim(email)),email_confirmed_at into v_email,v_verified from auth.users where id=auth.uid();
   if auth.uid() is null or v_verified is null or v_email is null then raise exception 'Verified account required' using errcode='42501'; end if;
@@ -69,11 +69,11 @@ begin
     if not c.acceptance_test then
       insert into public.club_entitlement_grants(user_id,organisation_id,membership_id,entitlement_key,scope,location_ids,
         allowance_quantity,allowance_period,discount_percent,discount_period,discount_max_uses,starts_at,ends_at,source)
-      select auth.uid(),h.organisation_id,h.id,e.entitlement_key,e.scope,coalesce(e.location_ids,'{}'),e.allowance_quantity,
-        e.allowance_period,e.discount_percent,e.discount_period,e.discount_max_uses,h.starts_at,h.ends_at,h.source
-      from public.club_product_entitlements e where e.product_id=h.product_id and e.organisation_id=p_organisation_id
+      select auth.uid(),h.organisation_id,h.id,entitlement.entitlement_key,entitlement.scope,coalesce(entitlement.location_ids,'{}'),entitlement.allowance_quantity,
+        entitlement.allowance_period,entitlement.discount_percent,entitlement.discount_period,entitlement.discount_max_uses,h.starts_at,h.ends_at,h.source
+      from public.club_product_entitlements entitlement where entitlement.product_id=h.product_id and entitlement.organisation_id=p_organisation_id
         and not exists(select 1 from public.club_entitlement_grants g where g.membership_id=h.id
-          and g.user_id=auth.uid() and g.entitlement_key=e.entitlement_key);
+          and g.user_id=auth.uid() and g.entitlement_key=entitlement.entitlement_key);
     end if;
   end loop;
   select role into actor_role from public.club_members where organisation_id=p_organisation_id and user_id=auth.uid();
@@ -165,7 +165,9 @@ begin
      or position('verified_invitation_and_name' in pg_get_functiondef('public.club_claim_existing_member(uuid,uuid)'::regprocedure))=0
      or position('i.token_hash is distinct from lower(p_token_hash)' in pg_get_functiondef('public.club_redeem_madhouse_member_activation_invitation(uuid,text)'::regprocedure))=0
      or position('v_name is null' in pg_get_functiondef('public.club_redeem_madhouse_member_activation_invitation(uuid,text)'::regprocedure))=0
-     or position('club_imported_member_email_is_ambiguous' in pg_get_functiondef('public.club_claim_existing_member(uuid,uuid)'::regprocedure))=0 then
+     or position('club_imported_member_email_is_ambiguous' in pg_get_functiondef('public.club_claim_existing_member(uuid,uuid)'::regprocedure))=0
+     or position('e record' in pg_get_functiondef('public.club_claim_existing_member(uuid,uuid)'::regprocedure))>0
+     or position('club_product_entitlements entitlement' in pg_get_functiondef('public.club_claim_existing_member(uuid,uuid)'::regprocedure))=0 then
     raise exception 'Apple invitation claim postflight failed';
   end if;
 end;

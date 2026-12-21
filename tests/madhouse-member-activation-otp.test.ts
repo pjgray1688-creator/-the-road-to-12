@@ -74,6 +74,9 @@ test("Apple private relay invitation claims require a valid token, exact invited
   assert.match(appleMigration, /email_confirmed_at/);
   assert.match(appleMigration, /v_name is null/);
   assert.match(appleMigration, /club_madhouse_invitation_claim_proofs/);
+  assert.doesNotMatch(appleMigration, /h record;\s*e record/i);
+  assert.match(appleMigration, /position\('e record' in pg_get_functiondef/);
+  assert.match(appleMigration, /club_product_entitlements entitlement/);
   assert.match(appleMigration, /Shared or ambiguous legacy identity requires staff verification/);
   assert.match(appleMigration, /Account is already linked to another member/);
   assert.match(appleMigration, /member\.activation_invitation_redeemed/);
