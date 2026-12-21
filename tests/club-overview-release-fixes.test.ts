@@ -8,9 +8,17 @@ test("overview exposes reviewer pending/error states and Management price-match 
  assert.match(nav,/systemAdministrator[\s\S]*Price match requests/); assert.match(more,/systemAdminContext[\s\S]*Price match requests/);
 });
 test("expired membership date uses inclusive paid-through date and count/list share dashboard RPC",()=>{
- const alert=read("../app/club/operational-alerts/page.tsx"), page=read("../app/club/page.tsx");
+ const alert=read("../app/club/operational-alerts/page.tsx"), page=read("../app/club/page.tsx"), migration=read("../supabase/migrations/2026-12-21-madhouse-expired-coverage-alerts.sql");
  assert.match(alert,/Date\.parse\(date\) - 86400000/); assert.match(page,/club_get_madhouse_operations_dashboard/);
  assert.match(alert,/club_get_madhouse_operations_dashboard/);
+ assert.match(migration,/m\.status in \('active','expired','lapsed'\)/);
+ assert.match(migration,/vm\.status='active' and vm\.starts_at<=now\(\) and \(vm\.ends_at is null or vm\.ends_at>now\(\)\)/);
+ assert.match(migration,/h\.customer_id=c\.id/); assert.match(migration,/h\.user_id=c\.user_id/);
+ assert.match(migration,/distinct on \(c\.id\)/); assert.match(migration,/p\.duration_days in \(1,7\)/);
+ assert.match(migration,/coalesce\(p\.duration_days,0\) not in \(1,7\)/);
+ assert.match(migration,/m\.ends_at>=now\(\)-interval '30 days'/);
+ assert.match(migration,/pg_get_functiondef/); assert.match(migration,/do \$migration\$/);
+ assert.match(page,/\[\["expired_memberships"[\s\S]*\["expired_passes"/);
 });
 test("overview remains responsive and retains six upcoming sessions and shift actions",()=>{
  const css=read("../components/club-desktop-overview.module.css"), page=read("../app/club/page.tsx");
@@ -18,4 +26,11 @@ test("overview remains responsive and retains six upcoming sessions and shift ac
 });
 test("Club navigation preserves organisation and venue context and management link is reviewer-gated",()=>{
  const nav=read("../components/club-shell.tsx"); assert.match(nav,/const query = \(nextLocationId/); assert.match(nav,/systemAdministrator \? \[\{ label: "System Administration"[\s\S]*Price match requests/);
+});
+test("global Club member search is available in the shared desktop shell and retains tenant and venue",()=>{
+ const shell=read("../components/club-desktop-shell.tsx"), tests=read("../tests/club-ui-micro-fixes.test.ts");
+ assert.match(shell,/access\.members && !pathname\.startsWith\("\/club\/members"\)/);
+ assert.match(shell,/name="org" value=\{selected\.organisation\.id\}/);
+ assert.match(shell,/name="location" value=\{searchParams\.get\("location"\)!\}/);
+ assert.match(tests,/global member search has one outside label and submits to the existing members route/);
 });

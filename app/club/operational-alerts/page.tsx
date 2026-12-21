@@ -10,6 +10,7 @@ const titles: Record<string, string> = {
   expired_cards: "Expired recurring cards",
   expired_direct_debits: "Direct Debit mandates needing attention",
   expired_memberships: "Recently expired memberships without current coverage",
+  expired_passes: "Recently expired day and week passes",
   new_customers: "Newly registered members",
   unlinked_current_members: "Current members without an R12 account",
 };
