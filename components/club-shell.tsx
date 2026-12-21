@@ -71,7 +71,7 @@ export function ClubSectionNav({ organisation, role, contexts = [], locations = 
       { label: "Membership Administration", href: `/club/more${query()}&section=membership`, group: "Management" },
       { label: "Shop Administration", href: `/club/more${query()}&section=shop`, group: "Management" },
       { label: "Venues & Settings", href: `/club/more${query()}&section=venues`, group: "Management" },
-      ...(systemAdministrator ? [{ label: "System Administration", href: `/club/management/system-administration${query()}`, group: "Management" as const }] : []),
+      ...(systemAdministrator ? [{ label: "System Administration", href: `/club/management/system-administration${query()}`, group: "Management" as const }, { label: "Price match requests", href: `/club/price-matches${query()}`, group: "Management" as const }] : []),
     ] : [],
   } : {};
   const secondaryLinks = secondaryByGroup[activeGroup] ?? [];

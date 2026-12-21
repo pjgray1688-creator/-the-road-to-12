@@ -97,7 +97,8 @@ export default async function ClubPage({ searchParams }: { searchParams?: Promis
     ]);
     const shelfAttention = !shelfResult.error && Array.isArray(shelfResult.data) ? shelfResult.data.length : 0;
     const priceMatchRows = systemAdministrator ? await supabase.rpc("club_list_price_match_requests", { p_organisation_id: context.organisation.id, p_status: "pending" }) : { data: [] as unknown[], error: null };
-    const priceMatchCount = !priceMatchRows.error && Array.isArray(priceMatchRows.data) ? priceMatchRows.data.length : 0;
+    const priceMatchError = Boolean(priceMatchRows.error);
+    const priceMatchCount = Array.isArray(priceMatchRows.data) ? priceMatchRows.data.length : 0;
     const stockActionRows = systemAdministrator ? await supabase.rpc("club_list_active_sports_stock_actions", { p_organisation_id: context.organisation.id, p_include_resolved: false }) : { data: [] as unknown[], error: null };
     const stockActionCount = !stockActionRows.error && Array.isArray(stockActionRows.data) ? stockActionRows.data.length : 0;
     const operations = !operationsResult.error && operationsResult.data && typeof operationsResult.data === "object" ? operationsResult.data as Record<string, unknown> : {};
@@ -119,6 +120,8 @@ export default async function ClubPage({ searchParams }: { searchParams?: Promis
       const rows = operationRows(key);
       if (rows.length) operationAttention.push({ label: `${rows.length} ${label.toLocaleLowerCase("en-GB")}`, detail: "Review the complete filtered list", href: `/club/operational-alerts?org=${encodeURIComponent(context.organisation.id)}&alert=${key}`, people: operationPeople(rows) });
     }
+    if (systemAdministrator && priceMatchError) operationAttention.push({ label: "Price match requests could not be loaded", detail: "Retry the review queue and check your connection or access if it continues.", href: `/club/price-matches?org=${encodeURIComponent(context.organisation.id)}` });
+    else if (systemAdministrator && priceMatchCount > 0) operationAttention.push({ label: `${priceMatchCount} pending price match ${priceMatchCount === 1 ? "request" : "requests"}`, detail: "Review customer requests and record a decision", href: `/club/price-matches?org=${encodeURIComponent(context.organisation.id)}` });
     const now = Date.now();
     const upcomingSessions = sessions.filter(session => session.status === "scheduled" && new Date(session.startsAt).getTime() >= now).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
     const upcoming = upcomingSessions.slice(0, 6);

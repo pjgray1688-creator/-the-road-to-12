@@ -60,6 +60,7 @@ export default async function ClubMorePage({ searchParams }: { searchParams?: Pr
       ...(context.organisation.slug === "madhouse-gym" ? [] : canImport ? [{ label: "Member imports", href: `/club/members/import${q}` }] : []),
     ] },
     { title: sectionLabels.shop, key: "shop", items: [
+      ...(systemAdminContext ? [{ label: "Price match requests", href: `/club/price-matches${q}` }] : []),
       ...(canManageOrders ? [{ label: "Customer orders & payments", href: `/club/orders${q}` }] : []),
       ...(context.organisation.slug === "madhouse-gym" ? [] : context.navigation.suppliers ? [{ label: "Supplier catalogue", href: `/club/shop/supplier-catalogue${q}` }] : []),
       ...(context.navigation.promotions ? [{ label: "Products & pricing", href: `/club/products${q}` }, { label: "Website Shop", href: `/club/website-shop${q}` }, { label: "Promotions & offers", href: `/club/promotions${q}` }] : []),
