@@ -57,3 +57,20 @@ export function clubDateInput(value: string | null | undefined) {
 export function todayClubDateInput(now = new Date()) {
   return dateKey(now, "Europe/London");
 }
+
+/** Exclusive UTC instant for the midnight after a member's final access day in Europe/London. */
+export function membershipEndBoundaryFromPaidThroughDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error("A valid paid-through date is required");
+  const [year, month, day] = value.split("-").map(Number);
+  const target = new Date(Date.UTC(year, month - 1, day + 1));
+  const targetParts = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(target);
+  const targetKey = `${targetParts.find(part => part.type === "year")!.value}-${targetParts.find(part => part.type === "month")!.value}-${targetParts.find(part => part.type === "day")!.value}`;
+  const center = Date.UTC(year, month - 1, day + 1);
+  for (let delta = -180; delta <= 180; delta++) {
+    const candidate = new Date(center + delta * 60_000);
+    const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(candidate);
+    const key = `${parts.find(part => part.type === "year")!.value}-${parts.find(part => part.type === "month")!.value}-${parts.find(part => part.type === "day")!.value}`;
+    if (key === targetKey && parts.find(part => part.type === "hour")?.value === "00" && parts.find(part => part.type === "minute")?.value === "00" && parts.find(part => part.type === "second")?.value === "00") return candidate.toISOString();
+  }
+  throw new Error("Could not resolve the London membership end boundary");
+}

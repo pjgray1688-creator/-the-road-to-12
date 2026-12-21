@@ -87,6 +87,13 @@ export async function retrieveGoCardlessMandate(id: string, fetcher?: typeof fet
   return value.mandates;
 }
 
+export async function cancelGoCardlessMandate(id: string, fetcher?: typeof fetch, account?: GoCardlessAccountKey) {
+  if (!/^MD[A-Za-z0-9_-]+$/.test(id) || !account) throw new Error("A verified GoCardless account and mandate are required");
+  const value = await request<{ mandates: GoCardlessMandate }>(`/mandates/${encodeURIComponent(id)}/actions/cancel`, { method: "POST", body: JSON.stringify({ data: {} }) }, fetcher, account);
+  if (value.mandates.id !== id || value.mandates.status !== "cancelled") throw new Error("GoCardless did not confirm mandate cancellation");
+  return value.mandates;
+}
+
 export async function createGoCardlessPayment(input: { obligationId: string; arrangementId: string; mandateId: string; amountMinor: number; currency: string; description: string; chargeDate: string }, fetcher?: typeof fetch, account?: GoCardlessAccountKey) {
   const parsedChargeDate = new Date(`${input.chargeDate}T12:00:00Z`);
   if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0 || !/^[A-Z]{3}$/.test(input.currency) || !input.mandateId.startsWith("MD")

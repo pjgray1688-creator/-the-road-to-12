@@ -6,6 +6,8 @@ const migration = readFileSync("supabase/migrations/2026-12-13-member-age-induct
 const accessUi = readFileSync("components/club-access-console.tsx", "utf8");
 const memberPage = readFileSync("app/club/members/[userId]/page.tsx", "utf8");
 const memberProfileLayout = readFileSync("components/club-member-profile-layout.tsx", "utf8");
+const membershipManager = readFileSync("components/club-membership-manager.tsx", "utf8");
+const householdManagementMigration = readFileSync("supabase/migrations/2026-12-21-club-membership-household-management-search-role.sql", "utf8");
 const customerPage = readFileSync("app/club/members/customer/[customerId]/page.tsx", "utf8");
 const inductionAction = readFileSync("app/club/induction/actions.ts", "utf8");
 const inductionCompletion = readFileSync("components/club-member-induction-completion.tsx", "utf8");
@@ -73,28 +75,27 @@ test("family holder summaries remain organisation-scoped and reveal names only t
   assert.match(migration, /club_get_membership_household/);
   assert.match(migration, /club_capability_allowed\(p_organisation_id,auth\.uid\(\),'members\.view'\)/);
   assert.match(migration, /c\.organisation_id=h\.organisation_id/);
-  assert.match(memberProfileLayout, /ClubMembershipHousehold/);
-  assert.match(memberProfileLayout, /<ClubMembershipHousehold/);
-  assert.match(readFileSync("components/club-membership-household.tsx", "utf8"), /Shared membership/);
+  assert.match(memberProfileLayout, /household=\{household\.map/);
+  assert.match(membershipManager, /<ClubMembershipHousehold organisationId=\{organisationId\}/);
+  assert.match(readFileSync("components/club-membership-household.tsx", "utf8"), /Household members/);
 });
 
 test("family holder changes are capability-checked, membership-locked, constrained, and audited", () => {
-  assert.match(migration, /club_set_membership_household_member/);
-  assert.match(migration, /'memberships\.assign'/);
-  assert.match(migration, /where id=p_membership_id and organisation_id=p_organisation_id for update/i);
-  assert.match(migration, /h\.organisation_id=p_organisation_id/);
-  assert.match(migration, /holder_count<=1/);
-  assert.match(migration, /recorded billing contact/);
-  assert.match(migration, /club_membership_household_events/);
-  assert.match(migration, /actor_user_id,action,reason/);
-  assert.match(migration, /revoke all on public\.club_membership_household_events from public,anon,authenticated/i);
-  assert.match(migration, /revoke all on function public\.club_set_membership_household_member[^;]+from public,anon/i);
-  assert.match(migration, /grant execute on function public\.club_set_membership_household_member[^;]+to authenticated/i);
-  assert.match(migration, /club_membership_holders\(id,membership_id,organisation_id,customer_id\)/);
-  assert.match(migration, /club_membership_holders\(id,membership_id,organisation_id,user_id\)/);
+  assert.match(householdManagementMigration, /club_set_membership_household_member/);
+  assert.match(householdManagementMigration, /'memberships\.assign'/);
+  assert.match(householdManagementMigration, /where id=p_membership_id and organisation_id=p_organisation_id for update/i);
+  assert.match(householdManagementMigration, /h\.organisation_id=p_organisation_id/);
+  assert.match(householdManagementMigration, /holder_count<=1/);
+  assert.match(householdManagementMigration, /recorded billing contact/);
+  assert.match(householdManagementMigration, /club_membership_household_events/);
+  assert.match(householdManagementMigration, /actor_user_id,action,reason/);
+  assert.match(householdManagementMigration, /alter table public\.club_membership_household_events/);
+  assert.match(householdManagementMigration, /revoke all on function[\s\S]*club_set_membership_household_member[\s\S]*from public,anon/i);
+  assert.match(householdManagementMigration, /grant execute on function[\s\S]*club_set_membership_household_member[\s\S]*to authenticated/i);
+  assert.match(householdManagementMigration, /club_membership_holders\(id,membership_id,organisation_id,user_id,customer_id,coverage_role\)/);
   const householdUi = readFileSync("components/club-membership-household.tsx", "utf8");
   assert.match(householdUi, /Remove/);
-  assert.match(householdUi, /Add to shared membership/);
+  assert.match(householdUi, /Add member/);
   assert.match(householdUi, /holder\.billingContact \|\| holders\.length <= 1/);
 });
 

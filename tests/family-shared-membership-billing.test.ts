@@ -17,7 +17,8 @@ test("Family is contact-only publicly and staff-manageable as a shared product",
   assert.match(publicJoin, /not available for automatic online checkout/);
   assert.doesNotMatch(publicJoin, /Family Membership[^]*£0/);
   assert.match(sql, /pricing_on_request=true/);
-  assert.match(household, /Covered person role/);
+  assert.match(household, /Household classification/);
+  assert.match(household, /Junior/);
   assert.match(sql, /shared_membership boolean/);
   assert.match(sql, /Household controls are only available for shared memberships/);
   assert.match(sql, /values\(family_product,org,'madhouse\.membership\.family\.v1',null,true\)/);

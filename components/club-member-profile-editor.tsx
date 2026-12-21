@@ -35,7 +35,7 @@ export function ClubMemberProfileEditor({ organisationId, profile, locations, ca
       setMessage("Member details saved."); setOpen(false); router.refresh();
     });
   }
-  return <section className={styles.editor}>
+  return <section id="member-profile-details" className={styles.editor}>
     {!open ? <button className="secondary" type="button" onClick={() => { setMessage(""); setOpen(true); }}>Edit details</button> : null}
     {open ? <form action={submit} className={styles.editor}>
       <label>Full name<input name="displayName" required maxLength={160} defaultValue={profile.display_name} /></label>
