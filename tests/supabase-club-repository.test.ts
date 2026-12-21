@@ -78,11 +78,24 @@ test("profile reads fetch one organisation scoped customer and only the display 
 });
 
 test("member order history uses organisation and member identity filters in the database query", async () => {
-  const fake = fakeClient();
-  assert.deepEqual(await new SupabaseClubRepository(fake.client).listOrdersForMember("org-1", "customer-1", "user-1"), []);
-  assert.ok(fake.queryCalls.includes("club_orders.eq(organisation_id,org-1)"));
-  assert.ok(fake.queryCalls.includes("club_orders.or(user_id.eq.user-1,customer_id.eq.customer-1)"));
-  assert.ok(fake.queryCalls.includes("club_orders.limit(5)"));
+  const orgId = "00000000-0000-4000-8000-000000000001";
+  const customerId = "92b8a114-90e9-454f-bb50-4630d41fe92f";
+  const userId = "5468a0d2-bdcb-4a2d-932e-bf9c1f11d1d4";
+  const run = async (customer?: string, user?: string) => {
+    const fake = fakeClient();
+    assert.deepEqual(await new SupabaseClubRepository(fake.client).listOrdersForMember(orgId, customer, user), []);
+    assert.ok(fake.queryCalls.includes(`club_orders.eq(organisation_id,${orgId})`));
+    assert.ok(fake.queryCalls.includes("club_orders.order(created_at,[object Object])"));
+    assert.ok(fake.queryCalls.includes("club_orders.limit(5)"));
+    return fake.queryCalls.filter(call => call.startsWith("club_orders.eq(user_id,") || call.startsWith("club_orders.eq(customer_id,") || call.startsWith("club_orders.or("));
+  };
+  assert.deepEqual(await run(customerId), [`club_orders.eq(customer_id,${customerId})`]);
+  assert.deepEqual(await run(undefined, userId), [`club_orders.eq(user_id,${userId})`]);
+  assert.deepEqual(await run(customerId, userId), [`club_orders.or(user_id.eq.${userId},customer_id.eq.${customerId})`]);
+  const neither = fakeClient();
+  assert.deepEqual(await new SupabaseClubRepository(neither.client).listOrdersForMember(orgId), []);
+  assert.deepEqual(neither.tableCalls, []);
+  assert.deepEqual(neither.queryCalls, []);
 });
 
 test("member profiles use the targeted customer lookup and recent member-order query", () => {
