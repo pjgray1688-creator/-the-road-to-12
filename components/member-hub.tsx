@@ -14,6 +14,7 @@ import type { LoadFailureKind } from "@/lib/club-load-state";
 import emptyStyles from "./member-hub-unlinked.module.css";
 import styles from "./member-hub-dashboard.module.css";
 import { MemberLinkedNotice } from "@/components/member-linked-notice";
+import { memberMembershipDisplayStatus, selectMemberMembership } from "@/lib/member-membership-selection";
 
 const money = (minor?: number, currency = "GBP") => typeof minor === "number" ? new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(minor / 100) : "Balance unavailable";
 const dayTime = (value: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
@@ -42,8 +43,8 @@ export function MemberHub({ data, demoMode = false, loadIssue, membershipLinked 
     {demoMode ? <MemberDemoNotice/> : null}
     {data.map(item => {
       const orgId = encodeURIComponent(item.organisation.id);
-      const memberships = [...item.profile.memberships].sort((a,b) => b.startsAt.localeCompare(a.startsAt));
-      const membership = memberships.find(m => m.status === "active" || m.status === "paused") ?? memberships[0];
+      const membership = selectMemberMembership(item.profile.memberships);
+      const displayStatus = membership ? memberMembershipDisplayStatus(membership) : undefined;
       const lifetime = membership ? membershipPresentation(membership.productName, item.lifetimeProductIds?.includes(membership.productId) === true) : undefined;
       const venues = item.locations ?? [];
       const accessIds = item.profile.access?.permittedLocationIds;
@@ -52,7 +53,7 @@ export function MemberHub({ data, demoMode = false, loadIssue, membershipLinked 
         : (accessIds ?? []).map(id => venues.find(location => location.id === id)?.name).filter((name): name is string => Boolean(name));
       const upcoming = item.sessions.filter(session => session.status === "scheduled" && session.visibility !== "private" && Date.parse(session.startsAt) >= Date.now()).sort((a,b) => a.startsAt.localeCompare(b.startsAt)).slice(0,2);
       const induction = item.profile.induction;
-      const membershipNeedsAttention = Boolean(membership && membership.status !== "active");
+      const membershipNeedsAttention = Boolean(displayStatus && displayStatus !== "active");
       const inductionNeedsAttention = Boolean(induction?.state.required && induction.state.state !== "complete");
       const madhouse = item.organisation.slug.toLowerCase().includes("madhouse");
       const manageHref = `/member-hub/profile?org=${orgId}`;
@@ -66,7 +67,7 @@ export function MemberHub({ data, demoMode = false, loadIssue, membershipLinked 
         {madhouse ? <Surface className={styles.balance}><div><h2>Madhouse Balance</h2><strong>{money(item.balance?.balanceMinor,item.balance?.currency)}</strong></div><Link href={`/member-hub/balance?org=${orgId}`} aria-label="Manage Madhouse Balance">Manage</Link></Surface> : null}
         <Surface className={styles.membership}>
           <div className={styles.sectionTitle}><h2>My Membership</h2><Link href={manageHref}>Manage membership</Link></div>
-          {membership && lifetime ? <><strong className={styles.membershipName}>{lifetime.name}</strong><div className={styles.membershipFacts}><span>{demoMode ? "Demo · " : ""}{memberMembershipStateLabel(membership.status)}</span><span>{lifetime.validity ?? (membership.endsAt ? `Expires ${shortDate(membership.endsAt)}` : "No expiry recorded")}</span><span>{eligibleVenues.length ? eligibleVenues.join(" · ") : "Venues not confirmed"}</span></div></> : <p>No active membership is recorded. Manage your member record for details.</p>}
+          {membership && lifetime ? <><strong className={styles.membershipName}>{lifetime.name}</strong><div className={styles.membershipFacts}><span>{demoMode ? "Demo · " : ""}{memberMembershipStateLabel(displayStatus ?? membership.status)}</span><span>{lifetime.validity ?? (membership.endsAt ? `Expires ${shortDate(membership.endsAt)}` : "No expiry recorded")}</span><span>{eligibleVenues.length ? eligibleVenues.join(" · ") : "Venues not confirmed"}</span></div></> : <p>No active membership is recorded. Manage your member record for details.</p>}
           {membershipNeedsAttention ? <p className={styles.warning}>Your membership needs attention. <Link href={manageHref}>Review membership</Link></p> : null}
           {inductionNeedsAttention ? <p className={styles.warning}>Your induction needs attention. <Link href={`/member-hub/access?org=${orgId}`}>Review access</Link></p> : null}
         </Surface>

@@ -15,10 +15,11 @@ test("proxy reviewer and station decisions use Supabase-verified identity, never
   assert.doesNotMatch(proxy, /claims\?\.(?:sub|email)/);
 });
 
-test("proxy avoids verification network calls for routes outside Club/Coach and requests without auth cookies", () => {
+test("proxy refreshes homepage and sensitive-route auth cookies without opening anonymous network calls", () => {
   assert.match(proxy, /const needsVerifiedIdentity =/);
   assert.match(proxy, /hasSupabaseAuthCookie\(request\)/);
-  assert.match(proxy, /needsVerifiedIdentity && hasSupabaseAuthCookie\(request\)/);
+  assert.match(proxy, /const shouldRefreshAuthSession = pathname === "\/" \|\| needsVerifiedIdentity/);
+  assert.match(proxy, /shouldRefreshAuthSession && hasSupabaseAuthCookie\(request\) && supabaseUrl && supabaseAnonKey/);
   assert.match(proxy, /pathname !== "\/club\/privacy"/);
   assert.match(proxy, /pathname !== "\/coach\/privacy"/);
   assert.match(proxy, /password_change_required === true/);

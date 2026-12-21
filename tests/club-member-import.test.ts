@@ -33,6 +33,14 @@ test("ClubManager GoCardless customer and mandate column aliases are normalized 
   assert.equal(result.rows[0].normalized.providerSubscriptionReference, "MD123");
 });
 
+test("the known FAMLIY source label maps to the existing Family Membership product", () => {
+  const result = stageMemberCsv("member_number,full_name,membership_type\nCM-1042,John Hilton,FAMLIY membership\n");
+  assert.equal(result.rows[0].normalized.membershipName, "Family Membership");
+  assert.equal(result.rows[0].blockers.length, 0);
+  assert.equal(result.rows[0].raw.membership_type, "FAMLIY membership");
+  assert.equal(stageMemberCsv("member_number,full_name,membership_type\nCM-1042,John Hilton,Family-ish membership\n").rows[0].normalized.membershipName, "Family-ish membership");
+});
+
 test("import migration is staged, owner-capability protected and never fabricates providers or access", async () => {
   const source = await import("node:fs").then(fs => fs.readFileSync("supabase/migrations/2026-09-30-club-member-import.sql", "utf8"));
   assert.match(source, /members\.import/);
