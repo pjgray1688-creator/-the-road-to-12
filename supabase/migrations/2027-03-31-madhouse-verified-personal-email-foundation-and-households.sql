@@ -1,23 +1,41 @@
--- Let staff-verified individual emails override historical import ambiguity
--- while retaining current customer uniqueness, account-conflict and invitation checks.
+-- Install the missing staff-verified personal-email foundation, then apply
+-- the household import override without deleting source or verification evidence.
 begin;
 set local lock_timeout='5s';
 set local statement_timeout='60s';
 
 do $preflight$
 begin
-  if to_regclass('public.club_member_activation_email_verifications') is null
+  if to_regclass('public.club_organisations') is null
+     or to_regclass('public.club_customers') is null
+     or to_regclass('public.club_members') is null
+     or to_regclass('public.club_audit_events') is null
+     or to_regprocedure('public.club_capability_allowed(uuid,uuid,text)') is null
      or to_regprocedure('public.club_imported_member_email_is_ambiguous(uuid,uuid,text)') is null
      or to_regprocedure('public.club_madhouse_member_activation_candidate_state(uuid)') is null
      or to_regprocedure('public.club_preview_madhouse_member_activation_invitations(uuid)') is null then
-    raise exception 'Member personal-email workflow prerequisites are missing';
+    raise exception 'Verified personal-email prerequisites are missing';
   end if;
 end;
 $preflight$;
 
--- Verification history is keyed to the customer. Do not make an address unique
--- across historical verifications: a household contact may later be verified
--- as one person's current, unique address. Keep every prior verification row.
+-- The verification record is private and customer-scoped. There is deliberately
+-- no organisation-wide unique email index: historic household contacts can
+-- appear on several import rows while one current customer address is verified.
+create table if not exists public.club_member_activation_email_verifications (
+  id uuid primary key default gen_random_uuid(),
+  organisation_id uuid not null references public.club_organisations(id) on delete cascade,
+  customer_id uuid not null,
+  email_normalized text not null,
+  verification_method text not null check (verification_method in ('in_person','member_confirmed')),
+  verification_note text not null check (char_length(verification_note) between 8 and 500),
+  verified_by uuid not null references auth.users(id),
+  verified_at timestamptz not null default now(),
+  unique (organisation_id,customer_id),
+  foreign key (customer_id,organisation_id) references public.club_customers(id,organisation_id) on delete cascade
+);
+alter table public.club_member_activation_email_verifications enable row level security;
+revoke all on table public.club_member_activation_email_verifications from public,anon,authenticated;
 drop index if exists public.club_member_activation_email_verifications_unique_email;
 
 create or replace function public.club_verify_member_personal_email(
@@ -289,12 +307,21 @@ end; $$;
 
 do $postflight$
 begin
-  if to_regclass('public.club_member_activation_email_verifications_unique_email') is not null
-     or position('staff_verified_emails' in pg_get_functiondef('public.club_preview_madhouse_member_activation_invitations(uuid)'::regprocedure))=0
-     or position('club_member_activation_email_verifications' in pg_get_functiondef('public.club_imported_member_email_is_ambiguous(uuid,uuid,text)'::regprocedure))=0
+  if to_regclass('public.club_member_activation_email_verifications') is null
+     or to_regclass('public.club_member_activation_email_verifications_unique_email') is not null
+     or not (select relrowsecurity from pg_class where oid='public.club_member_activation_email_verifications'::regclass)
+     or has_table_privilege('authenticated','public.club_member_activation_email_verifications','select')
+     or position('pg_advisory_xact_lock(hashtextextended(p_organisation_id::text,0))'
+       in pg_get_functiondef('public.club_verify_member_personal_email(uuid,uuid,text,text,text)'::regprocedure))=0
+     or position('club_member_activation_email_verifications'
+       in pg_get_functiondef('public.club_imported_member_email_is_ambiguous(uuid,uuid,text)'::regprocedure))=0
+     or position('staff_verified_emails'
+       in pg_get_functiondef('public.club_preview_madhouse_member_activation_invitations(uuid)'::regprocedure))=0
+     or not has_function_privilege('authenticated','public.club_verify_member_personal_email(uuid,uuid,text,text,text)','execute')
+     or has_function_privilege('anon','public.club_verify_member_personal_email(uuid,uuid,text,text,text)','execute')
      or not has_function_privilege('authenticated','public.club_preview_madhouse_member_activation_invitations(uuid)','execute')
      or has_function_privilege('anon','public.club_preview_madhouse_member_activation_invitations(uuid)','execute') then
-    raise exception 'Verified personal-email workflow postflight failed';
+    raise exception 'Verified personal-email migration postflight failed';
   end if;
 end;
 $postflight$;
