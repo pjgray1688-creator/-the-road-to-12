@@ -20,7 +20,8 @@ The migrations in this table are dependencies of the release. The initial auto-l
 |---:|---|---|---|
 | 0 | `supabase/migrations/2026-12-20-madhouse-auto-link-verified-membership.sql` | Already applied and registered. Read-only ledger verification only. | `4f5cbb025b7481e4efaa672f15b9345285867f5fed26c71047f14bd48726a84e` |
 | 1 | `supabase/migrations/2027-03-29-production-madhouse-membership-coverage-integrity.sql` | Apply once if absent from ledger; then run its guarded registration file. | `f5f9a4cca57eb102acd42e6029c754c4c08228ff0ef3c3bea297f33aa4d5afbd` |
-| 2 | `supabase/migrations/2026-12-20-madhouse-club-operations-dashboard-and-credential-view.sql` | Apply once if absent from ledger; then run its guarded registration file. | `eb38796c527f738e65172904eb425424f7c764d13865f5f2fa6573ab93202e7b` |
+| 2 | `supabase/migrations/2027-03-30-production-madhouse-settled-payment-coverage-replay.sql` | Apply once after order 1, then run its guarded registration file. It repairs the missing system audit sink and replays only fully paid exact obligations; it never creates or edits a collection. | `e3b4341fd84c4e129d5920303a121825b0548d57c8fa3024b0a3b1e772d5f97a` |
+| 3 | `supabase/migrations/2026-12-20-madhouse-club-operations-dashboard-and-credential-view.sql` | Apply once if absent from ledger; then run its guarded registration file. | `eb38796c527f738e65172904eb425424f7c764d13865f5f2fa6573ab93202e7b` |
 
 For either pending migration, stop if the ledger already contains a different checksum. Each migration has a schema preflight and embedded postflight. Registration scripts verify installed function definitions, security grants, and the exact checksum before recording the entry. Do not run a migration a second time after a matching ledger entry is present.
 
@@ -30,6 +31,7 @@ For either pending migration, stop if the ledger already contains a different ch
 - Existing Club Manager collection arrangements are not altered or taken over.
 - The credential-view RPC only decrypts existing credentials, requires both `members.view` and `members.link_account`, and audits access. It does not mint, rotate, activate, or unlock credentials.
 - Membership coverage follows fully settled, provider-verified billing obligations; refunds/disputes suspend access as defined by the payment-integrity migration. Existing venue IDs/location grants are preserved when validity end dates are refreshed.
+- Forward payment-coverage replay records automated reconciliations in an append-only provider-event ledger (the prior helper attempted an actorless insert into `club_audit_events`, whose actor column is required). The replay is scoped to Production Madhouse and to existing paid/recovered obligations with settled payment evidence and exact membership/arrangement identity.
 - Public joining, invitation, collection and physical-door gates are unchanged.
 
 ## SQL status
