@@ -35,7 +35,7 @@ test("OTP throttle records are private and the atomic RPC is service-role-only",
 test("public Madhouse registration permits no home-gym preference and validates one when supplied", () => {
   const action = readFileSync("app/club/join/actions.ts", "utf8");
   const component = readFileSync("components/madhouse-public-join.tsx", "utf8");
-  assert.match(component, /Home gym \(optional\)/);
+  assert.match(component, /Home gym preference/);
   assert.match(component, /<option value="">No preference<\/option>/);
   assert.doesNotMatch(component, /<select name="locationId" defaultValue="" required/);
   assert.match(component, /Madhouse Franchise Limited \(company number 17383077\)/);

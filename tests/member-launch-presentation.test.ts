@@ -77,9 +77,23 @@ test("Gym Access keeps live server eligibility and shows QR/PIN before any restr
 test("Madhouse joining uses the existing official club branding", () => {
   const join = read("components/madhouse-public-join.tsx");
   const css = read("components/madhouse-public-join.css");
+  const action = read("app/club/join/actions.ts");
   assert.match(join, /madhouse-club-wide\.png/);
   assert.match(join, /alt="Madhouse Gym"/);
   assert.match(css, /\.mhp-brand-logo/);
+  assert.doesNotMatch(join, /YOUR NEXT CHAPTER STARTS HERE|PERSONAL DETAILS/);
+  assert.match(join, /Member name/);
+  assert.match(join, /Verified email/);
+  assert.match(join, /Home gym preference/);
+  assert.match(join, /Emergency contact/);
+  assert.match(join, /Date of birth \(if required\)/);
+  assert.match(join, /mhp-order-summary/);
+  assert.match(action, /club_start_madhouse_public_joining_optional_home_location/);
+  assert.match(join, /Answer every health screening question before continuing/);
+  assert.match(join, /checked=\{answers\[question\.key as keyof ReadinessAnswers\] === answer\}/);
+  assert.match(css, /\.mhp-readiness-question\{[^}]*border:1px solid/);
+  assert.match(css, /\.mhp-readiness-options\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(css, /@media\(max-width:620px\)/);
 });
 
 test("promotion reads use the effects relation and Golden Ticket monthly redemption stays server authoritative", () => {
