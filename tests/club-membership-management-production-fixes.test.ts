@@ -162,3 +162,18 @@ test("household management forward ledger checksum matches the exact SQL source"
   const registration = readFileSync("supabase/deployment/2026-12-21-club-membership-household-management-ledger-registration.sql", "utf8");
   assert.match(registration, new RegExp(createHash("sha256").update(sql).digest("hex")));
 });
+
+test("Stripe arrangement binding is derived only from exact canonical membership, payer, and subscription evidence", () => {
+  const migration = readFileSync("supabase/migrations/2026-12-21-00-madhouse-stripe-arrangement-binding-compat.sql", "utf8");
+  const registration = readFileSync("supabase/deployment/2026-12-21-00-madhouse-stripe-arrangement-binding-ledger-registration.sql", "utf8");
+  assert.match(migration, /r\.stripe_subscription_id as subscription_id/);
+  assert.match(migration, /f\.stripe_subscription_id/);
+  assert.match(migration, /b\.customer_id=a\.customer_id and b\.subscription_id=a\.provider_subscription_reference/);
+  assert.match(migration, /lower\(org\.slug\)='madhouse-gym'/);
+  assert.match(migration, /b\.stripe_merchant_entity is distinct from 'madhouse_franchise'/);
+  assert.match(migration, /Conflicting canonical Stripe account evidence/);
+  assert.match(migration, /a\.stripe_account_id is null and a\.stripe_merchant_entity is null/);
+  assert.doesNotMatch(migration, /set\s+(?:collection_control|provider_authority_state|provider_subscription_reference)\s*=/i);
+  assert.match(registration, /supabase\/migrations\/2026-12-21-00-madhouse-stripe-arrangement-binding-compat\.sql/);
+  assert.match(registration, new RegExp(createHash("sha256").update(readFileSync("supabase/migrations/2026-12-21-00-madhouse-stripe-arrangement-binding-compat.sql")).digest("hex")));
+});
