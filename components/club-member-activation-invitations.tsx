@@ -2,7 +2,6 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { sendMadhouseMemberInvitationsAction } from "@/app/club/members/activation/actions";
 
 type InvitationRow = { id: string; display_name: string; masked_email: string; eligibility: string; state: string; invite_expires_at?: string | null; sendable: boolean };
@@ -13,6 +12,8 @@ const label: Record<string, string> = {
   queued: "Pending delivery", sent: "Invitation sent", completed: "Completed", expired: "Expired",
   failed: "Failed — can retry", exception: "Staff verification needed", revoked: "Revoked",
 };
+const reviewExceptionStatuses = new Set(["missing_email", "invalid_email", "shared_or_placeholder", "shared_or_ambiguous_email", "account_link_conflict", "failed", "expired", "exception", "revoked"]);
+function needsStaffReview(row: InvitationRow) { return reviewExceptionStatuses.has(row.state) || reviewExceptionStatuses.has(row.eligibility); }
 
 export function ClubMemberActivationInvitations({ organisationId, preview, deliveryReady }: { organisationId: string; preview: Preview; deliveryReady: boolean }) {
   const router = useRouter();
@@ -22,11 +23,12 @@ export function ClubMemberActivationInvitations({ organisationId, preview, deliv
   const [filter, setFilter] = useState("all");
   const rows = preview.members ?? [];
   const sendable = rows.filter(row => row.sendable);
-  const excludedCount = Math.max(0, rows.length - sendable.length);
+  const reviewCount = rows.filter(needsStaffReview).length;
+  const statusCount = (status: string) => preview.counts?.[status] ?? rows.filter(row => row.state === status).length;
   const visibleRows = rows.filter(row => {
     const query = search.trim().toLocaleLowerCase("en-GB");
     const matchesSearch = !query || `${row.display_name} ${row.masked_email} ${label[row.state] ?? row.state} ${row.eligibility}`.toLocaleLowerCase("en-GB").includes(query);
-    const matchesFilter = filter === "all" || (filter === "eligible" ? row.sendable : filter === "queued" ? row.state === "queued" : filter === "sent" ? row.state === "sent" : filter === "completed" ? row.state === "completed" : filter === "failed" ? row.state === "failed" : filter === "expired" ? row.state === "expired" : filter === "email" ? ["missing_email", "invalid_email", "shared_or_placeholder", "shared_or_ambiguous_email"].includes(row.eligibility) || ["missing_email", "invalid_email", "shared_or_placeholder", "shared_or_ambiguous_email"].includes(row.state) : filter === "verification" ? ["exception", "account_link_conflict"].includes(row.state) || ["exception", "account_link_conflict"].includes(row.eligibility) : !row.sendable);
+    const matchesFilter = filter === "all" || (filter === "eligible" ? row.sendable : filter === "queued" ? row.state === "queued" : filter === "sent" ? row.state === "sent" : filter === "completed" ? row.state === "completed" : filter === "failed" ? row.state === "failed" : filter === "expired" ? row.state === "expired" : filter === "email" ? ["missing_email", "invalid_email", "shared_or_placeholder", "shared_or_ambiguous_email"].includes(row.eligibility) || ["missing_email", "invalid_email", "shared_or_placeholder", "shared_or_ambiguous_email"].includes(row.state) : filter === "verification" ? ["exception", "account_link_conflict"].includes(row.state) || ["exception", "account_link_conflict"].includes(row.eligibility) : needsStaffReview(row));
     return matchesSearch && matchesFilter;
   });
 
@@ -47,9 +49,11 @@ export function ClubMemberActivationInvitations({ organisationId, preview, deliv
     <div className="section-heading"><div><h2>Invitation preview</h2><p className="muted">Current members with a unique email can be invited. Email ownership is verified before linking an existing membership.</p></div></div>
     <div className="madhouse-invitation-metrics" aria-label="Invitation counts">
       <article><strong>{preview.eligible_count ?? 0}</strong><span>Ready to invite</span></article>
-      <article><strong>{(preview.counts?.queued ?? 0) + (preview.counts?.sent ?? 0)}</strong><span>Pending or sent</span></article>
-      <article><strong>{preview.counts?.completed ?? 0}</strong><span>Activated</span></article>
-      <article><strong>{excludedCount}</strong><span>Needs review</span></article>
+      <article><strong>{statusCount("queued")}</strong><span>Pending delivery</span></article>
+      <article><strong>{statusCount("sent")}</strong><span>Sent</span></article>
+      <article><strong>{statusCount("completed")}</strong><span>Activated</span></article>
+      <article><strong>{statusCount("already_linked")}</strong><span>Already linked</span></article>
+      <article><strong>{reviewCount}</strong><span>Needs review</span></article>
     </div>
     {!deliveryReady ? <p role="status" className="muted">Sending is disabled until the invitation signing secret, email transport, worker credentials and the explicit invitation-delivery feature flag are configured.</p> : null}
     <button type="button" className="primary" disabled={pending || !deliveryReady || !sendable.length} onClick={send}>
@@ -60,12 +64,11 @@ export function ClubMemberActivationInvitations({ organisationId, preview, deliv
     <div className="madhouse-invitation-table-wrap"><table><thead><tr><th>Member</th><th>Registered email</th><th>Invitation status</th><th>Eligibility / action</th></tr></thead><tbody>
       {visibleRows.map(row => {
         const state = row.eligibility !== "eligible" ? row.eligibility : row.state;
-        const reason = row.sendable ? "Ready to invite" : state === "missing_email" ? "Add a verified member email address." : ["shared_or_placeholder", "shared_or_ambiguous_email"].includes(state) ? "Resolve the duplicate or shared address with the member." : state === "invalid_email" ? "Correct the member email address." : state === "already_linked" ? "This membership is already linked to an R12 account." : state === "completed" ? "Activation is complete." : state === "expired" ? "Review membership validity before issuing another invitation." : state === "revoked" ? "Invitation was revoked; review the member record." : "Review membership eligibility and account ownership.";
-        const canReview = !row.sendable && !["already_linked", "completed"].includes(state);
-        return <tr key={row.id}><td><strong>{row.display_name}</strong></td><td>{row.masked_email || "Not recorded"}</td><td><span className={`madhouse-invitation-status ${row.sendable ? "is-ready" : ""}`}>{label[row.state] ?? label[row.eligibility] ?? "Staff verification needed"}</span></td><td><span>{reason}</span>{row.sendable && deliveryReady ? <button type="button" className="secondary" disabled={pending} onClick={() => { if (!window.confirm(`Queue one secure activation invitation for ${row.display_name}?`)) return; startTransition(async () => { setMessage(undefined); const result = await sendMadhouseMemberInvitationsAction({ organisationId, customerIds: [row.id] }); if (!result.ok) setMessage(result.error); else { setMessage(result.queued ? `Invitation queued for ${row.display_name}.` : `No new invitation queued for ${row.display_name}; an active invitation may already exist.`); router.refresh(); } }); }}>Send / resend</button> : null}{canReview ? <Link href={`/club/members/customer/${encodeURIComponent(row.id)}?org=${encodeURIComponent(organisationId)}`}>Resolve member record</Link> : null}</td></tr>;
+        const reason = row.sendable ? "Ready to invite" : state === "queued" ? "Invitation is queued for delivery." : state === "sent" ? "Invitation has been sent." : state === "missing_email" ? "Add a verified member email address." : ["shared_or_placeholder", "shared_or_ambiguous_email"].includes(state) ? "Resolve the duplicate or shared address with the member." : state === "invalid_email" ? "Correct the member email address." : state === "already_linked" ? "This membership is already linked to an R12 account." : state === "completed" ? "Activation is complete." : state === "expired" ? "Review membership validity before issuing another invitation." : state === "revoked" ? "Invitation was revoked; review the member record." : "Review membership eligibility and account ownership.";
+        return <tr key={row.id}><td><strong>{row.display_name}</strong></td><td>{row.masked_email || "Not recorded"}</td><td><span className={`madhouse-invitation-status ${row.sendable ? "is-ready" : ""}`}>{label[row.state] ?? label[row.eligibility] ?? "Staff verification needed"}</span></td><td><span>{reason}</span>{row.sendable && deliveryReady ? <button type="button" className="secondary" disabled={pending} onClick={() => { if (!window.confirm(`Queue one secure activation invitation for ${row.display_name}?`)) return; startTransition(async () => { setMessage(undefined); const result = await sendMadhouseMemberInvitationsAction({ organisationId, customerIds: [row.id] }); if (!result.ok) setMessage(result.error); else { setMessage(result.queued ? `Invitation queued for ${row.display_name}.` : `No new invitation queued for ${row.display_name}; an active invitation may already exist.`); router.refresh(); } }); }}>Send / resend</button> : null}</td></tr>;
       })}
       {!visibleRows.length ? <tr><td colSpan={4}>{rows.length ? "No members match these filters." : "No current active membership records were found."}</td></tr> : null}
     </tbody></table></div>
-    <p className="muted">Shared household addresses, duplicate records, account conflicts, unverified addresses and linked memberships are held for staff review. Email alone never merges accounts.</p>
+    <p className="muted">Only identity, email, and invitation exceptions require staff review. Email alone never merges accounts.</p>
   </section>;
 }

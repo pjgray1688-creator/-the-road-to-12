@@ -16,7 +16,7 @@ test("member linking keeps exact verified-email claim flow and provides Madhouse
   assert.match(claim, /More than one membership record uses this email/);
 });
 
-test("invitation presentation is searchable, filterable, and gives member-specific resolution links without changing eligibility", () => {
+test("invitation presentation is searchable and filterable while counting only actual review exceptions", () => {
   const component = read("components/club-member-activation-invitations.tsx");
   const styles = read("components/club-desktop-shell.global.css");
   assert.match(component, /const sendable = rows\.filter\(row => row\.sendable\)/);
@@ -24,7 +24,10 @@ test("invitation presentation is searchable, filterable, and gives member-specif
   assert.match(component, /type="search"/);
   assert.match(component, /aria-label="Invitation counts"/);
   assert.match(component, /Show<select/);
-  assert.match(component, /Resolve member record/);
+  assert.doesNotMatch(component, /Resolve member record/);
+  assert.match(component, /rows\.filter\(needsStaffReview\)/);
+  assert.match(component, /reviewExceptionStatuses/);
+  assert.match(component, /Invitation is queued for delivery/);
   assert.match(component, /Add a verified member email address/);
   assert.match(component, /duplicate or shared address/);
   assert.match(component, /madhouse-invitation-table-wrap/);
