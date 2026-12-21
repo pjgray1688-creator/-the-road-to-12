@@ -1,5 +1,6 @@
 import { GoCardlessRequestError } from "./gocardless-join-provider";
 import { createHash } from "node:crypto";
+import { nextMembershipBillingDate } from "./membership-payment-coverage";
 
 export type GoCardlessAccountKey = "carlton" | "rotherham";
 export type GoCardlessAccountConfig = { account: GoCardlessAccountKey; token: string; webhookSecret: string; environment: "live" | "sandbox"; baseUrl: string };
@@ -154,8 +155,9 @@ export type GoCardlessFinancialImportRow = {
   provider_payment_reference: string; provider_customer_reference: string; provider_mandate_reference: string | null;
   provider_subscription_reference: string | null; provider_status: string; amount_minor: number; currency: string;
   charge_date: string | null; provider_created_at: string | null; provider_updated_at: string | null;
+  membership_coverage_evidence?: { coverage_start_at: string; coverage_end_at: string; billing_frequency: "weekly" | "fortnightly" | "monthly" | "quarterly" | "annual"; subscription_reference: string };
 };
-export function prepareGoCardlessFinancialImport(account: GoCardlessAccountKey, payments: GoCardlessResource[], mandates: GoCardlessResource[]) {
+export function prepareGoCardlessFinancialImport(account: GoCardlessAccountKey, payments: GoCardlessResource[], mandates: GoCardlessResource[], subscriptions: GoCardlessResource[] = []) {
   const validationFailures: Partial<Record<GoCardlessPaymentValidationFailure, number>> = {};
   const rows: GoCardlessFinancialImportRow[] = [];
   for (const payment of payments) {
@@ -165,6 +167,14 @@ export function prepareGoCardlessFinancialImport(account: GoCardlessAccountKey, 
       continue;
     }
     const row = normalized.snapshot;
+    const matchingSubscriptions = subscriptions.filter(subscription => subscription.id === row.subscriptionReference
+      && subscription.customerId === row.customerReference && subscription.mandateId === row.mandateReference
+      && subscription.amountMinor === row.amountMinor && subscription.currency === row.currency
+      && ["weekly", "fortnightly", "monthly", "quarterly", "annual"].includes(subscription.frequency ?? ""));
+    const subscription = matchingSubscriptions.length === 1 ? matchingSubscriptions[0] : null;
+    const periodEnd = row.status === "paid_out" && row.chargeDate && subscription?.frequency
+      ? nextMembershipBillingDate(row.chargeDate, subscription.frequency as "weekly" | "fortnightly" | "monthly" | "quarterly" | "annual")
+      : null;
     rows.push({
       provider_payment_reference: row.providerReference,
       provider_customer_reference: row.customerReference,
@@ -176,6 +186,11 @@ export function prepareGoCardlessFinancialImport(account: GoCardlessAccountKey, 
       charge_date: row.chargeDate,
       provider_created_at: row.createdAt,
       provider_updated_at: row.updatedAt,
+      ...(periodEnd && subscription ? { membership_coverage_evidence: {
+        coverage_start_at: `${row.chargeDate}T12:00:00.000Z`, coverage_end_at: `${periodEnd}T12:00:00.000Z`,
+        billing_frequency: subscription.frequency as "weekly" | "fortnightly" | "monthly" | "quarterly" | "annual",
+        subscription_reference: subscription.id,
+      } } : {}),
     });
   }
   return { rows, validationFailures, failed: Object.values(validationFailures).reduce((total, count) => total + (count ?? 0), 0) };

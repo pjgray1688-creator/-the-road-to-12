@@ -29,6 +29,32 @@ export async function POST(request: NextRequest) {
   const controlled = await reconcileControlledStripeLiveTestWebhook(event, "madhouse_products_services", config.accountId);
   if (controlled.handled) return new NextResponse(null, { status: controlled.status });
   const object = event.data.object;
+  if (event.type === "invoice.payment_succeeded" && object.status === "paid" && object.paid === true
+      && object.billing_reason === "subscription_cycle") {
+    const invoiceId = typeof object.id === "string" ? object.id : null;
+    const subscriptionId = idOf(object.subscription);
+    const customerReference = idOf(object.customer);
+    const amountPaid = amount(object.amount_paid);
+    const currency = typeof object.currency === "string" ? object.currency.toUpperCase() : null;
+    const start = typeof object.period_start === "number" && Number.isSafeInteger(object.period_start) ? object.period_start : null;
+    const end = typeof object.period_end === "number" && Number.isSafeInteger(object.period_end) ? object.period_end : null;
+    if (invoiceId && subscriptionId && customerReference && amountPaid && currency === "GBP" && start && end && end > start) {
+      const admin = adminSupabase();
+      const { data: importedPayment } = await admin.from("club_provider_financial_transactions").select("id")
+        .eq("organisation_id", MADHOUSE_ORGANISATION_ID).eq("provider_type", "stripe")
+        .eq("provider_account_key", "madhouse_products_services").eq("invoice_reference", invoiceId).maybeSingle();
+      if (importedPayment?.id) {
+        const { error } = await admin.rpc("club_reconcile_stripe_legacy_membership_webhook", {
+          p_provider_event_key: event.id, p_account_key: "madhouse_products_services", p_invoice_reference: invoiceId,
+          p_subscription_reference: subscriptionId, p_customer_reference: customerReference, p_amount_minor: amountPaid,
+          p_currency: currency, p_billing_reason: "subscription_cycle",
+          p_coverage_start_at: new Date(start * 1000).toISOString(), p_coverage_end_at: new Date(end * 1000).toISOString(),
+        });
+        if (error) return NextResponse.json({ error: "Imported recurring membership coverage could not be reconciled" }, { status: 500 });
+        return new NextResponse(null, { status: 204 });
+      }
+    }
+  }
   let balanceTopupId = typeof (object.metadata as Record<string, unknown> | undefined)?.balance_topup_id === "string"
     ? String((object.metadata as Record<string, unknown>).balance_topup_id) : null;
   if (["charge.refunded","charge.dispute.created","charge.dispute.closed"].includes(event.type) && !balanceTopupId) {

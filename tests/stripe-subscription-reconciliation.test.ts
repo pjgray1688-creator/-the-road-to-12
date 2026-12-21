@@ -136,7 +136,8 @@ test("financial history retrieval paginates every required Stripe resource witho
     assert.equal(result.customers.complete, true);
     assert.ok(requests.some(url => url.pathname === "/v1/payment_intents"));
     assert.ok(requests.some(url => url.pathname === "/v1/balance_transactions"));
-    assert.ok(!requests.some(url => url.pathname === "/v1/subscriptions" || url.pathname === "/v1/invoices"));
+    assert.ok(!requests.some(url => url.pathname === "/v1/subscriptions"));
+    assert.ok(requests.some(url => url.pathname === "/v1/invoices"), "invoice history is read for recurring membership period evidence");
   } finally { restoreEnvironment(saved); }
 });
 
@@ -196,6 +197,29 @@ test("Stripe financial import retains bounded description and metadata evidence 
   assert.equal(row.metadata.stripe_description, "Monthly membership CM-778");
   assert.equal(row.metadata.payment_intent_description, "ClubManager monthly membership CM-778");
   assert.deepEqual(row.metadata.stripe_metadata, { charge: { member_id: "CM-778" }, payment_intent: { legacy_membership_reference: "CM-778" } });
+});
+
+test("only an exact paid subscription-cycle invoice yields automatic membership coverage evidence", () => {
+  const empty = { data: [], pages: 0, complete: true };
+  const start = 1_735_689_600;
+  const end = 1_738_368_000;
+  const snapshot: StripeFinancialSnapshot = {
+    account: "madhouse_products_services", customers: empty,
+    paymentIntents: { ...empty, data: [{ id: "pi_cycle", customer: "cus_cycle", invoice: "in_cycle", status: "succeeded", amount: 2700, amount_received: 2700, currency: "gbp" }] },
+    charges: { ...empty, data: [{ id: "ch_cycle", customer: "cus_cycle", payment_intent: "pi_cycle", invoice: "in_cycle", amount: 2700,
+      currency: "gbp", paid: true, captured: true, amount_refunded: 0, disputed: false }] },
+    invoices: { ...empty, data: [{ id: "in_cycle", customer: "cus_cycle", subscription: "sub_cycle", status: "paid", paid: true,
+      amount_paid: 2700, amount_due: 2700, amount_remaining: 0, currency: "gbp", billing_reason: "subscription_cycle",
+      period_start: start, period_end: end }] },
+    refunds: empty, disputes: empty, balanceTransactions: empty, payouts: empty, error: null,
+  };
+  const [row] = prepareStripeFinancialImport(snapshot);
+  assert.equal(row.membership_coverage_evidence?.invoice_reference, "in_cycle");
+  assert.equal(row.membership_coverage_evidence?.subscription_reference, "sub_cycle");
+  assert.equal(row.membership_coverage_evidence?.amount_minor, 2700);
+  const refunded = prepareStripeFinancialImport({ ...snapshot,
+    charges: { ...snapshot.charges, data: [{ ...snapshot.charges.data[0], amount_refunded: 1 }] } })[0];
+  assert.equal(refunded.membership_coverage_evidence, undefined);
 });
 
 test("paid automatic payout settlement reads attach payout evidence to the matching balance transaction", async () => {

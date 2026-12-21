@@ -4,7 +4,7 @@ import { stripeMembershipEvent } from "@/lib/join-provider-events";
 import { retrieveStripeCharge, retrieveStripeInvoice } from "@/lib/stripe-join-provider";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
-import { reconcileControlledStripeLiveTestWebhook } from "@/lib/stripe-live-test";
+import { MADHOUSE_ORGANISATION_ID, reconcileControlledStripeLiveTestWebhook } from "@/lib/stripe-live-test";
 import { existingMemberStripeEventPayload, existingMemberStripeSetupStatusEvent } from "@/lib/stripe-existing-member-events";
 import { retrieveExistingMemberStripePaymentMethod } from "@/lib/stripe-join-provider";
 import { isExternallyManagedStripePayment } from "@/lib/stripe-external-origin";
@@ -36,6 +36,35 @@ export async function POST(request: NextRequest) {
   }
   const controlled = await reconcileControlledStripeLiveTestWebhook(event as unknown as Parameters<typeof reconcileControlledStripeLiveTestWebhook>[0], "madhouse_franchise", config.accountId);
   if (controlled.handled) return new NextResponse(null, { status: controlled.status });
+  const invoice = event.data.object as Record<string, unknown>;
+  if (event.type === "invoice.payment_succeeded" && invoice.status === "paid" && invoice.paid === true
+      && invoice.billing_reason === "subscription_cycle") {
+    const id = (value: unknown) => typeof value === "string" ? value
+      : value && typeof value === "object" && "id" in value ? String((value as { id: unknown }).id) : null;
+    const invoiceId = typeof invoice.id === "string" ? invoice.id : null;
+    const subscriptionId = id(invoice.subscription);
+    const customerId = id(invoice.customer);
+    const paidAmount = Number.isSafeInteger(invoice.amount_paid) && Number(invoice.amount_paid) > 0 ? Number(invoice.amount_paid) : null;
+    const currency = typeof invoice.currency === "string" ? invoice.currency.toUpperCase() : null;
+    const start = Number.isSafeInteger(invoice.period_start) ? Number(invoice.period_start) : null;
+    const end = Number.isSafeInteger(invoice.period_end) ? Number(invoice.period_end) : null;
+    if (invoiceId && subscriptionId && customerId && paidAmount && currency === "GBP" && start && end && end > start) {
+      const admin = adminSupabase();
+      const { data: importedPayment } = await admin.from("club_provider_financial_transactions").select("id")
+        .eq("organisation_id", MADHOUSE_ORGANISATION_ID).eq("provider_type", "stripe")
+        .eq("provider_account_key", "madhouse_franchise").eq("invoice_reference", invoiceId).maybeSingle();
+      if (importedPayment?.id) {
+        const { error } = await admin.rpc("club_reconcile_stripe_legacy_membership_webhook", {
+          p_provider_event_key: event.id, p_account_key: "madhouse_franchise", p_invoice_reference: invoiceId,
+          p_subscription_reference: subscriptionId, p_customer_reference: customerId, p_amount_minor: paidAmount,
+          p_currency: currency, p_billing_reason: "subscription_cycle",
+          p_coverage_start_at: new Date(start * 1000).toISOString(), p_coverage_end_at: new Date(end * 1000).toISOString(),
+        });
+        if (error) return NextResponse.json({ error: "Imported recurring membership coverage could not be reconciled" }, { status: 500 });
+        return new NextResponse(null, { status: 204 });
+      }
+    }
+  }
   // Existing-member payment actions are reconciled only from Stripe's signed,
   // merchant-account-scoped events. Browser return URLs never grant authority.
   const existingMemberEvent = existingMemberStripeEventPayload(event, config.accountId);

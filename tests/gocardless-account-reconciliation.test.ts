@@ -412,3 +412,16 @@ test("provider transaction snapshots retain distinct financial statuses without 
     ...baseResource("PM123", "confirmed"), customerId: "CU200", amountMinor: null, currency: "GBP",
   }), null);
 });
+
+test("GoCardless coverage requires one exact paid-out customer mandate subscription and scheduled charge date", () => {
+  const payment = { ...baseResource("PM-1", "paid_out"), customerId: "CU-1", mandateId: "MD-1", subscriptionId: "SB-1",
+    amountMinor: 2700, currency: "GBP", chargeDate: "2026-12-02" };
+  const mandate = { ...baseResource("MD-1", "active"), customerId: "CU-1" };
+  const subscription = { ...baseResource("SB-1", "active"), customerId: "CU-1", mandateId: "MD-1",
+    amountMinor: 2700, currency: "GBP", frequency: "monthly" as const };
+  const prepared = prepareGoCardlessFinancialImport("rotherham", [payment], [mandate], [subscription]);
+  assert.equal(prepared.rows[0].membership_coverage_evidence?.subscription_reference, "SB-1");
+  assert.equal(prepared.rows[0].membership_coverage_evidence?.coverage_end_at, "2027-01-02T12:00:00.000Z");
+  assert.equal(prepareGoCardlessFinancialImport("rotherham", [{ ...payment, status: "confirmed" }], [mandate], [subscription]).rows[0].membership_coverage_evidence, undefined);
+  assert.equal(prepareGoCardlessFinancialImport("rotherham", [payment], [mandate], [{ ...subscription, amountMinor: 3000 }]).rows[0].membership_coverage_evidence, undefined);
+});

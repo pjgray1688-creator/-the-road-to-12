@@ -134,6 +134,13 @@ export async function POST(request: NextRequest) {
           p_occurred_at: payment.occurredAt, p_failure_reason: payment.failureReason, p_retry_expected: payment.retryExpected,
         });
         if (error) throw error;
+        // Legacy Club Manager payments stay externally collected. This only
+        // applies verified coverage to an already imported, exact payment row;
+        // an unimported payment is picked up by the existing history importer.
+        const { error: coverageError } = await admin.rpc("club_reconcile_gocardless_legacy_membership_webhook", {
+          p_provider_event_key: event.id,
+        });
+        if (coverageError) throw coverageError;
         continue;
       }
       const mandate = goCardlessMandateEvent(event);

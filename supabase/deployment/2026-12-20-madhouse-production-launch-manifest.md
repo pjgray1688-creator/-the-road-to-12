@@ -19,9 +19,10 @@ The migrations in this table are dependencies of the release. The initial auto-l
 | Order | Migration | Production action | SHA-256 |
 |---:|---|---|---|
 | 0 | `supabase/migrations/2026-12-20-madhouse-auto-link-verified-membership.sql` | Already applied and registered. Read-only ledger verification only. | `4f5cbb025b7481e4efaa672f15b9345285867f5fed26c71047f14bd48726a84e` |
-| 1 | `supabase/migrations/2027-03-29-production-madhouse-membership-coverage-integrity.sql` | Apply once if absent from ledger; then run its guarded registration file. | `f5f9a4cca57eb102acd42e6029c754c4c08228ff0ef3c3bea297f33aa4d5afbd` |
-| 2 | `supabase/migrations/2027-03-30-production-madhouse-settled-payment-coverage-replay.sql` | Apply once after order 1, then run its guarded registration file. It repairs the missing system audit sink and replays only fully paid exact obligations; it never creates or edits a collection. | `e3b4341fd84c4e129d5920303a121825b0548d57c8fa3024b0a3b1e772d5f97a` |
+| 1 | `supabase/migrations/2027-03-29-production-madhouse-membership-coverage-integrity.sql` | **Already applied and registered in Production. Read-only checksum verification only; do not rerun.** | `f5f9a4cca57eb102acd42e6029c754c4c08228ff0ef3c3bea297f33aa4d5afbd` |
+| 2 | `supabase/migrations/2027-03-30-production-madhouse-settled-payment-coverage-replay.sql` | **Not confirmed applied.** Check its ledger entry first; if absent with no checksum conflict, apply then run its guarded registration file. It replays only fully paid exact R12 obligations; it never creates or edits a collection. | `e3b4341fd84c4e129d5920303a121825b0548d57c8fa3024b0a3b1e772d5f97a` |
 | 3 | `supabase/migrations/2026-12-20-madhouse-club-operations-dashboard-and-credential-view.sql` | Apply once if absent from ledger; then run its guarded registration file. | `eb38796c527f738e65172904eb425424f7c764d13865f5f2fa6573ab93202e7b` |
+| 4 | `supabase/migrations/2027-03-31-madhouse-legacy-payment-coverage-allocation.sql` | Apply once after the payment-ledger preflight; then run `2027-03-31-madhouse-legacy-payment-coverage-registration.sql`. It only allocates exact provider payments to reviewed membership contracts. | `3cbfa365daab76593cc0b9f8006eab848a9dcae55474b0ed7f51bf64ccab7a42` |
 
 For either pending migration, stop if the ledger already contains a different checksum. Each migration has a schema preflight and embedded postflight. Registration scripts verify installed function definitions, security grants, and the exact checksum before recording the entry. Do not run a migration a second time after a matching ledger entry is present.
 
@@ -36,4 +37,4 @@ For either pending migration, stop if the ledger already contains a different ch
 
 ## SQL status
 
-The auto-link migration is already applied and registered in Production; this release requires only its read-only ledger/checksum verification. The UI integration adds no migration. The membership coverage and Club operations SQL migrations remain outstanding and must be applied in the listed order if they are not already registered with the exact checksums above.
+The auto-link migration and March 29 coverage-integrity migration are already applied and registered; verify only. The March 30 obligation replay is not confirmed applied from available evidence and must be checked before deciding whether to apply. The March 31 legacy allocation migration is new. This local checkout could not read the live Production ledger; run the read-only comparison before any SQL changes.

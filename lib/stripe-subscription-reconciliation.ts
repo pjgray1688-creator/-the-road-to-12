@@ -48,7 +48,11 @@ export type StripeSubscriptionSnapshot = {
   error: { resource: string; status?: number; code?: string; missingPermission?: string; reason: "http" | "network" | "invalid_response" } | null;
 };
 export type StripeFinancialSnapshot = Pick<StripeSubscriptionSnapshot,
-  "account" | "customers" | "paymentIntents" | "charges" | "refunds" | "disputes" | "balanceTransactions" | "payouts" | "error">;
+  "account" | "customers" | "paymentIntents" | "charges" | "refunds" | "disputes" | "balanceTransactions" | "payouts" | "error"> & {
+    /** Optional enrichment. Payment history remains importable if invoice read
+     * permission is unavailable, but no membership coverage is inferred. */
+    invoices?: StripePagedRead<StripeInvoiceRow>;
+  };
 export type StripeCustomerDirectory = { account: StripeMerchantEntity; customers: StripePagedRead<StripeCustomerRow>; error: StripeSubscriptionSnapshot["error"] };
 
 const PAGE_LIMIT = 100;
@@ -94,6 +98,15 @@ export type StripeFinancialImportRow = {
   settlement_status: string | null;
   settlement_created_at: string | null;
   metadata: Record<string, unknown>;
+  membership_coverage_evidence?: {
+    invoice_reference: string;
+    subscription_reference: string;
+    billing_reason: "subscription_cycle";
+    coverage_start_at: string;
+    coverage_end_at: string;
+    amount_minor: number;
+    currency: string;
+  };
 };
 
 /** A Charge is the canonical payment event; its PaymentIntent and invoice are
@@ -116,6 +129,7 @@ export function prepareStripeFinancialImport(snapshot: StripeFinancialSnapshot) 
     if (source) balanceBySource.set(source, [...(balanceBySource.get(source) ?? []), item]);
   }
   const payoutById = new Map(snapshot.payouts.data.map(payout => [payout.id, payout]));
+  const invoicesById = new Map((snapshot.invoices?.data ?? []).map(invoice => [invoice.id, invoice]));
   const epoch = (value?: number) => value && Number.isFinite(value) ? new Date(value * 1000).toISOString() : null;
   const balanced = (id: StripeRef | undefined) => {
     const ref = stripeRef(id);
@@ -135,19 +149,34 @@ export function prepareStripeFinancialImport(snapshot: StripeFinancialSnapshot) 
     const bt = balanced(charge.balance_transaction);
     const refundTotal = Math.max(0, Math.min(charge.amount, charge.amount_refunded ?? 0));
     const isPaid = charge.paid === true && charge.captured !== false;
+    const invoiceReference = charge.invoice ? stripeRef(charge.invoice) : pi ? invoicesByIntent.get(pi) ?? null : null;
+    const invoice = invoiceReference ? invoicesById.get(invoiceReference) : undefined;
+    const invoiceSubscription = stripeRef(invoice?.subscription);
+    const invoiceCustomer = stripeRef(invoice?.customer);
+    const invoiceCoverage = isPaid && invoice?.paid === true && invoice.status === "paid"
+      && invoice.billing_reason === "subscription_cycle" && invoiceSubscription
+      && invoiceCustomer === (stripeRef(charge.customer) ?? stripeRef(intent?.customer))
+      && invoice.amount_paid === charge.amount && invoice.currency?.toUpperCase() === charge.currency.toUpperCase()
+      && Number.isFinite(invoice.period_start) && Number.isFinite(invoice.period_end)
+      && invoice.period_end! > invoice.period_start! && refundTotal === 0 && charge.disputed !== true
+      ? { invoice_reference: invoice.id, subscription_reference: invoiceSubscription, billing_reason: "subscription_cycle" as const,
+        coverage_start_at: epoch(invoice.period_start)!, coverage_end_at: epoch(invoice.period_end)!,
+        amount_minor: invoice.amount_paid!, currency: invoice.currency!.toUpperCase() }
+      : undefined;
     rows.push({
       provider_transaction_reference: charge.id, provider_customer_reference: stripeRef(charge.customer) ?? stripeRef(intent?.customer),
       provider_status: isPaid ? "succeeded" : charge.failure_code ? "failed" : charge.status ?? "unknown",
       event_kind: isPaid ? "payment" : "failed_attempt",
       amount_minor: charge.amount, currency: charge.currency.toUpperCase(), provider_created_at: epoch(charge.created),
       payment_intent_reference: pi, charge_reference: charge.id,
-      invoice_reference: charge.invoice ? stripeRef(charge.invoice) : pi ? invoicesByIntent.get(pi) ?? null : null,
+      invoice_reference: invoiceReference,
       balance_transaction_reference: bt?.id ?? stripeRef(charge.balance_transaction), payout_reference: stripeRef(bt?.payout),
       gross_minor: isPaid ? charge.amount : 0, fee_minor: bt?.fee ?? null, net_minor: bt?.net ?? null,
       settlement_status: bt?.status ?? null, settlement_created_at: epoch(bt?.created),
       metadata: { refunded_minor: refundTotal, disputed: charge.disputed === true, source: "charge",
         stripe_description: charge.description ?? null, payment_intent_description: intent?.description ?? null,
         stripe_metadata: { charge: charge.metadata ?? {}, payment_intent: intent?.metadata ?? {} }, ...payoutMetadata(bt) },
+      ...(invoiceCoverage ? { membership_coverage_evidence: invoiceCoverage } : {}),
     });
   }
   for (const intent of snapshot.paymentIntents.data) {
@@ -262,6 +291,11 @@ export async function retrieveStripeFinancialSnapshot(
     safeRead<StripeBalanceTransactionRow>("balance_transactions", "/balance_transactions"),
     safeRead<StripePayoutRow>("payouts", "/payouts"),
   ]);
+  // Invoice reads enrich exact recurring coverage periods. A missing invoice
+  // permission must never block the ordinary finance history import.
+  let invoices: StripePagedRead<StripeInvoiceRow> | undefined;
+  try { invoices = await readAll<StripeInvoiceRow>(account, "/invoices", fetcher); }
+  catch { invoices = undefined; }
   const fallback = <T,>(): StripePagedRead<T> => ({ data: [], pages: 0, complete: false });
   let settledBalanceTransactions = balanceTransactions.value;
   let payoutReadError: StripeSubscriptionSnapshot["error"] = null;
@@ -294,6 +328,7 @@ export async function retrieveStripeFinancialSnapshot(
     disputes: disputes.value ?? fallback<StripeDisputeRow>(),
     balanceTransactions: settledBalanceTransactions ?? fallback<StripeBalanceTransactionRow>(),
     payouts: payouts.value ?? fallback<StripePayoutRow>(),
+    invoices,
     error: customers.error ?? paymentIntents.error ?? charges.error ?? refunds.error ?? disputes.error ?? balanceTransactions.error ?? payouts.error ?? payoutReadError,
   };
 }

@@ -377,7 +377,7 @@ export async function importStripeFinancialHistoryAction(input: { organisationId
     return [await retrieveStripeFinancialSnapshot(account)];
   }));
   const admin = adminSupabase();
-  const results: Array<{ account: StripeSubscriptionAccount; records: number; inserted: number; updated: number; unchanged: number; linked: number; unallocated: number; deduplicated: number; failed: number; error?: string; failedRecords?: Array<{ reference: string; code: string; message: string }> }> = [];
+  const results: Array<{ account: StripeSubscriptionAccount; records: number; inserted: number; updated: number; unchanged: number; linked: number; unallocated: number; deduplicated: number; failed: number; coverageAllocated?: number; coverageNeedsReview?: number; coverageReviews?: Array<{ reference: string; reason: string; candidateMembershipIds: string[] }>; error?: string; failedRecords?: Array<{ reference: string; code: string; message: string }> }> = [];
   for (const [index, account] of accounts.entries()) {
     const snapshotResult = snapshots[index];
     if (snapshotResult.status !== "fulfilled") {
@@ -401,6 +401,8 @@ export async function importStripeFinancialHistoryAction(input: { organisationId
     const retryReferences = input.retryReferences ? new Set(input.retryReferences.filter(row => row.account === account).map(row => row.reference)) : null;
     const rows = retryReferences ? allRows.filter(row => retryReferences.has(row.provider_transaction_reference)) : allRows;
     let inserted = 0, updated = 0, unchanged = 0, linked = 0, unallocated = 0, deduplicated = 0, failed = 0;
+    let coverageAllocated = 0, coverageNeedsReview = 0;
+    const coverageReviews: Array<{ reference: string; reason: string; candidateMembershipIds: string[] }> = [];
     const failedRecords: Array<{ reference: string; code: string; message: string }> = [];
     const batches = Array.from({ length: Math.ceil(rows.length / 100) }, (_, batchIndex) => rows.slice(batchIndex * 100, (batchIndex + 1) * 100));
     for (const batch of batches) {
@@ -440,7 +442,40 @@ export async function importStripeFinancialHistoryAction(input: { organisationId
       linked += Number(outcome.linked ?? 0); unallocated += Number(outcome.unallocated ?? 0);
       deduplicated += Number(outcome.deduplicated ?? 0);
     }
-    results.push({ account, records: rows.length, inserted, updated, unchanged, linked, unallocated, deduplicated, failed, ...(failedRecords.length ? { failedRecords } : {}) });
+    for (const row of rows) {
+      const period = row.membership_coverage_evidence;
+      if (!period) continue;
+      const { data: importedPayment, error: paymentLookupError } = await admin.from("club_provider_financial_transactions")
+        .select("id").eq("organisation_id", input.organisationId).eq("provider_type", "stripe")
+        .eq("provider_account_key", account).eq("provider_transaction_reference", row.provider_transaction_reference).maybeSingle();
+      if (paymentLookupError || !importedPayment?.id) {
+        coverageNeedsReview += 1;
+        coverageReviews.push({ reference: row.provider_transaction_reference, reason: "payment_not_found_in_imported_ledger", candidateMembershipIds: [] });
+        continue;
+      }
+      const { data: allocation, error: allocationError } = await admin.rpc("club_allocate_verified_legacy_membership_payment", {
+        p_actor_user_id: user.id, p_organisation_id: input.organisationId,
+        p_provider_transaction_id: importedPayment.id, p_membership_id: null,
+        p_coverage_start_at: period.coverage_start_at, p_coverage_end_at: period.coverage_end_at,
+        p_provider_evidence: { provider_transaction_reference: row.provider_transaction_reference,
+          provider_customer_reference: row.provider_customer_reference, invoice_reference: period.invoice_reference,
+          subscription_reference: period.subscription_reference, billing_reason: period.billing_reason,
+          amount_minor: String(period.amount_minor), currency: period.currency },
+        p_reason: reason,
+      });
+      if (allocationError) {
+        coverageNeedsReview += 1;
+        coverageReviews.push({ reference: row.provider_transaction_reference, reason: allocationError.code ?? "allocation_rejected", candidateMembershipIds: [] });
+      } else if ((allocation as { allocated?: boolean } | null)?.allocated) coverageAllocated += 1;
+      else {
+        coverageNeedsReview += 1;
+        const result = allocation as { reason?: string; candidate_membership_ids?: unknown } | null;
+        coverageReviews.push({ reference: row.provider_transaction_reference, reason: result?.reason ?? "allocation_not_completed",
+          candidateMembershipIds: Array.isArray(result?.candidate_membership_ids) ? result.candidate_membership_ids.filter((id): id is string => typeof id === "string") : [] });
+      }
+    }
+    results.push({ account, records: rows.length, inserted, updated, unchanged, linked, unallocated, deduplicated, failed,
+      coverageAllocated, coverageNeedsReview, ...(coverageReviews.length ? { coverageReviews } : {}), ...(failedRecords.length ? { failedRecords } : {}) });
   }
   return { ok: true as const, accounts: results, changesMade: results.some(row => row.inserted + row.updated > 0) };
 }

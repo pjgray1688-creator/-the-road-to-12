@@ -369,7 +369,7 @@ export async function importGoCardlessFinancialTransactions(input: { organisatio
   const admin = adminSupabase();
   const accounts: GoCardlessAccountKey[] = ["carlton", "rotherham"];
   const snapshots = await Promise.allSettled(accounts.map(account => retrieveGoCardlessAccountResources(account)));
-  const results: Array<{ account: GoCardlessAccountKey; imported: number; updated: number; linked: number; unallocated: number; unchanged: number; failed: number; providerReadFailed?: boolean; failureCode?: string; validationFailures?: Record<string, number> }> = [];
+  const results: Array<{ account: GoCardlessAccountKey; imported: number; updated: number; linked: number; unallocated: number; unchanged: number; failed: number; providerReadFailed?: boolean; failureCode?: string; validationFailures?: Record<string, number>; coverageAllocated?: number; coverageNeedsReview?: number; coverageReviews?: Array<{ reference: string; reason: string; candidateMembershipIds: string[] }> }> = [];
   for (let accountIndex = 0; accountIndex < accounts.length; accountIndex += 1) {
     const account = accounts[accountIndex];
     const snapshotResult = snapshots[accountIndex];
@@ -378,7 +378,7 @@ export async function importGoCardlessFinancialTransactions(input: { organisatio
         providerReadFailed: true, failureCode: snapshotResult.reason instanceof GoCardlessAccountReadError ? "PROVIDER_READ_FAILED" : "PROVIDER_UNAVAILABLE" });
       continue;
     }
-    const prepared = prepareGoCardlessFinancialImport(account, snapshotResult.value.resources.payments, snapshotResult.value.resources.mandates);
+    const prepared = prepareGoCardlessFinancialImport(account, snapshotResult.value.resources.payments, snapshotResult.value.resources.mandates, snapshotResult.value.resources.subscriptions);
     const validationFailures = prepared.validationFailures;
     let failed = prepared.failed;
     let failureCode = failed ? "PROVIDER_RECORD_INVALID" : undefined;
@@ -400,8 +400,52 @@ export async function importGoCardlessFinancialTransactions(input: { organisatio
       imported += Number(outcome.imported ?? 0); updated += Number(outcome.updated ?? 0); linked += Number(outcome.linked ?? 0);
       unallocated += Number(outcome.unallocated ?? 0); unchanged += Number(outcome.unchanged ?? 0);
     }
+    let coverageAllocated = 0;
+    let coverageNeedsReview = 0;
+    const coverageReviews: Array<{ reference: string; reason: string; candidateMembershipIds: string[] }> = [];
+    for (const row of rows) {
+      const period = row.membership_coverage_evidence;
+      if (!period) continue;
+      const { data: importedPayment, error: paymentLookupError } = await admin.from("club_provider_financial_transactions")
+        .select("id").eq("organisation_id", input.organisationId).eq("provider_type", "gocardless")
+        .eq("provider_account_key", account).eq("provider_transaction_reference", row.provider_payment_reference).maybeSingle();
+      if (paymentLookupError || !importedPayment?.id) {
+        coverageNeedsReview += 1;
+        coverageReviews.push({ reference: row.provider_payment_reference, reason: "payment_not_found_in_imported_ledger", candidateMembershipIds: [] });
+        continue;
+      }
+      const { data: allocation, error: allocationError } = await admin.rpc("club_allocate_verified_legacy_membership_payment", {
+        p_actor_user_id: user.id,
+        p_organisation_id: input.organisationId,
+        p_provider_transaction_id: importedPayment.id,
+        p_membership_id: null,
+        p_coverage_start_at: period.coverage_start_at,
+        p_coverage_end_at: period.coverage_end_at,
+        p_provider_evidence: {
+          provider_transaction_reference: row.provider_payment_reference,
+          provider_customer_reference: row.provider_customer_reference,
+          provider_subscription_reference: period.subscription_reference,
+          mandate_reference: row.provider_mandate_reference,
+          amount_minor: String(row.amount_minor), currency: row.currency,
+        },
+        p_reason: reason,
+      });
+      if (allocationError) {
+        coverageNeedsReview += 1;
+        coverageReviews.push({ reference: row.provider_payment_reference, reason: allocationError.code ?? "allocation_rejected", candidateMembershipIds: [] });
+        continue;
+      }
+      if ((allocation as { allocated?: boolean } | null)?.allocated) coverageAllocated += 1;
+      else {
+        coverageNeedsReview += 1;
+        const result = allocation as { reason?: string; candidate_membership_ids?: unknown } | null;
+        coverageReviews.push({ reference: row.provider_payment_reference, reason: result?.reason ?? "allocation_not_completed",
+          candidateMembershipIds: Array.isArray(result?.candidate_membership_ids) ? result.candidate_membership_ids.filter((id): id is string => typeof id === "string") : [] });
+      }
+    }
     results.push({ account, imported, updated, linked, unallocated, unchanged, failed,
-      ...(failureCode ? { failureCode } : {}), ...(failed ? { validationFailures } : {}) });
+      ...(failureCode ? { failureCode } : {}), ...(failed ? { validationFailures } : {}), coverageAllocated, coverageNeedsReview,
+      ...(coverageReviews.length ? { coverageReviews } : {}) });
   }
   return { ok: true as const, accounts: results, changesMade: results.some(row => row.imported > 0) };
 }

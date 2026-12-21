@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { approveStripeCustomerIdentityAction, approveStripeCustomerIdentityBatchAction, importStripeFinancialHistoryAction, readStripeCustomerMatchingAction, readStripeMembershipReconciliationAction } from "@/app/club/payments/stripe-reconciliation/actions";
 import { stripeApprovalBatches } from "@/lib/stripe-customer-matching";
+import { LegacyMembershipCoverageReview } from "@/components/legacy-membership-coverage-review";
 
 type Result = Awaited<ReturnType<typeof readStripeMembershipReconciliationAction>>;
 const money = (amount: number | null, currency: string | null) => amount == null || !currency ? "Amount unavailable" : new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(amount / 100);
@@ -53,6 +54,8 @@ export function StripeMembershipReconciliationPanel({ organisationId }: { organi
         {account.error ? <p role="alert">Import paused: {account.error}</p> : <div className="club-list" aria-label={`${account.account} import counters`}>
           {[["Provider events",account.records],["Added",account.inserted],["Updated",account.updated],["Unchanged",account.unchanged],["Already represented in R12",account.deduplicated],["Allocated to customer",account.linked],["Awaiting matching",account.unallocated],["Failed",account.failed]].map(([label,value])=><div className="club-detail-row" key={label}><span>{label}</span><strong>{value}</strong></div>)}
         </div>}
+        {account.coverageNeedsReview ? <details><summary>Membership coverage held for review ({account.coverageNeedsReview})</summary><p>Verify the exact member, household payer, historical amount and billing period before allocating coverage.</p>{account.coverageReviews?.map(row => <article className="club-detail-row" key={row.reference}><span><strong>{row.reference}</strong><small>{row.reason}</small></span>{row.candidateMembershipIds.length ? <LegacyMembershipCoverageReview organisationId={organisationId} provider="stripe" account={account.account} transactionReference={row.reference} reason={importReason}/> : <small>Resolve the exact provider customer identity or historical contract evidence, then import again. No membership was changed.</small>}</article>)}</details> : null}
+        {account.coverageAllocated ? <p role="status">Membership paid-through dates and linked household entitlements updated for {account.coverageAllocated} verified recurring payment(s).</p> : null}
         {account.failedRecords?.length ? <details><summary>Failures ({account.failedRecords.length})</summary><ul>{account.failedRecords.map(row=><li key={row.reference}><strong>{row.reference}</strong> · {row.message} <code>{row.code}</code></li>)}</ul><button type="button" className="secondary" disabled={pending || importReason.trim().length < 10} onClick={() => startTransition(async () => setImportResult(await importStripeFinancialHistoryAction({ organisationId, reason: importReason, retryReferences: account.failedRecords!.map(row => ({ account: account.account, reference: row.reference })) })))}>{pending ? "Retrying failed events…" : "Retry failed events"}</button></details> : null}
       </article>)}</div> : null}
     </details>
