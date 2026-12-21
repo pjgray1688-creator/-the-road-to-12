@@ -14,7 +14,7 @@ export default async function MemberHubPage({ searchParams }: { searchParams?: P
   const membershipLinked = params?.membershipLinked === "1";
   const membershipLinkIssue = params?.membershipLinkIssue === "1";
   const { client: supabase, user, error: authError } = await getServerUser();
-  if (!user && authError && classifyLoadFailure(authError) !== "unavailable") return <MemberHub data={[]} loadIssue={classifyLoadFailure(authError)}/>;
+  if (!user && authError) return <MemberHub data={[]} loadIssue={classifyLoadFailure(authError)}/>;
   if (!user) redirect("/account?mode=signIn&next=%2Fmember-hub");
   if (hasPlayReviewerEntitlement(user)) return <MemberHub data={reviewerMemberHubData()} demoMode />;
   await autoLinkVerifiedMadhouseMember(supabase, undefined, user);
