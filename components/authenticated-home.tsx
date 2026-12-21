@@ -22,8 +22,17 @@ export function AuthenticatedHome() {
       setStorageUserId(id); setUserId(id); setState(authHomeStateForUser(id));
     };
     timeout = window.setTimeout(() => { if (alive && !settled) setState("error"); }, 12_000);
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => finish(session?.user.id ?? null));
-    void supabase.auth.getSession().then(({ data }) => { if (!settled) finish(data.session?.user.id ?? null); }).catch(() => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      // Do not mistake an unauthenticated initial read (which can precede a
+      // cookie-backed session restoration) for an explicit sign-out.
+      if (event === "INITIAL_SESSION" && !session) return;
+      finish(session?.user.id ?? null);
+    });
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (settled) return;
+      if (error) { settled = true; if (timeout !== undefined) window.clearTimeout(timeout); setState("error"); return; }
+      finish(data.session?.user.id ?? null);
+    }).catch(() => {
       if (alive && !settled) { settled = true; if (timeout !== undefined) window.clearTimeout(timeout); setState("error"); }
     });
     return () => { alive = false; if (timeout !== undefined) window.clearTimeout(timeout); listener.subscription.unsubscribe(); };

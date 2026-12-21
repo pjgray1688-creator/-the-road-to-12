@@ -38,9 +38,12 @@ export async function proxy(request: NextRequest) {
   const needsVerifiedIdentity = (isClubRequest && pathname !== "/club/privacy")
     || (isCoachRequest && pathname !== "/coach/privacy")
     || isPasswordChangeRequiredRoute(pathname);
+  // The homepage also calls auth.getUser() in a Server Component. Refresh its
+  // cookies here first because that component cannot persist rotated tokens.
+  const shouldRefreshAuthSession = pathname === "/" || needsVerifiedIdentity;
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (needsVerifiedIdentity && hasSupabaseAuthCookie(request) && supabaseUrl && supabaseAnonKey) {
+  if (shouldRefreshAuthSession && hasSupabaseAuthCookie(request) && supabaseUrl && supabaseAnonKey) {
     const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
       cookies: {
         getAll: () => request.cookies.getAll(),
@@ -111,4 +114,4 @@ export async function proxy(request: NextRequest) {
   return finish(redirected);
 }
 
-export const config = { matcher: ["/account/:path*", "/api/:path*", "/member-hub/:path*", "/training/:path*", "/history/:path*", "/nutrition/:path*", "/progress/:path*", "/personal-bests/:path*", "/onboarding/:path*", "/coach/:path*", "/club/:path*", "/glow-zone/:path*"] };
+export const config = { matcher: ["/", "/account/:path*", "/api/:path*", "/member-hub/:path*", "/training/:path*", "/history/:path*", "/nutrition/:path*", "/progress/:path*", "/personal-bests/:path*", "/onboarding/:path*", "/coach/:path*", "/club/:path*", "/glow-zone/:path*"] };
