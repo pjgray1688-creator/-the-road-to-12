@@ -9,21 +9,21 @@ import { resolveOrganisationTheme, type ClubProduct } from "../lib/club";
 type Result = { data: unknown; error: { code?: string; message?: string } | null };
 type RpcCall = { name: string; args: Record<string, unknown> };
 
-function query(result: Result) {
+function query(result: Result, tableName: string, queryCalls: string[]) {
   const chain: Record<string, unknown> = {};
-  for (const method of ["select", "eq", "is", "order", "range", "maybeSingle"]) chain[method] = () => chain;
+  for (const method of ["select", "eq", "is", "order", "range", "maybeSingle", "or", "limit"]) chain[method] = (...args: unknown[]) => { queryCalls.push(`${tableName}.${method}(${args.map(String).join(",")})`); return chain; };
   chain.then = (resolve: (value: Result) => unknown, reject: (reason: unknown) => unknown) => Promise.resolve(result).then(resolve, reject);
   return chain;
 }
 
 function fakeClient(options: { tables?: Record<string, Result[]>; rpcs?: Record<string, Result>; authUserId?: string | null } = {}) {
-  const tableCalls: string[] = []; const rpcCalls: RpcCall[] = [];
+  const tableCalls: string[] = []; const queryCalls: string[] = []; const rpcCalls: RpcCall[] = [];
   const client = {
-    from(name: string) { tableCalls.push(name); const result = options.tables?.[name]?.shift() ?? { data: [], error: null }; return query(result); },
+    from(name: string) { tableCalls.push(name); const result = options.tables?.[name]?.shift() ?? { data: [], error: null }; return query(result, name, queryCalls); },
     async rpc(name: string, args: Record<string, unknown>) { rpcCalls.push({ name, args }); return options.rpcs?.[name] ?? { data: null, error: null }; },
     auth: { async getUser() { return { data: { user: options.authUserId ? { id: options.authUserId } : null }, error: null }; } },
   } as unknown as SupabaseClient;
-  return { client, tableCalls, rpcCalls };
+  return { client, tableCalls, queryCalls, rpcCalls };
 }
 
 const productRow = { id: "product-1", organisation_id: "org-1", name: "Golden Ticket", kind: "membership", price_minor: 50000, currency: "GBP", billing: "one_off", duration_days: null, sellable: true, archived_at: null };
@@ -60,6 +60,39 @@ test("Club identity resolver maps authorised account profile data without exposi
   assert.deepEqual(identity, { userId: "user-1", displayName: "Peter Gray", email: "peter@example.com" });
   assert.equal(fake.rpcCalls[0].name, "club_resolve_member_identity");
   assert.equal(fake.tableCalls.length, 0);
+});
+
+test("profile reads fetch one organisation scoped customer and only the display fields needed for household choices", async () => {
+  const fake = fakeClient({ tables: {
+    club_customers: [
+      { data: { id: "customer-1", organisation_id: "org-1", user_id: null, display_name: "Unlinked member", email: "member@example.test", phone: "01234", status: "customer", created_at: "2026-01-01", updated_at: "2026-01-01" }, error: null },
+      { data: [{ id: "customer-1", display_name: "Unlinked member" }], error: null },
+    ],
+  } });
+  const repository = new SupabaseClubRepository(fake.client);
+  assert.equal((await repository.getCustomer("org-1", "customer-1"))?.displayName, "Unlinked member");
+  assert.deepEqual(await repository.listCustomerChoices("org-1"), [{ id: "customer-1", displayName: "Unlinked member" }]);
+  assert.ok(fake.queryCalls.includes("club_customers.eq(organisation_id,org-1)"));
+  assert.ok(fake.queryCalls.includes("club_customers.eq(id,customer-1)"));
+  assert.ok(fake.queryCalls.includes("club_customers.select(id,display_name)"));
+});
+
+test("member order history uses organisation and member identity filters in the database query", async () => {
+  const fake = fakeClient();
+  assert.deepEqual(await new SupabaseClubRepository(fake.client).listOrdersForMember("org-1", "customer-1", "user-1"), []);
+  assert.ok(fake.queryCalls.includes("club_orders.eq(organisation_id,org-1)"));
+  assert.ok(fake.queryCalls.includes("club_orders.or(user_id.eq.user-1,customer_id.eq.customer-1)"));
+  assert.ok(fake.queryCalls.includes("club_orders.limit(5)"));
+});
+
+test("member profiles use the targeted customer lookup and recent member-order query", () => {
+  const memberProfile = readFileSync("app/club/members/[userId]/page.tsx", "utf8");
+  const customerProfile = readFileSync("app/club/members/customer/[customerId]/page.tsx", "utf8");
+  assert.match(memberProfile, /listOrdersForMember\(context\.organisation\.id, customer\?\.id, member\.userId\)/);
+  assert.match(memberProfile, /listCustomerChoices\(context\.organisation\.id\)/);
+  assert.doesNotMatch(memberProfile, /repository\.listOrders\(/);
+  assert.match(customerProfile, /getCustomer\(context\.organisation\.id, decodeURIComponent\(route\.customerId\)\)/);
+  assert.match(customerProfile, /listOrdersForMember\(context\.organisation\.id, customer\.id, customer\.userId\)/);
 });
 
 test("Member Hub uses the authenticated operational profile identity without a redundant staff-only identity RPC", async () => {

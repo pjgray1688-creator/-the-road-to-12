@@ -30,7 +30,7 @@ test("member address is separately capability-gated and emergency access is scop
   assert.match(sql, /where id=p_customer_id and organisation_id=p_organisation_id/);
   assert.match(sql, /member\.emergency_contact_viewed/);
   assert.match(contactPage, /club_get_member_emergency_contact/);
-  assert.match(contactPage, /hasCapability\(context\.organisation\.id, user\.id, "members\.view"\)/);
+  assert.match(contactPage, /Promise\.resolve\(context\.navigation\.members\)/);
   assert.match(contactActions, /club_update_member_contact_secure/);
 });
 

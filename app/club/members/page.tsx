@@ -14,7 +14,7 @@ export default async function ClubMembersPage({ searchParams }: { searchParams?:
   if (!user) redirect("/account?app=club&mode=signIn&next=%2Fclub%2Fmembers");
   const params = await searchParams;
   const context = await resolveClubOperationalContext(supabase, user.id, params?.org);
-  if (!context || !(await context.repository.hasCapability(context.organisation.id, user.id, "members.view"))) return <AppShell className="module-page club-page"><PageHeader title="Members" /><EmptyState title="Member access required">Choose an authorised Club organisation.</EmptyState><AppNav /></AppShell>;
+  if (!context || !context.navigation.members) return <AppShell className="module-page club-page"><PageHeader title="Members" /><EmptyState title="Member access required">Choose an authorised Club organisation.</EmptyState><AppNav /></AppShell>;
   const [members, customers, products, locations, canAssign, canExtendGrace, canReviewPayments] = await Promise.all([
     context.repository.listMemberSummaries(context.organisation.id),
     context.repository.listCustomers(context.organisation.id),
@@ -39,12 +39,13 @@ export default async function ClubMembersPage({ searchParams }: { searchParams?:
     credentialIssued: typeof row.credential_issued === "boolean" ? row.credential_issued : undefined,
     accessEligible: typeof row.access_eligible === "boolean" ? row.access_eligible : undefined,
   }] as const] : []));
+  const customerById = new Map(customers.map(customer => [customer.id, customer]));
   const unlinkedMembershipCustomers = !unlinkedMembershipError && Array.isArray(unlinkedMembershipData)
     ? unlinkedMembershipData.flatMap((value: unknown) => {
       if (!value || typeof value !== "object") return [];
       const row = value as Record<string, unknown>;
       if (typeof row.id !== "string" || typeof row.display_name !== "string") return [];
-      const customer = customers.find(item => item.id === row.id);
+      const customer = customerById.get(row.id);
       const home = row.home_location && typeof row.home_location === "object" ? row.home_location as Record<string, unknown> : {};
       const savedHome = typeof home.id === "string" && typeof home.name === "string" ? { id: home.id, name: home.name } : locations.find(location => location.id === customer?.preferredLocationId);
       const facts = accessFactsByCustomer.get(row.id);
@@ -67,7 +68,6 @@ export default async function ClubMembersPage({ searchParams }: { searchParams?:
   const billingRows = !billingAttentionResult.error && Array.isArray(billingAttentionResult.data) ? billingAttentionResult.data as Array<{ user_id?: string; state?: string }> : [];
   const arrearsUserIds = [...new Set(billingRows.filter(row => ["failed", "grace", "overdue", "retry_scheduled"].includes(String(row.state))).map(row => String(row.user_id ?? "")).filter(Boolean))];
   const billingStatusAvailable = !billingAttentionResult.error && Array.isArray(billingAttentionResult.data);
-  const customerById = new Map(customers.map(customer => [customer.id, customer]));
   const directoryMembers = members.map(member => {
     const facts = member.customerId ? accessFactsByCustomer.get(member.customerId) : undefined;
     return { ...member, phone: member.customerId ? customerById.get(member.customerId)?.phone : undefined,

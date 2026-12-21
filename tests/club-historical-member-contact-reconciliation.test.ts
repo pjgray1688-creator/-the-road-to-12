@@ -50,10 +50,10 @@ test("Members directory falls back to permission-scoped stored customer contacts
   assert.match(membersPage, /listCustomers\(context\.organisation\.id\)/);
 });
 
-test("customer profiles show telephone and require members.view capability", () => {
+test("customer profiles reuse the cached members.view capability and show telephone", () => {
   const profile = readFileSync("app/club/members/customer/[customerId]/page.tsx", "utf8");
   const layout = readFileSync("components/club-member-profile-layout.tsx", "utf8");
-  assert.match(profile, /hasCapability\(context\.organisation\.id, user\.id, "members\.view"\)/);
+  assert.match(profile, /!context\.navigation\.members/);
   assert.match(profile, /\.\.\.\(customer\.phone \? \{ phone: customer\.phone \} : \{\}\)/);
   assert.match(layout, /contact\?\.phone \|\| profile\.customer\?\.phone/);
 });
