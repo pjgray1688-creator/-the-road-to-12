@@ -25,7 +25,8 @@ test("existing signup, password recovery and callback destination handling remai
   assert.match(account, /auth\.signUp\(/);
   assert.match(account, /resetPasswordForEmail\(/);
   assert.match(account, /SocialAuthButtons app=\{authApp\} next=\{next\}/);
-  assert.match(callback, /window\.location\.replace\(next\)/);
+  assert.match(callback, /const destination = memberLinkReturnTo\(next, membershipLinkState\)/);
+  assert.match(callback, /window\.location\.replace\(destination\)/);
   assert.match(callback, /user_metadata/);
   assert.match(callback, /const profileMetadata: Record<string, string>/);
   assert.doesNotMatch(callback, /data:\s*\{\s*\.\.\.metadata/);

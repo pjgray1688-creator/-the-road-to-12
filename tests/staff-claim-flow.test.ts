@@ -21,7 +21,8 @@ test("staff claim destination preserves the exact grant through signup and the S
   assert.match(claim, /mode=signIn&next=/);
   assert.match(account, /emailRedirectTo: authCallbackUrl\(appBaseUrl, context\.next, context\.app\)/);
   assert.match(read("app/auth/callback/page.tsx"), /authDestination/);
-  assert.match(callback, /window\.location\.replace\(next\)/);
+  assert.match(callback, /const destination = memberLinkReturnTo\(next, membershipLinkState\)/);
+  assert.match(callback, /window\.location\.replace\(destination\)/);
   assert.equal(safeInternalReturnTo("https://evil.example/"), undefined);
 });
 
@@ -36,8 +37,8 @@ test("new-account verification is explicit, resend keeps the original safe desti
   assert.match(verifyPage, /authDestination\(params, true\)/);
 });
 
-test("sign-in returns to its requested destination without forcing optional programme onboarding", () => {
-  assert.match(account, /if \(authMode === "signUp"\)[\s\S]*?window\.location\.replace\(authVerificationHref\(context\.app, context\.next, email\)\);[\s\S]*?return;[\s\S]*?continueToAuthDestination\(context\.next\);/);
+test("sign-in returns through canonical verified-member linking without forcing optional programme onboarding", () => {
+  assert.match(account, /if \(authMode === "signUp"\)[\s\S]*?window\.location\.replace\(authVerificationHref\(context\.app, context\.next, email\)\);[\s\S]*?return;[\s\S]*?continueToAuthDestination\(memberLinkReturnTo\(context\.next, membershipLinkState\)\);/);
   assert.doesNotMatch(account, /authMode === "signIn"[^;]*router\.replace\("\/onboarding"\)/);
 });
 
