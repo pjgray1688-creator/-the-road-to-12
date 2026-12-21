@@ -190,3 +190,4 @@ supabase/migrations/2026-12-15-madhouse-price-match-workflow.sql
 supabase/migrations/2026-12-16-madhouse-active-sports-cycle-exceptions.sql
 supabase/migrations/2026-12-17-madhouse-active-sports-exception-acknowledgement.sql
 supabase/migrations/2026-12-20-madhouse-auto-link-verified-membership.sql
+supabase/migrations/2027-03-30-madhouse-verified-personal-email-household-override.sql
