@@ -17,6 +17,8 @@ const reportsPage = read("../app/club/classes/reports/page.tsx");
 
 test("global member search has one outside label and submits to the existing members route", () => {
   assert.match(shell, /<label htmlFor="club-global-search">Search members<\/label><form[^>]+action="\/club\/members"/);
+  assert.match(shell, /\{access\.members \? <div className=\{styles\.searchControl\}/);
+  assert.doesNotMatch(shell, /access\.members && !pathname\.startsWith\("\/club\/members"\)/);
   assert.match(shell, /placeholder="Name or email…"/);
   assert.doesNotMatch(shell, /<Icon name="members" \/><span className=\{styles\.searchLabel\}/);
   assert.match(shellCss, /\.searchControl > label/);
