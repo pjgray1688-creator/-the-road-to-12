@@ -192,3 +192,4 @@ supabase/migrations/2026-12-17-madhouse-active-sports-exception-acknowledgement.
 supabase/migrations/2026-12-20-madhouse-auto-link-verified-membership.sql
 supabase/migrations/2026-12-21-00-madhouse-stripe-arrangement-binding-compat.sql
 supabase/migrations/2026-12-21-01-club-membership-edit-and-family-setup.sql
+supabase/migrations/2026-12-21-madhouse-expired-coverage-alerts.sql

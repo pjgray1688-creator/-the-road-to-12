@@ -6,6 +6,7 @@ set local statement_timeout='30s';
 do $migration$
 declare
   v_def text;
+  v_first_ended_predicate integer;
   v_start integer;
   v_finish integer;
   v_old text;
@@ -20,10 +21,10 @@ declare
           and ((h.customer_id is not null and h.customer_id=c.id) or (h.user_id is not null and h.user_id=c.user_id))
         join public.club_memberships m on m.id=h.membership_id and m.organisation_id=h.organisation_id
         join public.club_products p on p.id=m.product_id and p.organisation_id=m.organisation_id
-        where c.organisation_id=p_organisation_id
+        where c.organisation_id=p_organisation_id and p.kind='membership'
           and lower(coalesce(p.billing,''))='recurring'
           and coalesce(p.duration_days,0) not in (1,7)
-          and m.status in ('active','expired','lapsed')
+          and m.status in ('active','expired','lapsed') and m.ended_at is null
           and m.ends_at is not null and m.ends_at<=now() and m.ends_at>=now()-interval '30 days'
           and not exists (
             select 1 from public.club_membership_holders vh
@@ -31,8 +32,9 @@ declare
             join public.club_products vp on vp.id=vm.product_id and vp.organisation_id=vm.organisation_id
             where vh.organisation_id=c.organisation_id
               and ((vh.customer_id is not null and vh.customer_id=c.id) or (vh.user_id is not null and vh.user_id=c.user_id))
-              and vm.status='active' and vm.starts_at<=now() and (vm.ends_at is null or vm.ends_at>now())
-              and lower(coalesce(vp.billing,''))='recurring'
+              and vp.kind='membership'
+              and vm.status='active' and vm.ended_at is null and vm.starts_at<=now()
+              and (vp.is_lifetime or vm.ends_at is null or vm.ends_at>now())
               and coalesce(vp.duration_days,0) not in (1,7)
           )
           and ((c.preferred_location_id is null and public.club_has_active_role(p_organisation_id,array['owner','gym_admin']))
@@ -53,7 +55,8 @@ declare
           and ((h.customer_id is not null and h.customer_id=c.id) or (h.user_id is not null and h.user_id=c.user_id))
         join public.club_memberships m on m.id=h.membership_id and m.organisation_id=h.organisation_id
         join public.club_products p on p.id=m.product_id and p.organisation_id=m.organisation_id
-        where c.organisation_id=p_organisation_id and m.status in ('active','expired','lapsed')
+        where c.organisation_id=p_organisation_id and p.kind='membership'
+          and m.status in ('active','expired','lapsed') and m.ended_at is null
           and m.ends_at is not null and m.ends_at<=now() and m.ends_at>=now()-interval '30 days'
           and (p.duration_days in (1,7) or lower(coalesce(p.billing,'')) in ('day_pass','week_pass'))
           and ((c.preferred_location_id is null and public.club_has_active_role(p_organisation_id,array['owner','gym_admin']))
@@ -69,6 +72,7 @@ begin
     raise exception 'Installed operations dashboard is missing';
   end if;
   v_def:=pg_get_functiondef('public.club_get_madhouse_operations_dashboard(uuid)'::regprocedure);
+  v_first_ended_predicate:=strpos(v_def,'m.ended_at is null');
   if position('o.next_due_at>=now()-interval ''7 days'' and o.next_due_at<=now()' in v_def)=0
      or position('m.ends_at>=now()-interval ''30 days''' in v_def)=0
      or position('club_location_authorized(p_organisation_id,permitted_location.id)' in v_def)=0 then
@@ -82,7 +86,12 @@ begin
   v_old:=substr(v_def,v_start,v_finish-v_start);
   v_def:=overlay(v_def placing v_new from v_start for length(v_old));
   execute v_def;
-  if position('expired_passes' in pg_get_functiondef('public.club_get_madhouse_operations_dashboard(uuid)'::regprocedure))=0
+  v_def:=pg_get_functiondef('public.club_get_madhouse_operations_dashboard(uuid)'::regprocedure);
+  if position('expired_passes' in v_def)=0
+     or position('vp.kind=''membership''' in v_def)=0
+     or position('vp.is_lifetime or vm.ends_at is null or vm.ends_at>now()' in v_def)=0
+     or v_first_ended_predicate=0
+     or strpos(substr(v_def,v_first_ended_predicate+1),'m.ended_at is null')=0
      or not has_function_privilege('authenticated','public.club_get_madhouse_operations_dashboard(uuid)','execute')
      or has_function_privilege('anon','public.club_get_madhouse_operations_dashboard(uuid)','execute') then
     raise exception 'Expiry function postflight failed';

@@ -5,17 +5,23 @@ set local statement_timeout='30s';
 do $register$
 declare
   v_name constant text:='supabase/migrations/2026-12-21-madhouse-expired-coverage-alerts.sql';
-  v_checksum constant text:='bcac7a9bb99d30e92bcbda67a8570e30a3d5f86311192a8ccce2ddcfcf683542';
+  v_checksum constant text:='fcf7de3ba47d328319a98cd2abc1b457daf53e07e3777969eb23d7e7e448269e';
   v_existing text;
   v_def text;
+  v_first_ended_predicate integer;
 begin
   if to_regclass('public.r12_schema_migrations') is null
      or to_regprocedure('public.club_get_madhouse_operations_dashboard(uuid)') is null then
     raise exception 'Dashboard function or migration ledger is missing';
   end if;
   v_def:=pg_get_functiondef('public.club_get_madhouse_operations_dashboard(uuid)'::regprocedure);
+  v_first_ended_predicate:=strpos(v_def,'m.ended_at is null');
   if position('expired_passes' in v_def)=0
-     or position('vm.status=''active'' and vm.starts_at<=now() and (vm.ends_at is null or vm.ends_at>now())' in v_def)=0
+     or position('vp.kind=''membership''' in v_def)=0
+     or position('vm.status=''active'' and vm.ended_at is null and vm.starts_at<=now()' in v_def)=0
+     or position('vp.is_lifetime or vm.ends_at is null or vm.ends_at>now()' in v_def)=0
+     or v_first_ended_predicate=0
+     or strpos(substr(v_def,v_first_ended_predicate+1),'m.ended_at is null')=0
      or position('m.ends_at>=now()-interval ''30 days''' in v_def)=0
      or position('club_location_authorized(p_organisation_id,permitted_location.id)' in v_def)=0
      or not has_function_privilege('authenticated','public.club_get_madhouse_operations_dashboard(uuid)','execute')
