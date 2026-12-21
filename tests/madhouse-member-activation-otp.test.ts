@@ -13,6 +13,7 @@ const accountPage = readFileSync("app/account/page.tsx", "utf8");
 const memberHub = readFileSync("app/member-hub/page.tsx", "utf8");
 const activationCss = readFileSync("components/member-activation-claim.module.css", "utf8");
 const migration = readFileSync("supabase/migrations/2026-12-20-madhouse-auto-link-verified-membership.sql", "utf8");
+const appleMigration = readFileSync("supabase/migrations/2026-12-21-madhouse-apple-invitation-claims.sql", "utf8");
 
 test("an issued invitation is validated by its stored token hash even after the signing secret rotates", () => {
   const invitationId = "d7d19286-9eec-4bb5-b7bf-1df5df2ebc09";
@@ -64,7 +65,19 @@ test("automatic and invitation linking share the canonical claimant and preserve
   assert.match(migration, /club_claim_existing_member\(v_org\.id,v_customer\.id\)/);
   assert.match(migration, /club_auto_link_verified_imported_member\(\);/);
   assert.match(migration, /club_list_my_memberships\(\)[\s\S]*club_auto_link_verified_imported_member\(\)/);
-  assert.match(actions, /user\.email\?\.trim\(\)\.toLowerCase\(\) !== invitation\.email/);
+  assert.match(actions, /club_redeem_madhouse_member_activation_invitation/);
+  assert.doesNotMatch(actions, /user\.email\?\.trim\(\)\.toLowerCase\(\) !== invitation\.email/);
+});
+
+test("Apple private relay invitation claims require a valid token, exact invited name, verified session and no account or household conflict", () => {
+  assert.match(appleMigration, /i\.token_hash is distinct from lower\(p_token_hash\)/);
+  assert.match(appleMigration, /email_confirmed_at/);
+  assert.match(appleMigration, /v_name is null/);
+  assert.match(appleMigration, /club_madhouse_invitation_claim_proofs/);
+  assert.match(appleMigration, /Shared or ambiguous legacy identity requires staff verification/);
+  assert.match(appleMigration, /Account is already linked to another member/);
+  assert.match(appleMigration, /member\.activation_invitation_redeemed/);
+  assert.doesNotMatch(appleMigration, /set email\s*=|set display_name\s*=/i);
 });
 
 test("linking does not create another membership, payment arrangement, charge or physical credential", () => {

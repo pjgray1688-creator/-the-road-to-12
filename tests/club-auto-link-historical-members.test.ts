@@ -5,6 +5,7 @@ import { autoLinkVerifiedMadhouseMember, memberLinkReturnTo } from "../lib/madho
 
 const root = process.cwd();
 const migration = readFileSync(`${root}/supabase/migrations/2026-11-19-club-auto-link-verified-imported-members.sql`, "utf8");
+const recoveryMigration = readFileSync(`${root}/supabase/migrations/2026-12-21-madhouse-member-link-recovery.sql`, "utf8");
 const memberHub = readFileSync(`${root}/app/member-hub/page.tsx`, "utf8");
 const joinPage = readFileSync(`${root}/app/join/[clubSlug]/page.tsx`, "utf8");
 const claimPage = readFileSync(`${root}/app/member-hub/link/page.tsx`, "utf8");
@@ -100,6 +101,16 @@ test("auto-linking is tenant specific, preserves existing customer fields, and i
   assert.match(memberHub, /autoLinkVerifiedMadhouseMember[\s\S]*club_list_my_memberships/);
   assert.match(memberHub, /getMemberOperationalProfile/);
   assert.match(memberHub, /club_list_my_memberships/);
+});
+
+test("linking RPC failures remain observable and the membership-list override invokes canonical recovery", async () => {
+  const client = { rpc: async () => ({ data: null, error: { code: "42501", message: "policy denied" } }) };
+  assert.equal(await autoLinkVerifiedMadhouseMember(client, undefined, { email_confirmed_at: "2026-12-21T10:00:00Z" }), "link_failed");
+  assert.match(recoveryMigration, /v_link_result:=public\.club_auto_link_verified_imported_member\(\)/);
+  assert.match(recoveryMigration, /grant execute on function public\.club_list_my_memberships\(\) to authenticated/);
+  assert.match(recoveryMigration, /has_function_privilege\('anon'.*club_list_my_memberships/);
+  assert.match(recoveryMigration, /club_imported_member_email_is_ambiguous/);
+  assert.doesNotMatch(recoveryMigration, /set email\s*=|set phone\s*=|set display_name\s*=/i);
 });
 
 test("health declarations remain unpublished by default, versioned, auditable and enforced server-side when required", () => {

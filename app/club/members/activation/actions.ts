@@ -116,16 +116,18 @@ export async function redeemMadhouseMemberInvitationAction(input: { invitationId
     if (!user.email_confirmed_at) return { ok: false as const, state: "email_verification_required" as const };
     const invitation = await currentInvitation(input.invitationId, input.token);
     if (!invitation) return { ok: false as const, state: "not_accepted" as const };
-    if (user.email?.trim().toLowerCase() !== invitation.email) return { ok: false as const, state: "account_mismatch" as const };
     const tokenHash = hashMemberInvitationToken(input.token);
     const { data, error } = await client.rpc("club_redeem_madhouse_member_activation_invitation", { p_invitation_id: input.invitationId, p_token_hash: tokenHash });
-    if (error || !data || typeof data !== "object") return { ok: false as const, state: "not_accepted" as const };
+    if (error || !data || typeof data !== "object") {
+      if (error) console.error("[club-member-invitation] redemption RPC failed", { code: error.code ?? "unknown" });
+      return { ok: false as const, state: "not_accepted" as const };
+    }
     const state = (data as { state?: string }).state;
     if (state === "linked" || state === "already_linked") {
       revalidatePath("/member-hub", "layout");
       return { ok: true as const, state: "linked" as const };
     }
-    return { ok: false as const, state: state === "staff_verification_required" ? "staff_verification_required" as const : "not_accepted" as const };
+    return { ok: false as const, state: state === "staff_verification_required" ? "staff_verification_required" as const : state === "account_mismatch" ? "account_mismatch" as const : "not_accepted" as const };
   } catch {
     return { ok: false as const, state: "not_accepted" as const };
   }

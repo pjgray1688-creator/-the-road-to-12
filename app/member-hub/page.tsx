@@ -9,8 +9,10 @@ import { classifyLoadFailure, safeLoadFailureFields, type LoadFailureKind } from
 import { uniqueMembershipOrganisationRows } from "@/lib/member-hub-view";
 import { MemberLinkedNotice } from "@/components/member-linked-notice";
 
-export default async function MemberHubPage({ searchParams }: { searchParams?: Promise<{ membershipLinked?: string }> }) {
-  const membershipLinked = (await searchParams)?.membershipLinked === "1";
+export default async function MemberHubPage({ searchParams }: { searchParams?: Promise<{ membershipLinked?: string; membershipLinkIssue?: string }> }) {
+  const params = await searchParams;
+  const membershipLinked = params?.membershipLinked === "1";
+  const membershipLinkIssue = params?.membershipLinkIssue === "1";
   const { client: supabase, user, error: authError } = await getServerUser();
   if (!user && authError && classifyLoadFailure(authError) !== "unavailable") return <MemberHub data={[]} loadIssue={classifyLoadFailure(authError)}/>;
   if (!user) redirect("/account?mode=signIn&next=%2Fmember-hub");
@@ -20,7 +22,7 @@ export default async function MemberHubPage({ searchParams }: { searchParams?: P
   if (error) {
     const kind = classifyLoadFailure(error);
     console.error("[member-hub] memberships load failed", safeLoadFailureFields(error));
-    return <MemberHub data={[]} loadIssue={kind}/>;
+    return <MemberHub data={[]} loadIssue={kind} membershipLinkIssue={membershipLinkIssue}/>;
   }
   const memberships = uniqueMembershipOrganisationRows(Array.isArray(data) ? data as Array<Record<string, unknown>> : []);
   const repository = clubRepository(supabase);
@@ -44,5 +46,5 @@ export default async function MemberHubPage({ searchParams }: { searchParams?: P
   }));
   const loaded = results.flatMap(result => result.data ? [result.data] : []);
   const loadIssue = results.find(result => result.issue)?.issue;
-  return <MemberHub data={loaded} loadIssue={loadIssue} membershipLinked={membershipLinked}/>;
+  return <MemberHub data={loaded} loadIssue={loadIssue} membershipLinked={membershipLinked} membershipLinkIssue={membershipLinkIssue}/>;
 }

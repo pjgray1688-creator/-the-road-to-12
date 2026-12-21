@@ -53,7 +53,9 @@ export function AuthCallbackClient({ app, next, oauth = false, providerError }: 
         return;
       }
       setVerified(true);
-      setMessage(`Your email is verified. Continue to ${authApps[app].name}.`);
+      setMessage(membershipLinkState === "link_failed"
+        ? "Your R12 account is verified, but we couldn’t confirm the Madhouse membership link. Continue to the Member Area to retry; if your membership is still missing, contact Madhouse support."
+        : `Your email is verified. Continue to ${authApps[app].name}.`);
       redirectTimer = window.setTimeout(() => window.location.replace(destination), 900);
     });
     return () => { active = false; if (redirectTimer) window.clearTimeout(redirectTimer); };

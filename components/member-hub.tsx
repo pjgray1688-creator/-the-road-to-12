@@ -27,15 +27,17 @@ function Icon({ kind }: { kind: "access" | "shop" | "classes" }) {
   return <svg {...common}><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M7.5 3v4M16.5 3v4M4 9.5h16M8 13h.01M12 13h.01M16 13h.01"/></svg>;
 }
 
-export function MemberHub({ data, demoMode = false, loadIssue, membershipLinked = false }: { data: MemberHubData[]; demoMode?: boolean; loadIssue?: LoadFailureKind; membershipLinked?: boolean }) {
+export function MemberHub({ data, demoMode = false, loadIssue, membershipLinked = false, membershipLinkIssue = false }: { data: MemberHubData[]; demoMode?: boolean; loadIssue?: LoadFailureKind; membershipLinked?: boolean; membershipLinkIssue?: boolean }) {
   if (!data.length && loadIssue) return <AppShell className={`module-page member-hub-page member-area-page ${styles.page}`}><LoadRecovery app="Member Hub" kind={loadIssue} signInHref={loadIssue === "session" ? "/account?mode=signIn&next=%2Fmember-hub" : undefined}/></AppShell>;
   if (!data.length) return <AppShell className={`module-page member-hub-page member-area-page member-hub-unlinked ${styles.page}`}>
     <PageHeader title="Member Area" />
+    {membershipLinkIssue ? <Surface><strong>Your R12 account is verified.</strong><p>We couldn’t confirm the Madhouse membership link. Use Link existing membership to retry, or contact Madhouse support for a review.</p></Surface> : null}
     <Surface className={emptyStyles.panel}><div className={emptyStyles.intro}><Image src="/r12-app-assets/icon-192.png" alt="" width={48} height={48} priority/><div><h2>Connect your gym membership</h2><p>Link an existing membership or explore gyms available to join.</p></div></div><div className={emptyStyles.actions}><Link className={emptyStyles.actionCard} href="/member-hub/link"><strong>Link existing membership</strong><span>Verify the email address held by your gym.</span></Link><Link className={emptyStyles.actionCard} href="/join"><strong>Join a gym</strong><span>See locations and membership options.</span></Link></div></Surface>
   </AppShell>;
 
   return <AppShell className={`module-page member-hub-page member-area-page ${styles.page}`}>
     {membershipLinked ? <MemberLinkedNotice/> : null}
+    {membershipLinkIssue ? <Surface><strong>Your R12 account is verified.</strong><p>We couldn’t confirm the Madhouse membership link. The existing membership has not been changed. Contact Madhouse support if it is missing.</p></Surface> : null}
     {loadIssue ? <LoadRecovery app="Member Hub" kind={loadIssue} signInHref={loadIssue === "session" ? "/account?mode=signIn&next=%2Fmember-hub" : undefined}/> : null}
     {demoMode ? <MemberDemoNotice/> : null}
     {data.map(item => {

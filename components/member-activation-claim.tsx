@@ -90,7 +90,7 @@ export function MemberActivationClaim({ invitationId, userEmail, emailVerified }
     <p className={styles.note}>The invitation ID alone does not identify you. No membership is linked until your account email is verified and matches an unambiguous member record.</p>
   </section>;
   if (state === "staff_review") return <div className={styles.panel} role="alert"><h2>Madhouse staff need to verify your details</h2><p>Your membership has not been changed. Contact the Madhouse team to resolve the identity match.</p></div>;
-  if (state === "account_mismatch") return <div className={styles.panel} role="alert"><h2>Sign in with the invited email address</h2><p>This invitation is for {maskedEmail}. Your currently signed-in account uses a different email.</p><button className={styles.secondary} type="button" onClick={() => void signOutAndRetry()}>Sign out and choose another account</button></div>;
+  if (state === "account_mismatch") return <div className={styles.panel} role="alert"><h2>We couldn’t verify this invitation against your R12 account</h2><p>The invitation is for {maskedEmail}. No membership has been changed. If you used Apple Hide My Email, contact Madhouse staff to verify the account safely.</p><button className={styles.secondary} type="button" onClick={() => void signOutAndRetry()}>Sign out and choose another account</button></div>;
   if (state === "linking") return <div className={styles.panel} aria-busy="true"><p role="status">Connecting your existing membership…</p></div>;
   if (state === "link_error") return <div className={styles.panel} role="alert"><h2>We couldn’t connect your membership yet</h2><p>{message}</p><button className={styles.primary} type="button" onClick={() => setState("ready")}>Try again</button></div>;
 
