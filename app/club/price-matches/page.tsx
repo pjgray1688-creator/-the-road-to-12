@@ -25,5 +25,5 @@ export default async function ClubPriceMatchesPage({ searchParams }: { searchPar
       <ClubPriceMatchDecision organisationId={context.organisation.id} requestId={String(request.id)} competitorTotalMinor={Number(request.competitor_total_minor)} supplierCostMinor={request.supplier_cost_minor == null ? null : Number(request.supplier_cost_minor)}/>
       <details><summary>Audit history</summary>{history.map((event,index)=><p key={index}>{new Date(String(event.created_at)).toLocaleString("en-GB")} · {String(event.actor_email ?? "System")} · {String(event.event_type)}</p>)}</details>
     </article>;
-  }) : <p>No price match requests need review.</p>}</Surface><BackButton href={`/club${q}`}>Back to Club</BackButton><AppNav/></AppShell>;
+  }) : <EmptyState title="No price match requests need review">New requests submitted from the Member Shop will appear here.</EmptyState>}</Surface><BackButton href={`/club${q}`}>Back to Club</BackButton><AppNav/></AppShell>;
 }
