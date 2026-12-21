@@ -13,7 +13,11 @@ const label: Record<string, string> = {
   failed: "Failed — can retry", exception: "Staff verification needed", revoked: "Revoked",
 };
 const reviewExceptionStatuses = new Set(["missing_email", "invalid_email", "shared_or_placeholder", "shared_or_ambiguous_email", "account_link_conflict", "failed", "expired", "exception", "revoked"]);
-function needsStaffReview(row: InvitationRow) { return reviewExceptionStatuses.has(row.state) || reviewExceptionStatuses.has(row.eligibility); }
+const settledInvitationStates = new Set(["queued", "sent", "completed", "already_linked"]);
+function needsStaffReview(row: InvitationRow) {
+  if (settledInvitationStates.has(row.state)) return false;
+  return reviewExceptionStatuses.has(row.state) || reviewExceptionStatuses.has(row.eligibility);
+}
 
 export function ClubMemberActivationInvitations({ organisationId, preview, deliveryReady }: { organisationId: string; preview: Preview; deliveryReady: boolean }) {
   const router = useRouter();
@@ -63,7 +67,7 @@ export function ClubMemberActivationInvitations({ organisationId, preview, deliv
     <div className="madhouse-invitation-toolbar"><label>Search members<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, email or status" /></label><label>Show<select value={filter} onChange={event => setFilter(event.target.value)}><option value="all">All statuses</option><option value="eligible">Ready</option><option value="queued">Queued</option><option value="sent">Sent</option><option value="completed">Completed</option><option value="failed">Failed</option><option value="expired">Expired</option><option value="excluded">Other excluded</option><option value="email">Email needs attention</option><option value="verification">Staff verification needed</option></select></label><span>{visibleRows.length} of {rows.length} members</span></div>
     <div className="madhouse-invitation-table-wrap"><table><thead><tr><th>Member</th><th>Registered email</th><th>Invitation status</th><th>Eligibility / action</th></tr></thead><tbody>
       {visibleRows.map(row => {
-        const state = row.eligibility !== "eligible" ? row.eligibility : row.state;
+        const state = settledInvitationStates.has(row.state) ? row.state : row.eligibility !== "eligible" ? row.eligibility : row.state;
         const reason = row.sendable ? "Ready to invite" : state === "queued" ? "Invitation is queued for delivery." : state === "sent" ? "Invitation has been sent." : state === "missing_email" ? "Add a verified member email address." : ["shared_or_placeholder", "shared_or_ambiguous_email"].includes(state) ? "Resolve the duplicate or shared address with the member." : state === "invalid_email" ? "Correct the member email address." : state === "already_linked" ? "This membership is already linked to an R12 account." : state === "completed" ? "Activation is complete." : state === "expired" ? "Review membership validity before issuing another invitation." : state === "revoked" ? "Invitation was revoked; review the member record." : "Review membership eligibility and account ownership.";
         return <tr key={row.id}><td><strong>{row.display_name}</strong></td><td>{row.masked_email || "Not recorded"}</td><td><span className={`madhouse-invitation-status ${row.sendable ? "is-ready" : ""}`}>{label[row.state] ?? label[row.eligibility] ?? "Staff verification needed"}</span></td><td><span>{reason}</span>{row.sendable && deliveryReady ? <button type="button" className="secondary" disabled={pending} onClick={() => { if (!window.confirm(`Queue one secure activation invitation for ${row.display_name}?`)) return; startTransition(async () => { setMessage(undefined); const result = await sendMadhouseMemberInvitationsAction({ organisationId, customerIds: [row.id] }); if (!result.ok) setMessage(result.error); else { setMessage(result.queued ? `Invitation queued for ${row.display_name}.` : `No new invitation queued for ${row.display_name}; an active invitation may already exist.`); router.refresh(); } }); }}>Send / resend</button> : null}</td></tr>;
       })}

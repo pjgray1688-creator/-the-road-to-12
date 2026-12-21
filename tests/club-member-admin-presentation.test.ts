@@ -27,6 +27,8 @@ test("invitation presentation is searchable and filterable while counting only a
   assert.doesNotMatch(component, /Resolve member record/);
   assert.match(component, /rows\.filter\(needsStaffReview\)/);
   assert.match(component, /reviewExceptionStatuses/);
+  assert.match(component, /settledInvitationStates\.has\(row\.state\)/);
+  assert.match(component, /statusCount\("already_linked"\)/);
   assert.match(component, /Invitation is queued for delivery/);
   assert.match(component, /Add a verified member email address/);
   assert.match(component, /duplicate or shared address/);
