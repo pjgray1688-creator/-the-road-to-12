@@ -12,6 +12,37 @@ test("membership date inputs use the London calendar day, including BST timestam
   assert.equal(membershipEndBoundaryFromPaidThroughDate("2026-10-24"), "2026-10-24T23:00:00.000Z");
 });
 
+test("membership editing saves dates for provider-managed imported records without writing nonexistent columns or changing collection data", () => {
+  const migration = readFileSync("supabase/migrations/2026-12-21-01-club-membership-edit-and-family-setup.sql", "utf8");
+  const updateBody = migration.match(/create or replace function public\.club_update_manual_membership[\s\S]*?\n\$\$;/)?.[0] ?? "";
+  const expiryTrigger = migration.match(/create or replace function public\.club_set_fixed_term_membership_boundary[\s\S]*?\n\$\$;/)?.[0] ?? "";
+  const manager = readFileSync("components/club-membership-manager.tsx", "utf8");
+  const profileCss = readFileSync("components/club-member-profile-layout.module.css", "utf8");
+  assert.ok(updateBody, "the installed membership edit RPC is replaced in the forward migration");
+  assert.match(updateBody, /update public\.club_memberships set product_id=p\.id,status=p_status,starts_at=.*?,ends_at=new_ends\s+where/);
+  assert.doesNotMatch(updateBody, /club_memberships set[^;]*updated_at/i);
+  assert.match(expiryTrigger, /R12_EXPLICIT_LEGACY_EXPIRY_UPDATE_V1/);
+  assert.match(updateBody, /billing_records_preserved',had_billing/);
+  assert.match(updateBody, /update public\.club_membership_shared_contracts set paid_through_date=/);
+  assert.doesNotMatch(updateBody, /update public\.club_membership_billing_arrangements|delete from public\.club_membership_billing_arrangements|insert into public\.club_membership_billing_arrangements/i);
+  assert.match(manager, /You can correct membership validity here\. This does not change the existing provider/);
+  assert.doesNotMatch(manager, /if \(providerManaged\) \{ setMessage\("Provider-managed membership terms can only be changed/);
+  assert.match(manager, /disabled=\{pending\} type="submit">\{pending \? "Saving…" : "Save membership"\}/);
+  assert.match(profileCss, /\.history article > section\s*\{[\s\S]*grid-column:\s*1 \/ -1/);
+});
+
+test("authorised Family terms are available inside the normal membership profile controls", () => {
+  const manager = readFileSync("components/club-membership-manager.tsx", "utf8");
+  const layout = readFileSync("components/club-member-profile-layout.tsx", "utf8");
+  const memberPage = readFileSync("app/club/members/[userId]/page.tsx", "utf8");
+  const customerPage = readFileSync("app/club/members/customer/[customerId]/page.tsx", "utf8");
+  assert.match(manager, /detail\.shared_contract && configuredProduct\?\.name\.toLowerCase\(\)\.includes\("family"\) && canManageFamilyPricing/);
+  assert.match(manager, /<ClubFamilyContractTerms organisationId=\{organisationId\} membershipId=\{detail\.id\}/);
+  assert.match(layout, /familyContracts\[currentDetail\.id\]/);
+  assert.match(memberPage, /club_list_family_contracts_secure/);
+  assert.match(customerPage, /club_list_family_contracts_secure/);
+});
+
 test("expired membership history renders the same guarded manager and household conversion workflow", () => {
   const profile = readFileSync("components/club-member-profile-layout.tsx", "utf8");
   const manager = readFileSync("components/club-membership-manager.tsx", "utf8");

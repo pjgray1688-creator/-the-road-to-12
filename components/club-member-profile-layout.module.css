@@ -265,6 +265,14 @@
   line-height: 1.35;
 }
 
+/* The manager owns its own responsive grid and must span the full history row. */
+.history article > section {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .payments :global(.club-detail-row) {
   min-height: 48px;
   padding: 9px 10px;
