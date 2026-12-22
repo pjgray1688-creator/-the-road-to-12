@@ -1,5 +1,6 @@
 -- Staff can record money already received and allocate it to one or more
--- existing individual memberships. This does not create provider collections.
+-- existing memberships, including a verified household payer allocation. This
+-- does not create provider collections.
 begin;
 
 do $$
@@ -84,6 +85,12 @@ declare
   next_period_start date;
   payment_reference text;
   allocated_total bigint;
+  expected_amount_minor integer;
+  expected_frequency text;
+  arrangement_term_conflict boolean:=false;
+  coverage_already_present boolean:=false;
+  term_due_at timestamptz;
+  current_paid_through date;
 begin
   if auth.uid() is null or not public.club_capability_allowed(p_organisation_id,auth.uid(),'memberships.manage')
     or not public.club_capability_allowed(p_organisation_id,auth.uid(),'payments.record_cash')
@@ -98,7 +105,7 @@ begin
     or (p_method in ('bank_transfer','external_card') and payment_reference is null)
     or p_receipt_date is null or p_receipt_date>current_date
     or p_period_start is null or p_period_end is null or p_period_end<p_period_start
-    or p_period_start>p_receipt_date or nullif(btrim(p_note),'') is null or char_length(btrim(p_note)) not between 8 and 500
+    or nullif(btrim(p_note),'') is null or char_length(btrim(p_note)) not between 8 and 500
     or nullif(btrim(p_idempotency_key),'') is null or char_length(btrim(p_idempotency_key)) not between 8 and 200 then
     raise exception 'Enter valid received money, reference, date, membership period and audit note' using errcode='22023';
   end if;
@@ -121,26 +128,30 @@ begin
       or receipt.evidence_note<>btrim(p_note) then
       raise exception 'This payment retry key is already in use' using errcode='23505';
     end if;
+    select * into m from public.club_memberships where id=allocation.membership_id and organisation_id=p_organisation_id;
     return jsonb_build_object('receipt_id',receipt.id,'allocation_id',allocation.id,
-      'membership_id',allocation.membership_id,'paid_through_date',allocation.paid_through_date,'status','already_recorded');
+      'membership_id',allocation.membership_id,
+      'paid_through_date',coalesce(((m.ends_at-interval '1 microsecond') at time zone 'Europe/London')::date,allocation.paid_through_date),
+      'allocation_period_end',allocation.billing_period_end,'status','already_recorded');
   end if;
 
   select * into m from public.club_memberships where id=p_membership_id and organisation_id=p_organisation_id for update;
-  if not found or m.status not in ('active','expired') or m.ended_at is not null then
+  if not found or m.status not in ('active','expired') or m.ended_at is not null or m.end_requested_at is not null then
     raise exception 'Choose an active or expired membership that has not been cancelled' using errcode='22023';
   end if;
   if not exists(select 1 from public.club_membership_holders h where h.organisation_id=p_organisation_id
       and h.membership_id=m.id and (h.customer_id=p_customer_id or exists(select 1 from public.club_customers c
-        where c.id=p_customer_id and c.organisation_id=p_organisation_id and c.user_id=h.user_id))) then
+        where c.id=p_customer_id and c.organisation_id=p_organisation_id and c.user_id=h.user_id)))
+     and not exists(select 1 from public.club_membership_shared_contracts s
+       where s.organisation_id=p_organisation_id and s.membership_id=m.id and s.responsible_payer_customer_id=p_customer_id) then
     raise exception 'The membership does not belong to this customer' using errcode='42501';
   end if;
   select * into product from public.club_products where id=m.product_id and organisation_id=p_organisation_id for share;
   if not found or product.kind<>'membership' or product.is_lifetime or product.legacy_import_category is not null then
     raise exception 'This membership requires a separate reviewed payment process' using errcode='22023';
   end if;
-  if exists(select 1 from public.club_membership_billing_obligations o where o.organisation_id=p_organisation_id and o.membership_id=m.id)
-    or exists(select 1 from public.club_membership_shared_contracts s where s.organisation_id=p_organisation_id and s.membership_id=m.id) then
-    raise exception 'Use the verified billing obligation or shared payer workflow for this membership' using errcode='55000';
+  if exists(select 1 from public.club_membership_billing_obligations o where o.organisation_id=p_organisation_id and o.membership_id=m.id) then
+    raise exception 'Use the verified billing obligation workflow for this membership' using errcode='55000';
   end if;
   if exists(select 1 from public.club_membership_billing_arrangements a where a.organisation_id=p_organisation_id
       and a.membership_id=m.id and coalesce(a.collection_control,'r12')<>'external') then
@@ -148,8 +159,43 @@ begin
   end if;
   if m.ends_at is null then raise exception 'The current paid-through date must be reviewed before recording another period' using errcode='22023'; end if;
   next_period_start:=(m.ends_at at time zone 'Europe/London')::date;
-  if p_period_start<>next_period_start or p_period_start<(m.starts_at at time zone 'Europe/London')::date then
-    raise exception 'The selected period must continue from the existing paid-through date' using errcode='22023';
+  if p_period_start<(m.starts_at at time zone 'Europe/London')::date then
+    raise exception 'The selected period starts before this membership' using errcode='22023';
+  end if;
+  if p_period_start<>next_period_start then
+    coverage_already_present:=p_period_end<(m.ends_at at time zone 'Europe/London')::date;
+    if not coverage_already_present then
+      raise exception 'The selected period must continue from the existing paid-through date or be inside already-covered history' using errcode='22023';
+    end if;
+  end if;
+  if exists(select 1 from public.club_membership_shared_contracts s
+      where s.organisation_id=p_organisation_id and s.membership_id=m.id
+        and (s.responsible_payer_customer_id is distinct from p_customer_id or s.currency<>'GBP'
+          or s.billing_state<>'active'
+          or s.agreed_amount_minor<>p_amount_minor
+          or ((public.club_next_membership_billing_due(p_period_start::timestamp at time zone 'Europe/London',s.frequency)-interval '1 microsecond') at time zone 'Europe/London')::date<>p_period_end)) then
+    raise exception 'Payment does not match this membership household contract' using errcode='22023';
+  end if;
+  select min(a.amount_minor),min(a.frequency) into expected_amount_minor,expected_frequency
+    from public.club_membership_billing_arrangements a
+   where a.organisation_id=p_organisation_id and a.membership_id=m.id and a.collection_control='external';
+  select count(distinct (a.amount_minor,a.frequency))>1 into arrangement_term_conflict
+    from public.club_membership_billing_arrangements a
+   where a.organisation_id=p_organisation_id and a.membership_id=m.id and a.collection_control='external';
+  if exists(select 1 from public.club_membership_shared_contracts s
+      where s.organisation_id=p_organisation_id and s.membership_id=m.id) then
+    select s.agreed_amount_minor,s.frequency into expected_amount_minor,expected_frequency
+      from public.club_membership_shared_contracts s
+     where s.organisation_id=p_organisation_id and s.membership_id=m.id;
+  end if;
+  if coalesce(expected_frequency,product.billing,'') not in ('weekly','fortnightly','monthly','quarterly','annual') then
+    raise exception 'This membership does not have a supported recurring period' using errcode='22023';
+  end if;
+  term_due_at:=public.club_next_membership_billing_due(p_period_start::timestamp at time zone 'Europe/London',coalesce(expected_frequency,product.billing));
+  if term_due_at is null or arrangement_term_conflict or product.currency<>'GBP'
+     or coalesce(expected_amount_minor,product.price_minor)<>p_amount_minor
+     or ((term_due_at-interval '1 microsecond') at time zone 'Europe/London')::date<>p_period_end then
+    raise exception 'Payment amount or period does not match the membership terms' using errcode='22023';
   end if;
   if exists(select 1 from public.club_membership_counter_payments old where old.organisation_id=p_organisation_id
       and old.membership_id=m.id and old.state<>'rejected'
@@ -164,7 +210,9 @@ begin
     or exists(select 1 from public.club_membership_billing_payments old where old.organisation_id=p_organisation_id
       and lower(btrim(coalesce(old.provider_reference,'')))=lower(payment_reference))
     or exists(select 1 from public.club_provider_financial_transactions old where old.organisation_id=p_organisation_id
-      and lower(btrim(old.provider_transaction_reference))=lower(payment_reference))
+      and lower(btrim(old.provider_transaction_reference))=lower(payment_reference)
+      and ((old.provider_type='stripe' and old.event_kind='payment' and old.provider_status='succeeded')
+        or (old.provider_type='gocardless' and old.provider_status='paid_out')))
   ) then
     raise exception 'This reference is already recorded in membership payment history' using errcode='23505';
   end if;
@@ -208,10 +256,15 @@ begin
     btrim(p_idempotency_key),auth.uid()) returning * into allocation;
 
   paid_end:=(p_period_end+1)::timestamp at time zone 'Europe/London';
-  update public.club_memberships set status=case when p_period_end>=current_date then 'active' else 'expired' end,
-    ends_at=paid_end,updated_at=now() where id=m.id and organisation_id=p_organisation_id;
-  update public.club_entitlement_grants set starts_at=m.starts_at,ends_at=paid_end
-    where membership_id=m.id and organisation_id=p_organisation_id;
+  update public.club_memberships set ends_at=greatest(m.ends_at,paid_end),
+    status=case when greatest(m.ends_at,paid_end)>now() then 'active' else 'expired' end
+    where id=m.id and organisation_id=p_organisation_id
+      and status in ('active','expired') and ended_at is null and end_requested_at is null
+      and (ends_at is distinct from greatest(m.ends_at,paid_end)
+        or status is distinct from case when greatest(m.ends_at,paid_end)>now() then 'active' else 'expired' end);
+  update public.club_entitlement_grants set ends_at=greatest(coalesce(ends_at,paid_end),paid_end)
+    where membership_id=m.id and organisation_id=p_organisation_id and ends_at is distinct from greatest(coalesce(ends_at,paid_end),paid_end);
+  current_paid_through:=((greatest(m.ends_at,paid_end)-interval '1 microsecond') at time zone 'Europe/London')::date;
   if p_period_end>=current_date then
     insert into public.club_entitlement_grants(user_id,organisation_id,membership_id,entitlement_key,scope,location_ids,
       allowance_quantity,allowance_period,discount_percent,discount_period,discount_max_uses,starts_at,ends_at,source)
@@ -235,12 +288,12 @@ begin
       'payment_received_at',received_at,'billing_period_start',p_period_start,'billing_period_end',p_period_end,
       'paid_through_date',p_period_end,'idempotency_key',p_idempotency_key));
   return jsonb_build_object('receipt_id',receipt.id,'allocation_id',allocation.id,'membership_id',m.id,
-    'paid_through_date',p_period_end,'status','recorded');
+    'paid_through_date',current_paid_through,'allocation_period_end',p_period_end,'status','recorded');
 end $$;
 
 create or replace function public.club_get_membership_management_detail(p_organisation_id uuid,p_membership_id uuid)
 returns jsonb language plpgsql stable security definer set search_path=pg_catalog,public as $$
-declare m public.club_memberships%rowtype; p public.club_products%rowtype; arrangement jsonb; history jsonb;
+declare m public.club_memberships%rowtype; p public.club_products%rowtype; arrangement jsonb; shared jsonb; history jsonb;
 begin
   if auth.uid() is null or not public.club_capability_allowed(p_organisation_id,auth.uid(),'memberships.manage') then
     raise exception 'Membership management is not permitted' using errcode='42501';
@@ -250,6 +303,13 @@ begin
   select * into p from public.club_products where id=m.product_id and organisation_id=p_organisation_id;
   select to_jsonb(a)-'provider_customer_reference' into arrangement from public.club_membership_billing_arrangements a
     where a.membership_id=m.id and a.organisation_id=p_organisation_id order by a.created_at desc limit 1;
+  select jsonb_build_object('responsible_payer_customer_id',s.responsible_payer_customer_id,
+      'responsible_payer_name',c.display_name,
+      'amount_minor',s.agreed_amount_minor,'currency',s.currency,'frequency',s.frequency,
+      'billing_state',s.billing_state,'paid_through_date',s.paid_through_date)
+    into shared from public.club_membership_shared_contracts s
+    left join public.club_customers c on c.id=s.responsible_payer_customer_id and c.organisation_id=s.organisation_id
+   where s.membership_id=m.id and s.organisation_id=p_organisation_id;
   select coalesce(jsonb_agg(x.item order by x.occurred_at desc),'[]'::jsonb) into history from (
     select jsonb_build_object('id',cp.id,'kind','counter','method',cp.method,'state',cp.state,'amount_minor',cp.amount_minor,
       'currency',cp.currency,'payment_received_at',cp.payment_received_at,'external_reference',cp.external_reference,
@@ -281,8 +341,7 @@ begin
   return jsonb_build_object('id',m.id,'product_id',m.product_id,'product_name',p.name,'product_kind',p.kind,
     'billing',p.billing,'is_lifetime',p.is_lifetime,'status',m.status,'starts_at',m.starts_at,'ends_at',m.ends_at,
     'source',m.source,'migration_metadata',m.migration_metadata,'billing_arrangement',arrangement,'payments',history,
-    'shared_contract',exists(select 1 from public.club_membership_shared_contracts s where s.membership_id=m.id
-      and s.organisation_id=p_organisation_id),
+    'shared_contract',shared is not null,'shared_contract_terms',shared,
     'has_billing_obligation',exists(select 1 from public.club_membership_billing_obligations o where o.membership_id=m.id
       and o.organisation_id=p_organisation_id));
 end $$;
@@ -311,5 +370,71 @@ revoke all on function public.club_get_membership_management_detail(uuid,uuid) f
 grant execute on function public.club_get_membership_management_detail(uuid,uuid) to authenticated;
 revoke all on function public.club_list_member_membership_management_details(uuid,uuid) from public,anon,authenticated;
 grant execute on function public.club_list_member_membership_management_details(uuid,uuid) to authenticated;
+
+-- Finance history emits each manual receipt once. Its allocation detail stays
+-- nested under the receipt, so a split household payment is never added twice.
+create or replace function public.club_list_finance_membership_cash_receipts_secure(
+  p_organisation_id uuid,p_from timestamptz,p_to timestamptz,p_location_id uuid default null,p_limit integer default 3000
+) returns jsonb language plpgsql stable security definer set search_path=pg_catalog,public as $$
+declare result jsonb;
+begin
+  if auth.uid() is null or not public.club_capability_allowed(p_organisation_id,auth.uid(),'finance.view')
+     or p_from is null or p_to<=p_from or p_to-p_from>interval '367 days'
+     or p_limit is null or p_limit<1 or p_limit>3000 then
+    raise exception 'Membership payment Finance access is not permitted' using errcode='42501';
+  end if;
+  if not exists(select 1 from public.club_organisations o where o.id=p_organisation_id and o.active and lower(o.slug)='madhouse-gym') then
+    raise exception 'Membership payment Finance report is not configured for this organisation' using errcode='42501';
+  end if;
+  if p_location_id is not null and not exists(select 1 from public.club_locations l
+      where l.id=p_location_id and l.organisation_id=p_organisation_id and l.active
+        and (public.club_location_authorized(p_organisation_id,l.id) or public.club_has_active_role(p_organisation_id,array['owner','gym_admin']))) then
+    raise exception 'Membership payment Finance location is outside authorised scope' using errcode='42501';
+  end if;
+  with receipt_rows as (
+    select bp.id,bp.amount_minor,bp.currency,bp.occurred_at finance_date,bp.occurred_at,
+      c.display_name member_name,null::text location_name,'cash'::text payment_method,
+      'Membership cash settlement'::text source,'[]'::jsonb allocations
+    from public.club_membership_billing_payments bp
+    join public.club_membership_billing_obligations o on o.id=bp.obligation_id and o.organisation_id=bp.organisation_id
+    left join public.club_customers c on c.id=o.customer_id and c.organisation_id=o.organisation_id
+    where bp.organisation_id=p_organisation_id and o.payment_method_family='cash' and o.state in ('paid','recovered')
+      and bp.provider_reference like 'staff-cash:%' and bp.currency='GBP' and p_location_id is null
+      and bp.occurred_at>=p_from and bp.occurred_at<p_to
+    union all
+    select r.id,r.amount_minor,r.currency,r.payment_received_at,r.payment_received_at,
+      (select string_agg(distinct c.display_name,', ' order by c.display_name)
+       from public.club_manual_membership_payment_allocations a
+       join public.club_membership_holders h on h.membership_id=a.membership_id and h.organisation_id=a.organisation_id
+       left join public.club_customers c on c.organisation_id=h.organisation_id and (c.id=h.customer_id or c.user_id=h.user_id)
+       where a.receipt_id=r.id and a.organisation_id=r.organisation_id),
+      l.name,r.method,'Manually recorded membership payment',
+      coalesce((select jsonb_agg(jsonb_build_object('membership_id',a.membership_id,'customer_id',a.customer_id,
+        'member_name',(select string_agg(distinct covered.display_name,', ' order by covered.display_name)
+          from public.club_membership_holders h
+          left join public.club_customers covered on covered.organisation_id=h.organisation_id and (covered.id=h.customer_id or covered.user_id=h.user_id)
+          where h.membership_id=a.membership_id and h.organisation_id=a.organisation_id),
+        'amount_minor',a.amount_minor,'billing_period_start',a.billing_period_start,
+        'billing_period_end',a.billing_period_end,'paid_through_date',a.paid_through_date) order by a.created_at,a.id)
+        from public.club_manual_membership_payment_allocations a
+        left join public.club_customers c on c.id=a.customer_id and c.organisation_id=a.organisation_id
+        where a.receipt_id=r.id and a.organisation_id=r.organisation_id),'[]'::jsonb)
+    from public.club_manual_membership_payment_receipts r
+    join public.club_locations l on l.id=r.location_id and l.organisation_id=r.organisation_id
+    where r.organisation_id=p_organisation_id and r.currency='GBP' and r.payment_received_at>=p_from and r.payment_received_at<p_to
+      and (p_location_id is null or r.location_id=p_location_id)
+      and (r.external_reference is null or not exists(select 1 from public.club_provider_financial_transactions t
+        where t.organisation_id=r.organisation_id and lower(btrim(t.provider_transaction_reference))=lower(btrim(r.external_reference))
+          and ((t.provider_type='stripe' and t.event_kind='payment' and t.provider_status='succeeded')
+            or (t.provider_type='gocardless' and t.provider_status='paid_out'))))
+  )
+  select jsonb_build_object('total_count',(select count(*) from receipt_rows),'transactions',coalesce((
+    select jsonb_agg(to_jsonb(q) order by q.finance_date desc,q.id)
+    from (select * from receipt_rows order by finance_date desc,id limit p_limit) q),'[]'::jsonb)) into result;
+  return result;
+end $$;
+alter function public.club_list_finance_membership_cash_receipts_secure(uuid,timestamptz,timestamptz,uuid,integer) owner to postgres;
+revoke all on function public.club_list_finance_membership_cash_receipts_secure(uuid,timestamptz,timestamptz,uuid,integer) from public,anon,authenticated,service_role;
+grant execute on function public.club_list_finance_membership_cash_receipts_secure(uuid,timestamptz,timestamptz,uuid,integer) to authenticated;
 
 commit;

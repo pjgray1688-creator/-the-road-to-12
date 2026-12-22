@@ -19,7 +19,7 @@ export type MembershipManagementDetail = {
   id: string; product_id: string; product_name: string; product_kind: string; billing: string; is_lifetime: boolean;
   status: "active" | "paused" | "expired" | "cancelled"; starts_at: string; ends_at?: string | null; source: string;
   billing_arrangement?: { provider_type?: string; payment_method_family?: string; state?: string; provider_subscription_reference?: string | null; provider_payment_method_reference?: string | null; next_due_at?: string; frequency?: string; amount_minor?: number; currency?: string; stripe_merchant_entity?: string | null; stripe_account_id?: string | null; provider_authority_state?: string; collection_status?: string; collection_control?: string; last_successful_payment_at?: string | null; customer_id?: string | null } | null;
-  payments: Payment[]; shared_contract: boolean; has_billing_obligation: boolean;
+  payments: Payment[]; shared_contract: boolean; shared_contract_terms?: { responsible_payer_customer_id?: string; responsible_payer_name?: string; amount_minor?: number; currency?: string; frequency?: string; billing_state?: string; paid_through_date?: string } | null; has_billing_obligation: boolean;
 };
 export type FamilyContractTerms = { amountMinor?: number; frequency?: string; state?: string; paidThroughDate?: string };
 
@@ -56,8 +56,8 @@ export function ClubMembershipManager({ organisationId, customerId, detail, cust
     && (product.id === detail.product_id || (!product.archivedAt && !product.legacyImportCategory)));
   const editingProduct = productOptions.find(product => product.id === editDraft.productId);
   const configuredProduct = products.find(product => product.id === detail.product_id);
-  const currentPayerCustomerId = household.find(holder => holder.billingContact)?.customerId ?? customerId;
-  const currentPayerName = household.find(holder => holder.billingContact)?.displayName ?? "payer not recorded";
+  const currentPayerCustomerId = detail.shared_contract_terms?.responsible_payer_customer_id ?? household.find(holder => holder.billingContact)?.customerId ?? customerId;
+  const currentPayerName = detail.shared_contract_terms?.responsible_payer_name ?? household.find(holder => holder.billingContact)?.displayName ?? "payer not recorded";
   function update(form: FormData) {
     const selectedProduct = productOptions.find(product => product.id === String(form.get("productId") ?? detail.product_id));
     const isSharedProduct = Boolean(selectedProduct && membershipSupportsAdditionalPerson(selectedProduct.name));
@@ -123,11 +123,11 @@ export function ClubMembershipManager({ organisationId, customerId, detail, cust
       setMessage("Enter the allocation and total amount actually received."); return;
     }
     const periodEnd = String(form.get("periodEnd") ?? "");
-    if (!window.confirm(`Record ${money(amountMinor, "GBP")} of ${money(receiptAmountMinor, "GBP")} received by ${paymentMethod.replaceAll("_", " ")} and extend membership coverage through ${periodEnd}?`)) return;
+    if (!window.confirm(`Record ${money(amountMinor, "GBP")} of ${money(receiptAmountMinor, "GBP")} received by ${paymentMethod.replaceAll("_", " ")} for membership period ${String(form.get("periodStart") ?? "")} to ${periodEnd}? Existing coverage will not be extended twice.`)) return;
     startTransition(async () => {
       setMessage("");
       const result = await recordManualMembershipPaymentAllocationAction({
-        organisationId, customerId, membershipId: detail.id, locationId: String(form.get("locationId") ?? ""),
+        organisationId, customerId: detail.shared_contract ? currentPayerCustomerId : customerId, membershipId: detail.id, locationId: String(form.get("locationId") ?? ""),
         method: paymentMethod, amountMinor, receiptAmountMinor, receiptDate: String(form.get("receiptDate") ?? ""),
         periodStart: String(form.get("periodStart") ?? ""), periodEnd,
         externalReference: String(form.get("externalReference") ?? ""), note: String(form.get("note") ?? ""), idempotencyKey: paymentKey,
@@ -177,20 +177,20 @@ export function ClubMembershipManager({ organisationId, customerId, detail, cust
       {detail.payments[0] ? <div><span>Latest recorded payment</span><strong>{money(detail.payments[0].amount_minor, detail.payments[0].currency)} · {detail.payments[0].state ?? "status unavailable"}</strong><small>{detail.payments[0].payment_received_at ? formatClubDate(detail.payments[0].payment_received_at) : "Date unavailable"}</small></div> : null}
       {!detail.payments[0] && latestLinkedProviderPayment ? <div><span>Last linked provider payment</span><strong>{money(latestLinkedProviderPayment.amount_minor, latestLinkedProviderPayment.currency)} · {latestLinkedProviderPayment.status}</strong><small>{latestLinkedProviderPayment.date ? formatClubDate(latestLinkedProviderPayment.date) : "Date unavailable"} · linked to this membership</small></div> : null}
     </div>
-    {canRecordCash && detail.status !== "cancelled" && !detail.is_lifetime && !detail.shared_contract
+    {canRecordCash && detail.status !== "cancelled" && !detail.is_lifetime
       && !detail.has_billing_obligation && (!providerManaged || detail.billing_arrangement?.collection_control === "external") ? <div className="club-cash-member-payment">
       {!paymentOpen ? <button className="secondary" type="button" onClick={() => { setPaymentOpen(true); setMessage(""); }}>Record payment</button> : <form action={recordManualPayment} className={styles.cashForm}>
-        <p className="muted">Record money already received. This updates membership coverage and history only; it will not create or change a provider collection.</p>
+        <p className="muted">Record money already received. {detail.shared_contract ? `Household payer ${currentPayerName}; agreed allocation ${money(detail.shared_contract_terms?.amount_minor ?? familyTerms?.amountMinor ?? 0, detail.shared_contract_terms?.currency ?? "GBP")}. ` : ""}Allocation remains attached to this membership. This will not create or change a provider collection.</p>
         {providerManaged ? <p role="status">Club Manager remains responsible for the external collection.</p> : null}
         <label>Payment method<select name="method" value={paymentMethod} onChange={event => setPaymentMethod(event.currentTarget.value as typeof paymentMethod)}><option value="bank_transfer">Bank transfer</option><option value="cash">Cash</option><option value="external_card">External card</option></select></label>
         <label>Venue<select name="locationId" required defaultValue=""><option value="" disabled>Choose venue</option>{locations.filter(location => location.active).map(location => <option key={location.id} value={location.id}>{location.name}</option>)}</select></label>
-        <label>Amount allocated to this membership (£)<input name="amount" inputMode="decimal" type="number" min="0.01" step="0.01" defaultValue={configuredProduct?.priceMinor ? (configuredProduct.priceMinor / 100).toFixed(2) : ""} required /></label>
-        <label>Total payment received (£)<input name="receiptAmount" inputMode="decimal" type="number" min="0.01" step="0.01" defaultValue={configuredProduct?.priceMinor ? (configuredProduct.priceMinor / 100).toFixed(2) : ""} required /></label>
+        <label>Amount allocated to this membership (£)<input name="amount" inputMode="decimal" type="number" min="0.01" step="0.01" defaultValue={(detail.shared_contract_terms?.amount_minor ?? familyTerms?.amountMinor ?? configuredProduct?.priceMinor) ? ((detail.shared_contract_terms?.amount_minor ?? familyTerms?.amountMinor ?? configuredProduct?.priceMinor ?? 0) / 100).toFixed(2) : ""} required /></label>
+        <label>Total payment received (£)<input name="receiptAmount" inputMode="decimal" type="number" min="0.01" step="0.01" defaultValue={(detail.shared_contract_terms?.amount_minor ?? familyTerms?.amountMinor ?? configuredProduct?.priceMinor) ? ((detail.shared_contract_terms?.amount_minor ?? familyTerms?.amountMinor ?? configuredProduct?.priceMinor ?? 0) / 100).toFixed(2) : ""} required /></label>
         <p className="muted">For one transfer covering several memberships, enter the full transfer total above and this member’s share as the allocation. Use the same reference, total, date and note for each separate member allocation.</p>
         <label>Actual date paid<input name="receiptDate" type="date" max={today()} defaultValue={today()} required /></label>
         <label>Membership period starts<input name="periodStart" type="date" value={paymentPeriodStart} onChange={event => { setPaymentPeriodStart(event.currentTarget.value); setPaymentPeriodEnd(monthlyPeriodEnd(event.currentTarget.value)); }} required /></label>
         <label>Membership period ends<input name="periodEnd" type="date" value={paymentPeriodEnd} onChange={event => setPaymentPeriodEnd(event.currentTarget.value)} required /></label>
-        <p className="muted">The period begins from the current paid-through boundary, so an overdue payment does not restart the billing cycle today.</p>
+        <p className="muted">Choose the next period at the existing paid-through boundary, a period paid before it starts, or a historical period already covered by a staff correction. Overdue payments never restart the billing cycle today.</p>
         <label>Payment reference{paymentMethod !== "cash" ? " (required)" : " (if available)"}<input name="externalReference" maxLength={200} required={paymentMethod !== "cash"} /></label>
         <label>Notes<textarea name="note" minLength={8} maxLength={500} required placeholder="For example: bank transfer received; checked against the account statement" /></label>
         <div className={styles.actions}><button className="primary" type="submit" disabled={pending}>{pending ? "Recording…" : "Confirm payment received"}</button><button className="secondary" type="button" disabled={pending} onClick={() => setPaymentOpen(false)}>Cancel</button></div>

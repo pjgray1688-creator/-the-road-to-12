@@ -149,11 +149,13 @@ if "revoke all on table public.nutrition_plans" not in prefix or "nutrition_coac
     raise SystemExit("11-27 pre-error prefix did not include the complete preceding Nutrition table/security statements")
 prefix_path.write_text(prefix)
 
-broken = "where a.client_user_id=p_client_user_id and a.coach_user_id=auth.uid() and a.active;\n$$;"
-fixed = "where a.client_user_id=p_client_user_id and a.coach_user_id=auth.uid() and a.active);\n$$;"
-if source.count(broken) != 1:
-    raise SystemExit("Expected exactly one known missing-parenthesis defect in committed 11-27 migration")
-corrected_path.write_text(source.replace(broken, fixed, 1))
+valid_boundary = "where a.client_user_id=p_client_user_id and a.coach_user_id=auth.uid() and a.active\n);"
+if source.count(valid_boundary) != 1:
+    raise SystemExit("Expected exactly one valid outer EXISTS boundary in committed 11-27 migration")
+# The migration's EXISTS is closed on the next line. Keep the committed source
+# intact; the previous check incorrectly looked for a semicolon before ')' and
+# generated an extra closing parenthesis in its supposed corrected copy.
+corrected_path.write_text(source)
 PY
 
 for database in "$state_a" "$state_b" "$state_c"; do
@@ -174,7 +176,7 @@ psql_db "$state_b" --file=tests/sql/nutrition-reconciliation-catalog.sql
 psql_db "$state_b" --file=tests/sql/nutrition-reconciliation-behavior.sql
 echo "STATE B PASSED"
 
-echo "STATE C — temporary corrected 11-27 followed by 12-15"
+echo "STATE C — committed 11-27 followed by 12-15"
 psql_db "$state_c" --file="$tmp_dir/state-c-corrected-11-27.sql"
 psql_db "$state_c" --file=supabase/migrations/2026-12-15-coach-nutrition-reconciliation.sql
 psql_db "$state_c" --file=tests/sql/nutrition-reconciliation-catalog.sql
@@ -248,6 +250,19 @@ psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-08-ma
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-09-madhouse-class-payments-and-register.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-10-madhouse-pending-staff-assignments.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-02-24-gocardless-external-arrangement-reconciliation.sql
+echo "MADHOUSE PAYMENTS — apply settled replay, reviewed legacy allocation, and manual receipt SQL against disposable PostgreSQL"
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-30-production-madhouse-settled-payment-coverage-replay.sql
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-31-madhouse-legacy-payment-coverage-allocation.sql
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-01-madhouse-manual-membership-payment-allocations.sql
+psql_db "$state_c" <<'SQL'
+do $$
+begin
+  if exists(select 1 from information_schema.columns where table_schema='public'
+      and table_name='club_memberships' and column_name='updated_at') then
+    raise exception 'Payment migrations must validate against the Production membership schema without updated_at';
+  end if;
+end $$;
+SQL
 run_sql_fixture "GoCardless external arrangement and payment reconciliation" tests/sql/gocardless-external-arrangement-reconciliation.sql
 
 # These fixtures have separate synthetic identities and each owns a BEGIN /

@@ -4,7 +4,7 @@ set local statement_timeout='30s';
 do $register$
 declare
   v_name constant text:='supabase/migrations/2027-04-01-madhouse-manual-membership-payment-allocations.sql';
-  v_checksum constant text:='9e0e450968130f35839b6cf03e8fbde1bd3880b4fd9eee69fe9973540a51ff26';
+  v_checksum constant text:='df63322840bb8df42bd00734d899c6943931938da1e0591e922e7a5eda77c103';
   v_existing text;
 begin
   if to_regclass('public.r12_schema_migrations') is null then raise exception 'Migration ledger is missing'; end if;

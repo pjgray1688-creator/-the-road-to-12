@@ -310,7 +310,7 @@ begin
     p_actor_user_id,btrim(p_reason),membership_row.ends_at,ends_after,grant_snapshot,
     prior_shared_paid_through,paid_through);
   update public.club_memberships set ends_at=ends_after,
-    status=case when status='expired' and p_coverage_end_at>now() then 'active' else status end,updated_at=now()
+    status=case when status='expired' and p_coverage_end_at>now() then 'active' else status end
    where id=membership_row.id and organisation_id=p_organisation_id
      and (ends_at is distinct from ends_after or (status='expired' and p_coverage_end_at>now()));
   update public.club_entitlement_grants set ends_at=ends_after
@@ -558,7 +558,7 @@ begin
        where other.organisation_id=allocation_row.organisation_id and other.membership_id=allocation_row.membership_id
          and other.id<>allocation_row.id and other.reversed_at is null;
       update public.club_memberships set ends_at=restored_end,
-        status=case when restored_end<=now() and status='active' then 'expired' else status end,updated_at=now()
+        status=case when restored_end<=now() and status='active' then 'expired' else status end
        where id=membership_row.id and organisation_id=membership_row.organisation_id
          and ends_at is not distinct from allocation_row.ends_at_after;
       for grant_row in select value from jsonb_array_elements(allocation_row.entitlement_snapshot) loop
@@ -578,7 +578,7 @@ begin
   elsif restore_payment then
     update public.club_membership_legacy_payment_allocations set reversed_at=null,reversal_reason=null where id=allocation_row.id;
     update public.club_memberships set ends_at=greatest(coalesce(ends_at,starts_at),allocation_row.ends_at_after),
-      status=case when status='expired' and allocation_row.ends_at_after>now() then 'active' else status end,updated_at=now()
+      status=case when status='expired' and allocation_row.ends_at_after>now() then 'active' else status end
      where id=allocation_row.membership_id and organisation_id=allocation_row.organisation_id
        and ended_at is null and end_requested_at is null and status in ('active','expired');
     update public.club_entitlement_grants set ends_at=allocation_row.ends_at_after

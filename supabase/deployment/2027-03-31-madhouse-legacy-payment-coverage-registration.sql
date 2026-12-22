@@ -4,7 +4,7 @@ begin;
 do $register$
 declare
   v_name constant text := 'supabase/migrations/2027-03-31-madhouse-legacy-payment-coverage-allocation.sql';
-  v_checksum constant text := '3cbfa365daab76593cc0b9f8006eab848a9dcae55474b0ed7f51bf64ccab7a42';
+  v_checksum constant text := '8229b6fb3f90b14ed286844ec2656b28fe454c56133747bb653a3cfd13419f39';
   installed text;
 begin
   if to_regclass('public.r12_schema_migrations') is null

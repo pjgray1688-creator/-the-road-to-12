@@ -5,13 +5,15 @@ with expected(migration_name,checksum,sequence,expected_state) as (
     ('supabase/migrations/2027-03-29-production-madhouse-membership-coverage-integrity.sql',
      'f5f9a4cca57eb102acd42e6029c754c4c08228ff0ef3c3bea297f33aa4d5afbd',1,'APPLIED_CONFIRMED'),
     ('supabase/migrations/2027-03-30-production-madhouse-settled-payment-coverage-replay.sql',
-     'e3b4341fd84c4e129d5920303a121825b0548d57c8fa3024b0a3b1e772d5f97a',2,'VERIFY_BEFORE_APPLY'),
+     'e3b4341fd84c4e129d5920303a121825b0548d57c8fa3024b0a3b1e772d5f97a',2,'DO_NOT_REPLAY_MODIFIED_PRODUCTION_FUNCTION'),
     ('supabase/migrations/2026-12-20-madhouse-club-operations-dashboard-and-credential-view.sql',
      'eb38796c527f738e65172904eb425424f7c764d13865f5f2fa6573ab93202e7b',3,'VERIFY_BEFORE_APPLY'),
     ('supabase/migrations/2027-03-31-madhouse-legacy-payment-coverage-allocation.sql',
-     '3cbfa365daab76593cc0b9f8006eab848a9dcae55474b0ed7f51bf64ccab7a42',4,'NOT_APPLIED_YET'),
+     '8229b6fb3f90b14ed286844ec2656b28fe454c56133747bb653a3cfd13419f39',4,'NOT_APPLIED_YET'),
     ('supabase/migrations/2027-04-01-madhouse-manual-membership-payment-allocations.sql',
-     '9e0e450968130f35839b6cf03e8fbde1bd3880b4fd9eee69fe9973540a51ff26',5,'NOT_APPLIED_YET')
+     'df63322840bb8df42bd00734d899c6943931938da1e0591e922e7a5eda77c103',5,'NOT_APPLIED_YET'),
+    ('supabase/migrations/2027-04-02-madhouse-settled-payment-coverage-production-reconciliation.sql',
+     '0f209a75fde5e5dab37a0fe1f4244672a964c4c24a87126a4a16e885478ebbc1',6,'VERIFY_INSTALLED_IMPLEMENTATION_ONLY')
 ), ledger as (
   select migration_name,checksum,source,applied_at
   from public.r12_schema_migrations

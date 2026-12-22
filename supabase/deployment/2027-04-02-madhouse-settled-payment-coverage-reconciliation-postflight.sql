@@ -1,0 +1,14 @@
+-- Read only. The 30 March replay was not applied or registered. Confirm the
+-- separately recorded forward reconciliation and retained Production helper.
+select md5(p.prosrc) as installed_function_md5,
+       md5(p.prosrc)='1349b9bfdce3e61842d25c0df72156b4' as reviewed_production_function
+from pg_proc p
+where p.oid=to_regprocedure('public.club_apply_paid_membership_obligation_coverage(uuid)');
+
+select migration_name,checksum,source,applied_at,note
+from public.r12_schema_migrations
+where migration_name in (
+  'supabase/migrations/2027-03-30-production-madhouse-settled-payment-coverage-replay.sql',
+  'supabase/migrations/2027-04-02-madhouse-settled-payment-coverage-production-reconciliation.sql'
+)
+order by migration_name;

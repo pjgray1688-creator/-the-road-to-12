@@ -547,7 +547,7 @@ export async function recordManualMembershipPaymentAllocationAction(input: {
       || (input.method === "cash" && input.receiptAmountMinor !== input.amountMinor)
       || (["bank_transfer", "external_card"].includes(input.method) && !input.externalReference.trim())
       || !validDate(input.receiptDate) || !validDate(input.periodStart) || !validDate(input.periodEnd)
-      || input.periodEnd < input.periodStart || input.periodStart > input.receiptDate
+      || input.periodEnd < input.periodStart
       || input.note.trim().length < 8 || input.note.trim().length > 500
       || input.idempotencyKey.trim().length < 8 || input.idempotencyKey.trim().length > 200) {
       return { ok: false, error: "Enter the amount received, actual payment date, membership period and required evidence." };
