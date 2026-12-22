@@ -195,6 +195,7 @@ echo "STATE C AND RERUN PASSED; all nine Nutrition-table fingerprints are unchan
 
 echo "MEMBERSHIPS — apply paid-provider and recurring-coverage prerequisites"
 psql_db "$state_c" --file=supabase/migrations/2026-12-01-paid-member-provider-checkout.sql
+psql_db "$state_c" --file=supabase/migrations/2026-12-01-gocardless-account-routing.sql
 psql_db "$state_c" --file=supabase/migrations/2026-12-02-gocardless-recurring-collections.sql
 psql_db "$state_c" --file=supabase/migrations/2026-12-03-gocardless-verified-arrangement-linking.sql
 psql_db "$state_c" --file=supabase/migrations/2027-02-18-gocardless-arrangement-link-role-context.sql
