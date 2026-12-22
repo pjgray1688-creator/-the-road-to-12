@@ -34,7 +34,7 @@ test("Madhouse joining displays and charges server-configured catalogue prices a
   assert.match(joinPage, /club_list_joinable_memberships/);
   assert.match(joinPage, /priceMinor:\s*Number\(item\.price_minor\),\s*joiningFeeMinor:\s*Number\(item\.joining_fee_minor\s*\?\?\s*0\)/);
   assert.match(joinActions, /joiningFeeMinor: context\.joining_fee_minor/);
-  assert.match(joinActions, /recurringAmountMinor: context\.first_period_minor/);
+  assert.match(joinActions, /firstPeriodMinor: context\.first_period_minor, recurringAmountMinor: context\.recurring_amount_minor \?\? context\.first_period_minor/);
   assert.match(joinActions, /upfrontAmountMinor: context\.upfront_amount_minor/);
   assert.match(joinActions, /session\.amount_total !== context\.upfront_amount_minor/);
 });
