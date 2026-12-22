@@ -15,6 +15,7 @@ import emptyStyles from "./member-hub-unlinked.module.css";
 import styles from "./member-hub-dashboard.module.css";
 import { MemberLinkedNotice } from "@/components/member-linked-notice";
 import { memberMembershipDisplayStatus, selectMemberMembership } from "@/lib/member-membership-selection";
+import { MadhouseSeasonalGreeting } from "@/components/madhouse-seasonal-greeting";
 
 const money = (minor?: number, currency = "GBP") => typeof minor === "number" ? new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(minor / 100) : "Balance unavailable";
 const dayTime = (value: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
@@ -58,6 +59,8 @@ export function MemberHub({ data, demoMode = false, loadIssue, membershipLinked 
       const madhouse = item.organisation.slug.toLowerCase().includes("madhouse");
       const manageHref = `/member-hub/profile?org=${orgId}`;
       return <div className={styles.dashboard} key={item.organisation.id}>
+        {madhouse ? <MadhouseSeasonalGreeting/> : null}
+        {madhouse ? <MadhouseSeasonalGreeting/> : null}
         <header className={styles.brand}><Image src={madhouse ? "/club-branding/madhouse-club-icon-source.png" : "/r12-app-assets/icon-192.png"} alt="" width={42} height={42} priority/><div><h1>Member Area</h1><span>{item.organisation.name}</span></div></header>
         {madhouse ? <Link className={styles.accessAction} href={`/member-hub/access?org=${orgId}`}><span className={styles.accessIcon}><Icon kind="access"/></span><span><strong>Gym Access</strong><small>View your access status and pass</small></span><b aria-hidden="true">›</b></Link> : null}
         <nav className={styles.primaryActions} aria-label="Member services">
