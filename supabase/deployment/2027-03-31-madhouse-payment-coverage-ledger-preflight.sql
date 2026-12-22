@@ -13,7 +13,7 @@ with expected(migration_name,checksum,sequence,expected_state) as (
     ('supabase/migrations/2027-04-01-madhouse-manual-membership-payment-allocations.sql',
      'df63322840bb8df42bd00734d899c6943931938da1e0591e922e7a5eda77c103',5,'NOT_APPLIED_YET'),
     ('supabase/migrations/2027-04-02-madhouse-settled-payment-coverage-production-reconciliation.sql',
-     '62b23784d1935d76e293da0989637b1412d3f5e9165873bb5a2de0c12fd3d52a',6,'FORWARD_TRIGGER_RECONCILIATION')
+     'd5a37b8ad706ebff2e0fa7a5aa2a52c412647f6b12d2d5ba7c110f9ecaa2af8c',6,'FORWARD_TRIGGER_RECONCILIATION')
 ), ledger as (
   select migration_name,checksum,source,applied_at
   from public.r12_schema_migrations

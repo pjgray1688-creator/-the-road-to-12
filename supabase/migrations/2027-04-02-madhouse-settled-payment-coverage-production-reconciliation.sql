@@ -51,6 +51,21 @@ revoke all on function public.club_apply_paid_membership_obligation_coverage_tri
 
 -- A late cash receipt is evidence for its scheduled period. Recording it today
 -- must not move an established monthly anchor to today's day-of-month.
+create or replace function public.club_initialise_membership_anniversary()
+returns trigger language plpgsql security definer set search_path=pg_catalog,public as $$
+begin
+  if new.frequency='monthly' and new.schedule_source='first_successful_payment'
+     and new.anniversary_established_at is null and new.last_successful_payment_at is not null
+     and new.payment_method_family<>'cash' then
+    new.anniversary_established_at:=new.last_successful_payment_at;
+    new.billing_anchor_day:=extract(day from new.last_successful_payment_at at time zone 'UTC')::integer;
+  end if;
+  return new;
+end;
+$$;
+alter function public.club_initialise_membership_anniversary() owner to postgres;
+revoke all on function public.club_initialise_membership_anniversary() from public,anon,authenticated,service_role;
+
 create or replace function public.club_establish_membership_anniversary()
 returns trigger language plpgsql security definer set search_path=pg_catalog,public as $$
 declare

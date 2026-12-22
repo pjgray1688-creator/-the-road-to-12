@@ -4,7 +4,7 @@ begin;
 do $register$
 declare
   n constant text := 'supabase/migrations/2027-04-02-madhouse-settled-payment-coverage-production-reconciliation.sql';
-  h constant text := '62b23784d1935d76e293da0989637b1412d3f5e9165873bb5a2de0c12fd3d52a';
+  h constant text := 'd5a37b8ad706ebff2e0fa7a5aa2a52c412647f6b12d2d5ba7c110f9ecaa2af8c';
   existing text;
 begin
   if md5((select p.prosrc from pg_proc p where p.oid=to_regprocedure('public.club_apply_paid_membership_obligation_coverage(uuid)')))
@@ -16,6 +16,9 @@ begin
   end if;
   if coalesce(position('payment_method_family=''cash''' in (select p.prosrc from pg_proc p where p.oid=to_regprocedure('public.club_establish_membership_anniversary()'))),0) = 0 then
     raise exception 'Cash receipt billing-anchor preservation is missing';
+  end if;
+  if coalesce(position('new.payment_method_family<>''cash''' in (select p.prosrc from pg_proc p where p.oid=to_regprocedure('public.club_initialise_membership_anniversary()'))),0) = 0 then
+    raise exception 'Cash initialisation changed the explicit billing anchor';
   end if;
   if exists(select 1 from public.r12_schema_migrations
       where migration_name='supabase/migrations/2027-03-30-production-madhouse-settled-payment-coverage-replay.sql') then

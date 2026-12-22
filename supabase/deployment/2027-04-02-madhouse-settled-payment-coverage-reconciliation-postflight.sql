@@ -16,6 +16,11 @@ select p.oid::regprocedure as anniversary_function,
 from pg_proc p
 where p.oid=to_regprocedure('public.club_establish_membership_anniversary()');
 
+select p.oid::regprocedure as anniversary_initialiser,
+       position('new.payment_method_family<>''cash''' in p.prosrc)>0 as cash_initialisation_preserves_explicit_anchor
+from pg_proc p
+where p.oid=to_regprocedure('public.club_initialise_membership_anniversary()');
+
 select migration_name,checksum,source,applied_at,note
 from public.r12_schema_migrations
 where migration_name in (
