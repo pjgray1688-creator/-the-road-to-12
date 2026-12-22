@@ -53,13 +53,19 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
     const customer = profile.customer;
     const canViewPaymentHistory = canTakeMembershipPayment || canViewFinance;
     const current = selectPrimaryClubMembership(profile.memberships);
-    const [contactResult, editableProfileResult, membershipDetailResults, emergencyResult, safetyResult, householdResult, cancellationReview, balance, billingResult, goCardlessResult, stripeResult, stripeSetupFlowsResult] = await Promise.all([
+    const membershipDetailResults = customer && canManageMemberships
+      ? await supabase.rpc("club_list_member_membership_management_details", { p_organisation_id: context.organisation.id, p_customer_id: customer.id })
+      : { data: [], error: null };
+    const currentDetailIsShared = Array.isArray(membershipDetailResults.data)
+      && membershipDetailResults.data.some(item => item && typeof item === "object" && "id" in item
+        && String((item as { id: unknown }).id) === current?.id
+        && (item as { shared_contract?: unknown }).shared_contract === true);
+    const [contactResult, editableProfileResult, emergencyResult, safetyResult, householdResult, cancellationReview, balance, billingResult, goCardlessResult, stripeResult, stripeSetupFlowsResult] = await Promise.all([
       customer && canEditMemberContact ? supabase.rpc("club_get_member_contact_secure", { p_organisation_id: context.organisation.id, p_user_id: member.userId }) : Promise.resolve({ data: null, error: null }),
       customer && canEditMemberContact ? supabase.rpc("club_get_customer_profile_details", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : Promise.resolve({ data: null, error: null }),
-      customer && canManageMemberships ? supabase.rpc("club_list_member_membership_management_details", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : Promise.resolve({ data: [], error: null }),
       customer && canViewEmergencyContact ? supabase.rpc("club_get_member_emergency_contact", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : Promise.resolve({ data: null, error: null }),
       customer ? supabase.rpc("club_get_member_access_safety", { p_organisation_id: context.organisation.id, p_customer_id: customer.id, p_location_id: null }) : Promise.resolve({ data: null, error: null }),
-      customer && current ? supabase.rpc("club_get_membership_household", { p_organisation_id: context.organisation.id, p_membership_id: current.id }) : Promise.resolve({ data: null, error: null }),
+      customer && current && currentDetailIsShared ? supabase.rpc("club_get_membership_household", { p_organisation_id: context.organisation.id, p_membership_id: current.id }) : Promise.resolve({ data: null, error: null }),
       canManageMemberships && current ? supabase.rpc("club_get_scheduled_madhouse_stripe_cancellation", { p_organisation_id: context.organisation.id, p_membership_id: current.id }) : Promise.resolve({ data: null, error: null }),
       customer ? context.repository.getBalanceAccountForCustomer(context.organisation.id, customer.id) : Promise.resolve(undefined),
       customer ? supabase.rpc("club_list_customer_billing_secure", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : Promise.resolve({ data: [], error: null }),

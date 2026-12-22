@@ -395,8 +395,28 @@ begin
 end $$;
 
 -- Verify direct authenticated access to restricted cash evidence remains denied.
+-- Match the Production billing-payment shape and execute the installed detail
+-- RPC. Optional payment metadata is deliberately absent from this table.
+alter table public.club_membership_billing_payments
+  drop column if exists receipt_date,
+  drop column if exists billing_period_start,
+  drop column if exists billing_period_end,
+  drop column if exists paid_through_date,
+  drop column if exists recorded_by,
+  drop column if exists verification_note;
+select set_config('request.jwt.claim.sub','40000000-0000-4000-8000-000000000001',true);
+select set_config('request.jwt.claim.role','authenticated',true);
 set local role authenticated;
-do $$ begin
+do $$ declare detail jsonb;
+begin
+ detail:=public.club_get_membership_management_detail('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000040');
+ if detail->>'id'<>'40000000-0000-4000-8000-000000000040' or jsonb_typeof(detail->'payments')<>'array' then
+   raise exception 'Membership management detail RPC failed on Production-compatible payment columns';
+ end if;
+ if not exists(select 1 from jsonb_array_elements(detail->'payments') payment where payment->>'external_reference'='household-cash-recovery'
+   and payment->>'billing_period_start' is not null and payment->>'billing_period_end' is not null) then
+   raise exception 'Billing payment history did not fall back to obligation coverage boundaries';
+ end if;
  begin perform 1 from public.club_membership_billing_obligations where id='40000000-0000-4000-8000-000000000061';
    raise exception 'Authenticated user directly read protected billing obligations';
  exception when insufficient_privilege then null; end;
