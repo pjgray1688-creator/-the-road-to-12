@@ -279,7 +279,7 @@ export async function startMadhouseRepeatPassAction(input: { organisationId:stri
 
 type ProviderContext = {
   id: string; membership_product_id: string; organisation_slug: string; product_name: string; currency: string; upfront_amount_minor: number;
-  checkout_kind: string; joining_fee_minor: number; first_period_minor: number;
+  checkout_kind: string; joining_fee_minor: number; first_period_minor: number; recurring_amount_minor?: number; recurring_starts_at?: string | null;
   upfront_payment_state: string; recurring_authority_state: string;
   email: string; stripe_checkout_session_id?: string | null; stripe_checkout_generation: number;
   stripe_customer_id?: string | null; stripe_account_id?: string | null;
@@ -369,7 +369,8 @@ export async function startJoinCardCheckoutAction(requestId: string): Promise<Pr
       requestId, generation: context.stripe_checkout_generation, membershipProductId: context.membership_product_id, email: context.email, productName: context.product_name,
       stripeCustomerId: context.stripe_customer_id,
       checkoutKind: context.checkout_kind, joiningFeeMinor: context.joining_fee_minor,
-      recurringAmountMinor: context.first_period_minor,
+      firstPeriodMinor: context.first_period_minor, recurringAmountMinor: context.recurring_amount_minor ?? context.first_period_minor,
+      recurringStartsAt: context.recurring_starts_at ?? undefined,
       upfrontAmountMinor: context.upfront_amount_minor, currency: context.currency,
       successUrl: context.organisation_slug === "madhouse-gym" ? `${base}/join/madhouse-gym?billing=card-returned` : `${base}/join/${encodeURIComponent(context.organisation_slug)}?billing=card-returned`,
       cancelUrl: context.organisation_slug === "madhouse-gym" ? `${base}/join/madhouse-gym?billing=card-cancelled` : `${base}/join/${encodeURIComponent(context.organisation_slug)}?billing=card-cancelled`,

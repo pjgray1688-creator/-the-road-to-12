@@ -224,14 +224,18 @@ export function retrieveStripeInvoice(id: string, fetcher?: typeof fetch) {
 
 export function createStripeCheckoutSession(input: {
   requestId: string; generation: number; membershipProductId: string; email: string; productName: string; checkoutKind: string;
-  joiningFeeMinor: number; recurringAmountMinor: number; upfrontAmountMinor: number; currency: string;
+  joiningFeeMinor: number; recurringAmountMinor: number; firstPeriodMinor?: number; recurringStartsAt?: string; upfrontAmountMinor: number; currency: string;
   stripeCustomerId?: string | null;
   successUrl: string; cancelUrl: string;
 }, fetcher?: typeof fetch) {
   const monthly = input.checkoutKind === "monthly_recurring";
+  const firstPeriodMinor = input.firstPeriodMinor ?? input.recurringAmountMinor;
+  const introductoryPeriod = monthly && firstPeriodMinor < input.recurringAmountMinor;
   if (!Number.isSafeInteger(input.upfrontAmountMinor) || !Number.isSafeInteger(input.recurringAmountMinor) || !Number.isSafeInteger(input.joiningFeeMinor)
     || input.upfrontAmountMinor <= 0 || input.recurringAmountMinor <= 0 || input.joiningFeeMinor < 0
-    || input.upfrontAmountMinor !== input.recurringAmountMinor + input.joiningFeeMinor) throw new Error("Stripe checkout totals are invalid");
+    || !Number.isSafeInteger(firstPeriodMinor) || firstPeriodMinor <= 0 || firstPeriodMinor > input.recurringAmountMinor
+    || input.upfrontAmountMinor !== firstPeriodMinor + input.joiningFeeMinor
+    || (introductoryPeriod && (!input.recurringStartsAt || !Number.isFinite(Date.parse(input.recurringStartsAt)) || Date.parse(input.recurringStartsAt) < Date.now() + 48 * 60 * 60 * 1000))) throw new Error("Stripe checkout totals are invalid");
   const body = new URLSearchParams({
     mode: monthly ? "subscription" : "payment",
     success_url: input.successUrl,
@@ -261,6 +265,15 @@ export function createStripeCheckoutSession(input: {
     body.set("subscription_data[metadata][join_generation]", String(input.generation));
     body.set("subscription_data[metadata][merchant_entity]", "madhouse_franchise");
     body.set("subscription_data[metadata][membership_product_id]", input.membershipProductId);
+    if (introductoryPeriod) {
+      body.set("subscription_data[trial_end]", String(Math.floor(Date.parse(input.recurringStartsAt!) / 1000)));
+      body.set("line_items[1][quantity]", "1");
+      body.set("line_items[1][price_data][currency]", input.currency.toLowerCase());
+      body.set("line_items[1][price_data][unit_amount]", String(firstPeriodMinor));
+      body.set("line_items[1][price_data][product_data][name]", "First month membership offer");
+      body.set("line_items[1][price_data][product_data][metadata][merchant_entity]", "madhouse_franchise");
+      body.set("line_items[1][price_data][product_data][metadata][membership_product_id]", input.membershipProductId);
+    }
   } else {
     if (!input.stripeCustomerId) body.set("customer_creation", "always");
     body.set("payment_intent_data[metadata][join_request_id]", input.requestId);
@@ -269,12 +282,13 @@ export function createStripeCheckoutSession(input: {
     body.set("payment_intent_data[metadata][membership_product_id]", input.membershipProductId);
   }
   if (input.joiningFeeMinor > 0) {
-    body.set("line_items[1][quantity]", "1");
-    body.set("line_items[1][price_data][currency]", input.currency.toLowerCase());
-    body.set("line_items[1][price_data][unit_amount]", String(input.joiningFeeMinor));
-    body.set("line_items[1][price_data][product_data][name]", "Madhouse joining fee");
-    body.set("line_items[1][price_data][product_data][metadata][merchant_entity]", "madhouse_franchise");
-    body.set("line_items[1][price_data][product_data][metadata][membership_product_id]", input.membershipProductId);
+    const line = introductoryPeriod ? 2 : 1;
+    body.set(`line_items[${line}][quantity]`, "1");
+    body.set(`line_items[${line}][price_data][currency]`, input.currency.toLowerCase());
+    body.set(`line_items[${line}][price_data][unit_amount]`, String(input.joiningFeeMinor));
+    body.set(`line_items[${line}][price_data][product_data][name]`, "Madhouse joining fee");
+    body.set(`line_items[${line}][price_data][product_data][metadata][merchant_entity]`, "madhouse_franchise");
+    body.set(`line_items[${line}][price_data][product_data][metadata][membership_product_id]`, input.membershipProductId);
   }
   return (async () => {
     const entity = stripeMerchantForCategory("gym_membership");

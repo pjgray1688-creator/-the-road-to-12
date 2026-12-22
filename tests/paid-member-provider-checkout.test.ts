@@ -53,6 +53,31 @@ test("monthly Stripe Checkout separates the joining fee from the recurring subsc
   }
 });
 
+test("promotional Stripe Checkout charges the first month once and retains the normal recurring price", async () => {
+  const keys = ["STRIPE_FRANCHISE_SECRET_KEY", "STRIPE_FRANCHISE_MODE", "STRIPE_FRANCHISE_WEBHOOK_SECRET", "STRIPE_FRANCHISE_ACCOUNT_ID"];
+  const originals = keys.map(key => process.env[key]);
+  process.env.STRIPE_FRANCHISE_SECRET_KEY = "sk_test_notreal"; process.env.STRIPE_FRANCHISE_MODE = "test";
+  process.env.STRIPE_FRANCHISE_WEBHOOK_SECRET = "whsec_test_not_real"; process.env.STRIPE_FRANCHISE_ACCOUNT_ID = "acct_franchise";
+  let request: { url: string; init?: RequestInit } | undefined;
+  const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
+    request = { url: String(url), init };
+    if (String(url).endsWith("/account")) return new Response(JSON.stringify({ id: "acct_franchise", company: { name: "Madhouse Franchise Limited" } }));
+    return new Response(JSON.stringify({ id: "cs_test_offer", url: "https://checkout.stripe.test/offer", mode: "subscription", status: "open", payment_status: "unpaid", amount_total: 1499, payment_intent: null, customer: "cus_offer", subscription: "sub_offer" }));
+  }) as typeof fetch;
+  try {
+    await createStripeCheckoutSession({ requestId: "join-offer", generation: 1, membershipProductId: "standard-monthly", email: "member@example.test", productName: "Standard Monthly", checkoutKind: "monthly_recurring", joiningFeeMinor: 0, firstPeriodMinor: 1499, recurringAmountMinor: 2700, recurringStartsAt: "2027-01-22T12:00:00Z", upfrontAmountMinor: 1499, currency: "GBP", successUrl: "https://app.test/return", cancelUrl: "https://app.test/cancel" }, fetcher);
+    const body = new URLSearchParams(String(request?.init?.body));
+    assert.equal(body.get("line_items[0][price_data][unit_amount]"), "2700");
+    assert.equal(body.get("line_items[0][price_data][recurring][interval]"), "month");
+    assert.equal(body.get("subscription_data[trial_end]"), String(Math.floor(Date.parse("2027-01-22T12:00:00Z") / 1000)));
+    assert.equal(body.get("line_items[1][price_data][unit_amount]"), "1499");
+    assert.equal(body.get("line_items[1][price_data][recurring][interval]"), null);
+    assert.equal(body.get("line_items[2][price_data][unit_amount]"), null);
+  } finally {
+    keys.forEach((key, index) => { if (originals[index] === undefined) delete process.env[key]; else process.env[key] = originals[index]; });
+  }
+});
+
 test("annual Madhouse Checkout charges the configured joining fee and annual membership separately once", async () => {
   const originals = ["STRIPE_FRANCHISE_SECRET_KEY", "STRIPE_FRANCHISE_WEBHOOK_SECRET", "STRIPE_FRANCHISE_MODE", "STRIPE_FRANCHISE_ACCOUNT_ID"].map(key => process.env[key]);
   process.env.STRIPE_FRANCHISE_SECRET_KEY = "sk_test_notreal"; process.env.STRIPE_FRANCHISE_WEBHOOK_SECRET = "whsec_test_not_real";
