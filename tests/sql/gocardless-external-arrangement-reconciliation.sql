@@ -26,13 +26,13 @@ begin
   if position('a.collection_control=''r12''' in pg_get_functiondef(v_claim))=0
      or position('where a.collection_control=''r12''' in pg_get_functiondef(v_payment_event))=0
      or position('collection_control=''external'' then ''blocked''' in pg_get_functiondef(v_payment_event))=0
-     or position('collection_status=''blocked''' in pg_get_functiondef(v_mandate_event))=0
+     or position('a.collection_control=''r12''' in pg_get_functiondef(v_mandate_event))=0
      or position('collection_status=''blocked''' in pg_get_functiondef(v_link))=0 then
-    raise exception 'GoCardless external isolation checks failed (claim %, event-r12 %, event-external %, mandate %, link %)',
+    raise exception 'GoCardless external isolation checks failed (claim %, event-r12 %, event-external %, mandate-r12 %, link %)',
       position('a.collection_control=''r12''' in pg_get_functiondef(v_claim))>0,
       position('where a.collection_control=''r12''' in pg_get_functiondef(v_payment_event))>0,
       position('collection_control=''external'' then ''blocked''' in pg_get_functiondef(v_payment_event))>0,
-      position('collection_status=''blocked''' in pg_get_functiondef(v_mandate_event))>0,
+      position('a.collection_control=''r12''' in pg_get_functiondef(v_mandate_event))>0,
       position('collection_status=''blocked''' in pg_get_functiondef(v_link))>0;
   end if;
   if not exists(select 1 from pg_indexes where schemaname='public' and indexname='club_billing_obligation_gc_payment_uq' and indexdef ilike '%UNIQUE INDEX%provider_payment_reference%where (provider_payment_reference is not null)%')
