@@ -28,7 +28,12 @@ begin
      or position('collection_control=''external'' then ''blocked''' in pg_get_functiondef(v_payment_event))=0
      or position('collection_status=''blocked''' in pg_get_functiondef(v_mandate_event))=0
      or position('collection_status=''blocked''' in pg_get_functiondef(v_link))=0 then
-    raise exception 'GoCardless external arrangements are not isolated from R12 collection or webhook state updates';
+    raise exception 'GoCardless external isolation checks failed (claim %, event-r12 %, event-external %, mandate %, link %)',
+      position('a.collection_control=''r12''' in pg_get_functiondef(v_claim))>0,
+      position('where a.collection_control=''r12''' in pg_get_functiondef(v_payment_event))>0,
+      position('collection_control=''external'' then ''blocked''' in pg_get_functiondef(v_payment_event))>0,
+      position('collection_status=''blocked''' in pg_get_functiondef(v_mandate_event))>0,
+      position('collection_status=''blocked''' in pg_get_functiondef(v_link))>0;
   end if;
   if not exists(select 1 from pg_indexes where schemaname='public' and indexname='club_billing_obligation_gc_payment_uq' and indexdef ilike '%UNIQUE INDEX%provider_payment_reference%where (provider_payment_reference is not null)%')
      or not exists(select 1 from pg_indexes where schemaname='public' and indexname='club_billing_gc_plan_reference_uq' and indexdef ilike '%UNIQUE INDEX%(organisation_id, provider_account_key, provider_plan_reference)%') then
