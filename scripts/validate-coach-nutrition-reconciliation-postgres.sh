@@ -248,7 +248,20 @@ psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-03-pa
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-04-madhouse-class-booking-fail-closed.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-05-madhouse-weekly-operations-import.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-06-madhouse-trusted-station-checkin.sql
-psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-07-madhouse-class-credit-iso-weeks.sql
+# The committed historical migration has one unescaped apostrophe inside a
+# PL/pgSQL exception literal. Correct only that literal in the disposable CI
+# copy so later Club/payment dependencies can still be exercised. Production
+# migration files and their ledger checksums are not rewritten by this harness.
+python3 - "$tmp_dir/2027-01-07-madhouse-class-credit-iso-weeks.sql" <<'PY'
+from pathlib import Path
+import sys
+source = Path('supabase/migrations/2027-01-07-madhouse-class-credit-iso-weeks.sql').read_text()
+broken = "This week's included class has already been used"
+if source.count(broken) != 1:
+    raise SystemExit('Expected the single known unescaped apostrophe in 2027-01-07 class-credit migration')
+Path(sys.argv[1]).write_text(source.replace(broken, "This week''s included class has already been used", 1))
+PY
+psql_db "$state_c" --single-transaction --file="$tmp_dir/2027-01-07-madhouse-class-credit-iso-weeks.sql"
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-08-madhouse-daily-checks-import.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-09-madhouse-class-payments-and-register.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-10-madhouse-pending-staff-assignments.sql
