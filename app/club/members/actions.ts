@@ -519,3 +519,59 @@ export async function recordExistingMembershipCashPaymentAction(input: { organis
     return { ok: true, paidThrough: String((data as { paid_through_date?: string } | null)?.paid_through_date ?? input.paidThrough) };
   } catch { return { ok: false, error: "Cash could not be recorded." }; }
 }
+
+export async function recordManualMembershipPaymentAllocationAction(input: {
+  organisationId: string; customerId: string; membershipId: string; locationId: string;
+  method: "cash" | "bank_transfer" | "external_card"; amountMinor: number; receiptAmountMinor: number;
+  receiptDate: string; periodStart: string; periodEnd: string; externalReference: string;
+  note: string; idempotencyKey: string;
+}): Promise<{ ok: true; paidThrough: string; receiptId?: string } | { ok: false; error: string }> {
+  try {
+    const supabase = await serverSupabase();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Sign in to record a membership payment." };
+    const context = await resolveClubOperationalContext(supabase, user.id, input.organisationId);
+    if (!context || !["owner", "gym_admin"].includes(context.role)
+      || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.manage"))
+      || !(await context.repository.hasCapability(context.organisation.id, user.id, "payments.record_cash"))) {
+      return { ok: false, error: "Only authorised management can record received membership payments." };
+    }
+    const validDate = (value: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+      const parsed = new Date(`${value}T12:00:00.000Z`);
+      return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+    };
+    if (!input.customerId || !input.membershipId || !input.locationId || !["cash", "bank_transfer", "external_card"].includes(input.method)
+      || !Number.isSafeInteger(input.amountMinor) || input.amountMinor < 1
+      || !Number.isSafeInteger(input.receiptAmountMinor) || input.receiptAmountMinor < input.amountMinor
+      || (input.method === "cash" && input.receiptAmountMinor !== input.amountMinor)
+      || (["bank_transfer", "external_card"].includes(input.method) && !input.externalReference.trim())
+      || !validDate(input.receiptDate) || !validDate(input.periodStart) || !validDate(input.periodEnd)
+      || input.periodEnd < input.periodStart || input.periodStart > input.receiptDate
+      || input.note.trim().length < 8 || input.note.trim().length > 500
+      || input.idempotencyKey.trim().length < 8 || input.idempotencyKey.trim().length > 200) {
+      return { ok: false, error: "Enter the amount received, actual payment date, membership period and required evidence." };
+    }
+    const { data, error } = await supabase.rpc("club_record_manual_membership_payment_allocation", {
+      p_organisation_id: context.organisation.id, p_customer_id: input.customerId, p_membership_id: input.membershipId,
+      p_location_id: input.locationId, p_method: input.method, p_amount_minor: input.amountMinor,
+      p_receipt_amount_minor: input.receiptAmountMinor, p_receipt_date: input.receiptDate,
+      p_period_start: input.periodStart, p_period_end: input.periodEnd,
+      p_external_reference: input.externalReference.trim() || null, p_note: input.note.trim(),
+      p_idempotency_key: input.idempotencyKey.trim(),
+    });
+    if (error) {
+      if (error.code === "23505") return { ok: false, error: "This payment or membership period is already recorded. Refresh the profile to verify its history." };
+      if (error.code === "42501") return { ok: false, error: "This membership payment or venue is not authorised." };
+      if (error.code === "55000") return { ok: false, error: "Use the existing billing or household payment workflow. No external collection was changed." };
+      if (error.code === "22023") return { ok: false, error: error.message };
+      return { ok: false, error: "Payment could not be recorded. No payment or membership change was saved." };
+    }
+    revalidatePath("/club/members", "layout");
+    revalidatePath(`/club/members/customer/${encodeURIComponent(input.customerId)}`);
+    const result = data && typeof data === "object" ? data as { paid_through_date?: unknown; receipt_id?: unknown } : {};
+    return { ok: true, paidThrough: String(result.paid_through_date ?? input.periodEnd), receiptId: result.receipt_id ? String(result.receipt_id) : undefined };
+  } catch {
+    return { ok: false, error: "Payment could not be recorded." };
+  }
+}

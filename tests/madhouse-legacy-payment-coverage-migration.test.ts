@@ -46,4 +46,3 @@ test("signed Stripe recurring invoice events allocate only exact imported paymen
   assert.match(sql, /invoice_maps_to_multiple_financial_transactions/);
   assert.match(sql, /Signed verified provider webhook:/);
 });
-

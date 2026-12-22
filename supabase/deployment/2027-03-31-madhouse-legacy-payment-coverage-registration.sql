@@ -39,4 +39,3 @@ commit;
 select migration_name,checksum,source,applied_at
 from public.r12_schema_migrations
 where migration_name='supabase/migrations/2027-03-31-madhouse-legacy-payment-coverage-allocation.sql';
-

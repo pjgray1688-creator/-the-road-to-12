@@ -17,14 +17,14 @@ test("member profile hides repeated gym grant rows and collapses identical benef
   assert.deepEqual(rows.map(row => row.id), ["class-1", "discount-1"]);
 });
 
-test("member profile allows guarded edits on expired history without enabling cash or access controls there", () => {
+test("member profile exposes guarded payment and edit controls on expired history without access controls there", () => {
   const layout = read("components/club-member-profile-layout.tsx");
   const history = layout.slice(layout.indexOf("Membership history"), layout.indexOf("PAYMENTS &amp; PURCHASES"));
   assert.match(layout, /currentDetail && customerId \? <ClubMembershipManager/);
   assert.match(layout, /canRecordCash=\{canRecordCashForCurrent\}/);
-  assert.match(layout, /current\?\.status === "active" && currentDetail && !currentDetail\.is_lifetime/);
+  assert.match(layout, /const canRecordCashForCurrent = Boolean\(canManageMemberships && canRecordMembershipCash/);
   assert.match(history, /<ClubMembershipManager/);
-  assert.match(history, /canRecordCash=\{false\}/);
+  assert.match(history, /canRecordCash=\{canRecordCashForCurrent\}/);
   assert.doesNotMatch(history, /ClubMembershipAccessStatus/);
   assert.doesNotMatch(layout, /Manage membership<\/strong>/);
 });
@@ -73,16 +73,16 @@ test("linked and imported customer routes share the same member management prese
   assert.match(layout, /Account activity/);
 });
 
-test("profile reads avoid organisation-wide activation and family lists and load only current contract management", () => {
+test("profile reads avoid organisation-wide activation and load scoped management details for every membership", () => {
   const member = read("app/club/members/[userId]/page.tsx");
   const customer = read("app/club/members/customer/[customerId]/page.tsx");
   const context = read("lib/club-server-context.ts");
   for (const source of [member, customer]) {
     assert.doesNotMatch(source, /club_list_family_contracts_secure|club_get_member_activation_readiness|listCustomerChoices/);
-    assert.match(source, /current \? supabase\.rpc\("club_get_membership_management_detail"/);
     assert.match(source, /\["failed", "grace", "overdue", "retry_scheduled"\]/);
     assert.match(source, /Promise\.all\(\[/);
   }
+  assert.match(member, /club_list_member_membership_management_details/);
   assert.match(context, /cachedClubCapability = cache\(/);
   assert.match(context, /hasCapability: \(capability: ClubCapability\)/);
 });

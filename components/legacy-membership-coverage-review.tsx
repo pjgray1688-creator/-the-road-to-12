@@ -31,4 +31,3 @@ export function LegacyMembershipCoverageReview({ organisationId, provider, accou
     {message ? <p role="status">{message}</p> : null}
   </div>;
 }
-

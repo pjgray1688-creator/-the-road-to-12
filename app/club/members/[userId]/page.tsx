@@ -56,7 +56,7 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
     const [contactResult, editableProfileResult, membershipDetailResults, emergencyResult, safetyResult, householdResult, cancellationReview, balance, billingResult, goCardlessResult, stripeResult, stripeSetupFlowsResult] = await Promise.all([
       customer && canEditMemberContact ? supabase.rpc("club_get_member_contact_secure", { p_organisation_id: context.organisation.id, p_user_id: member.userId }) : Promise.resolve({ data: null, error: null }),
       customer && canEditMemberContact ? supabase.rpc("club_get_customer_profile_details", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : Promise.resolve({ data: null, error: null }),
-      canManageMemberships && current ? supabase.rpc("club_get_membership_management_detail", { p_organisation_id: context.organisation.id, p_membership_id: current.id }).then(result => [result]) : Promise.resolve([]),
+      customer && canManageMemberships ? supabase.rpc("club_list_member_membership_management_details", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : Promise.resolve({ data: [], error: null }),
       customer && canViewEmergencyContact ? supabase.rpc("club_get_member_emergency_contact", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : Promise.resolve({ data: null, error: null }),
       customer ? supabase.rpc("club_get_member_access_safety", { p_organisation_id: context.organisation.id, p_customer_id: customer.id, p_location_id: null }) : Promise.resolve({ data: null, error: null }),
       customer && current ? supabase.rpc("club_get_membership_household", { p_organisation_id: context.organisation.id, p_membership_id: current.id }) : Promise.resolve({ data: null, error: null }),
@@ -68,8 +68,9 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
       customer && canManageMemberships ? supabase.rpc("club_list_customer_existing_member_stripe_flows", { p_organisation_id: context.organisation.id, p_customer_id: customer.id }) : Promise.resolve({ data: [], error: null }),
     ]);
     const editableProfile = editableProfileResult.data && typeof editableProfileResult.data === "object" ? editableProfileResult.data as EditableCustomerProfile : undefined;
-    const currentDetailData = membershipDetailResults[0]?.data;
-    const membershipDetails = new Map(current && currentDetailData && typeof currentDetailData === "object" ? [[current.id, currentDetailData as MembershipManagementDetail] as const] : []);
+    const membershipDetails = new Map(Array.isArray(membershipDetailResults.data)
+      ? membershipDetailResults.data.flatMap(item => item && typeof item === "object" && "id" in item ? [[String(item.id), item as MembershipManagementDetail] as const] : [])
+      : []);
     const familyContracts = Object.fromEntries([...membershipDetails].flatMap(([membershipId, detail]) => detail.shared_contract ? [[membershipId, { amountMinor: detail.billing_arrangement?.amount_minor, frequency: detail.billing_arrangement?.frequency, state: detail.billing_arrangement?.state, paidThroughDate: detail.ends_at ? detail.ends_at.slice(0, 10) : undefined }]] : []));
     const contact = contactResult.data && typeof contactResult.data === "object" ? contactResult.data as { phone?: string | null; address_line_1?: string | null; address_line_2?: string | null; town_city?: string | null; postcode?: string | null } : undefined;
     const emergency = emergencyResult.data && typeof emergencyResult.data === "object" ? emergencyResult.data as { name?: string | null; phone?: string | null } : undefined;

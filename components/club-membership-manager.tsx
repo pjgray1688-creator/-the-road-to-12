@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { ClubProduct, OrganisationLocation } from "@/lib/club";
-import { convertSharedMembershipToIndividualAction, endMembershipAction, recordExistingMembershipCashPaymentAction, updateClubMembershipAction } from "@/app/club/members/actions";
+import { convertSharedMembershipToIndividualAction, endMembershipAction, recordManualMembershipPaymentAllocationAction, updateClubMembershipAction } from "@/app/club/members/actions";
 import { cancelGoCardlessMembershipArrangementAction, reverseStripeMembershipCancellationAction, scheduleStripeMembershipCancellationAction } from "@/app/club/members/stripe-payments/actions";
 import { clubDateInput, formatClubDate, membershipEndBoundaryFromPaidThroughDate, membershipPaidThroughDateInput, todayClubDateInput } from "@/lib/club-date-display";
 import { ClubExistingMemberStripePayments, type ExistingMemberStripeFlow } from "@/components/club-existing-member-stripe-payments";
@@ -13,7 +13,7 @@ import { ClubFamilyContractTerms } from "@/components/club-family-contract-terms
 import { membershipSupportsAdditionalPerson } from "@/lib/madhouse-catalogue";
 import styles from "./club-member-management.module.css";
 
-type Payment = { id: string; kind: string; method?: string; state?: string; amount_minor: number; currency: string; payment_received_at?: string; external_reference?: string; paid_through_date?: string; evidence_note?: string };
+type Payment = { id: string; kind: string; method?: string; state?: string; amount_minor: number; currency: string; payment_received_at?: string; external_reference?: string; billing_period_start?: string; billing_period_end?: string; paid_through_date?: string; receipt_amount_minor?: number; evidence_note?: string };
 type ProviderPayment = { id: string; provider: "stripe" | "gocardless"; membership_id?: string | null; amount_minor: number; currency: string; status: string; date?: string | null; reference?: string; coverage_start?: string | null; coverage_end?: string | null; merchant?: string };
 export type MembershipManagementDetail = {
   id: string; product_id: string; product_name: string; product_kind: string; billing: string; is_lifetime: boolean;
@@ -24,15 +24,27 @@ export type MembershipManagementDetail = {
 export type FamilyContractTerms = { amountMinor?: number; frequency?: string; state?: string; paidThroughDate?: string };
 
 const today = () => todayClubDateInput();
+const nextDate = (value: string) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return ""; const [year, month, day] = value.split("-").map(Number); return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10); };
+const monthlyPeriodEnd = (value: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return "";
+  const [year, month, day] = value.split("-").map(Number);
+  const nextMonthDays = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const nextDue = new Date(Date.UTC(year, month, Math.min(day, nextMonthDays)));
+  nextDue.setUTCDate(nextDue.getUTCDate() - 1);
+  return nextDue.toISOString().slice(0, 10);
+};
 const money = (amount: number, currency: string) => new Intl.NumberFormat("en-GB", { style: "currency", currency: currency || "GBP" }).format(amount / 100);
 const providerPaymentSucceeded = (status: string) => /^(paid|paid_out|succeeded)$/i.test(status.trim()) || /[· ](paid|paid_out|succeeded)$/i.test(status.trim());
 
 export function ClubMembershipManager({ organisationId, customerId, detail, customerName, products, locations, canManage, canManageHousehold = false, canManageFamilyPricing = false, familyTerms, household = [], canRecordCash, obligations, canTakePayment, canManageStripePayments = canManage, stripeSetupFlows = [], allowSyntheticHandover = false, providerPayments = [], stripeCancellationScheduled = false }: { organisationId: string; customerId: string; detail: MembershipManagementDetail; customerName?: string; products: ClubProduct[]; locations: OrganisationLocation[]; canManage: boolean; canManageHousehold?: boolean; canManageFamilyPricing?: boolean; familyTerms?: FamilyContractTerms; household?: HouseholdHolder[]; canRecordCash: boolean; obligations: Array<{ id: string; membership_id?: string; amount_minor: number; currency: string; state: string; next_due_at: string }>; canTakePayment: boolean; canManageStripePayments?: boolean; stripeSetupFlows?: ExistingMemberStripeFlow[]; allowSyntheticHandover?: boolean; providerPayments?: ProviderPayment[]; stripeCancellationScheduled?: boolean }) {
-  const [editing, setEditing] = useState(false); const [cashOpen, setCashOpen] = useState(false); const [cancelOpen, setCancelOpen] = useState(false); const [paidThroughPreview, setPaidThroughPreview] = useState("");
+  const [editing, setEditing] = useState(false); const [paymentOpen, setPaymentOpen] = useState(false); const [cancelOpen, setCancelOpen] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<"cash" | "bank_transfer" | "external_card">("bank_transfer");
+  const [paymentPeriodStart, setPaymentPeriodStart] = useState(() => { const paidThrough = membershipPaidThroughDateInput(detail.ends_at); return paidThrough ? nextDate(paidThrough) : clubDateInput(detail.starts_at); });
+  const [paymentPeriodEnd, setPaymentPeriodEnd] = useState(() => { const paidThrough = membershipPaidThroughDateInput(detail.ends_at); return monthlyPeriodEnd(paidThrough ? nextDate(paidThrough) : clubDateInput(detail.starts_at)); });
+  const [paymentKey, setPaymentKey] = useState(() => crypto.randomUUID());
   const [editDraft, setEditDraft] = useState({ productId: detail.product_id, status: detail.status === "cancelled" ? "expired" as const : detail.status, startsOn: clubDateInput(detail.starts_at), endsOn: detail.is_lifetime ? "" : membershipPaidThroughDateInput(detail.ends_at), reason: "" });
   const [cancelDate, setCancelDate] = useState(today()); const [cancelReason, setCancelReason] = useState("");
   const [pending, startTransition] = useTransition(); const [message, setMessage] = useState(""); const router = useRouter();
-  const [paymentKey, setPaymentKey] = useState(() => crypto.randomUUID());
   const [conversionPerson, setConversionPerson] = useState<HouseholdPerson>();
   const [conversionRole, setConversionRole] = useState<"adult" | "child" | "other">("other");
   const [sharedAmount, setSharedAmount] = useState(""); const [sharedFrequency, setSharedFrequency] = useState<"weekly" | "monthly" | "quarterly" | "annual" | "other">("monthly");
@@ -100,21 +112,31 @@ export function ClubMembershipManager({ organisationId, customerId, detail, cust
       setMessage("Membership details saved and audited."); setEditing(false); router.refresh();
     });
   }
-  function recordCash(form: FormData) {
-    const amount = String(form.get("amount") ?? "").trim();
-    const amountMinor = /^\d+(?:\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount) * 100) : NaN;
-    if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) { setMessage("Enter a valid amount in pounds."); return; }
-    if (!window.confirm(`Record ${money(amountMinor, "GBP")} cash received and extend access through ${String(form.get("paidThrough") ?? "the selected date")}?`)) return;
+  function recordManualPayment(form: FormData) {
+    const parseAmount = (raw: FormDataEntryValue | null) => {
+      const value = String(raw ?? "").trim();
+      return /^\d+(?:\.\d{1,2})?$/.test(value) ? Math.round(Number(value) * 100) : NaN;
+    };
+    const amountMinor = parseAmount(form.get("amount"));
+    const receiptAmountMinor = parseAmount(form.get("receiptAmount"));
+    if (!Number.isSafeInteger(amountMinor) || amountMinor < 1 || !Number.isSafeInteger(receiptAmountMinor) || receiptAmountMinor < amountMinor) {
+      setMessage("Enter the allocation and total amount actually received."); return;
+    }
+    const periodEnd = String(form.get("periodEnd") ?? "");
+    if (!window.confirm(`Record ${money(amountMinor, "GBP")} of ${money(receiptAmountMinor, "GBP")} received by ${paymentMethod.replaceAll("_", " ")} and extend membership coverage through ${periodEnd}?`)) return;
     startTransition(async () => {
       setMessage("");
-      const result = await recordExistingMembershipCashPaymentAction({ organisationId, customerId, membershipId: detail.id,
-        locationId: String(form.get("locationId") ?? ""), amountMinor,
-        receiptDate: String(form.get("receiptDate") ?? ""), periodStart: String(form.get("periodStart") ?? ""),
-        periodEnd: String(form.get("periodEnd") ?? ""), paidThrough: String(form.get("paidThrough") ?? ""),
-        note: String(form.get("note") ?? ""), idempotencyKey: paymentKey });
+      const result = await recordManualMembershipPaymentAllocationAction({
+        organisationId, customerId, membershipId: detail.id, locationId: String(form.get("locationId") ?? ""),
+        method: paymentMethod, amountMinor, receiptAmountMinor, receiptDate: String(form.get("receiptDate") ?? ""),
+        periodStart: String(form.get("periodStart") ?? ""), periodEnd,
+        externalReference: String(form.get("externalReference") ?? ""), note: String(form.get("note") ?? ""), idempotencyKey: paymentKey,
+      });
       if (!result.ok) { setMessage(result.error); return; }
-      setMessage(`Cash recorded. Membership is paid through ${formatClubDate(result.paidThrough)}.`);
-      setPaymentKey(crypto.randomUUID()); setCashOpen(false); router.refresh();
+      setMessage(`Payment recorded. Membership is paid through ${formatClubDate(result.paidThrough)}.`);
+      const nextStart = nextDate(result.paidThrough);
+      setPaymentPeriodStart(nextStart); setPaymentPeriodEnd(monthlyPeriodEnd(nextStart));
+      setPaymentKey(crypto.randomUUID()); setPaymentOpen(false); router.refresh();
     });
   }
   const providerLabel = detail.billing_arrangement ? `${detail.billing_arrangement.provider_type ?? "Payment provider"} · ${detail.billing_arrangement.payment_method_family ?? "method not recorded"} · ${detail.billing_arrangement.state ?? "status unavailable"}` : undefined;
@@ -155,25 +177,30 @@ export function ClubMembershipManager({ organisationId, customerId, detail, cust
       {detail.payments[0] ? <div><span>Latest recorded payment</span><strong>{money(detail.payments[0].amount_minor, detail.payments[0].currency)} · {detail.payments[0].state ?? "status unavailable"}</strong><small>{detail.payments[0].payment_received_at ? formatClubDate(detail.payments[0].payment_received_at) : "Date unavailable"}</small></div> : null}
       {!detail.payments[0] && latestLinkedProviderPayment ? <div><span>Last linked provider payment</span><strong>{money(latestLinkedProviderPayment.amount_minor, latestLinkedProviderPayment.currency)} · {latestLinkedProviderPayment.status}</strong><small>{latestLinkedProviderPayment.date ? formatClubDate(latestLinkedProviderPayment.date) : "Date unavailable"} · linked to this membership</small></div> : null}
     </div>
-    {canRecordCash && detail.status === "active" && !detail.is_lifetime && !providerManaged && !detail.shared_contract && !detail.has_billing_obligation ? <div className="club-cash-member-payment">
-      {!cashOpen ? <button className="secondary" type="button" onClick={() => { setCashOpen(true); setPaidThroughPreview(""); setMessage(""); }}>Record cash payment</button> : <form action={recordCash} className={styles.cashForm}>
-        <p className="muted">Record money physically received. This records the payment and paid-through date; it does not create a subscription or provider payment.</p>
+    {canRecordCash && detail.status !== "cancelled" && !detail.is_lifetime && !detail.shared_contract
+      && !detail.has_billing_obligation && (!providerManaged || detail.billing_arrangement?.collection_control === "external") ? <div className="club-cash-member-payment">
+      {!paymentOpen ? <button className="secondary" type="button" onClick={() => { setPaymentOpen(true); setMessage(""); }}>Record payment</button> : <form action={recordManualPayment} className={styles.cashForm}>
+        <p className="muted">Record money already received. This updates membership coverage and history only; it will not create or change a provider collection.</p>
+        {providerManaged ? <p role="status">Club Manager remains responsible for the external collection.</p> : null}
+        <label>Payment method<select name="method" value={paymentMethod} onChange={event => setPaymentMethod(event.currentTarget.value as typeof paymentMethod)}><option value="bank_transfer">Bank transfer</option><option value="cash">Cash</option><option value="external_card">External card</option></select></label>
         <label>Venue<select name="locationId" required defaultValue=""><option value="" disabled>Choose venue</option>{locations.filter(location => location.active).map(location => <option key={location.id} value={location.id}>{location.name}</option>)}</select></label>
-        <label>Amount received (£)<input name="amount" inputMode="decimal" type="number" min="0.01" step="0.01" required /></label>
-        <label>Date paid<input name="receiptDate" type="date" max={today()} defaultValue={today()} required /></label>
-        <label>Membership period starts<input name="periodStart" type="date" required /></label>
-        <label>Membership period ends<input name="periodEnd" type="date" required onChange={event => setPaidThroughPreview(event.currentTarget.value)} /></label>
-        <label>Paid through<input name="paidThrough" type="date" value={paidThroughPreview} readOnly required /></label>
-        <p className="muted">Preview: access runs through {paidThroughPreview ? formatClubDate(paidThroughPreview) : "the selected period end"}; the stored expiry boundary is the following midnight in Europe/London.</p>
-        <label>Receipt / note<textarea name="note" minLength={8} maxLength={500} required placeholder="For example: cash counted at reception; receipt reference" /></label>
-        <div className={styles.actions}><button className="primary" type="submit" disabled={pending}>{pending ? "Recording…" : "Confirm cash received"}</button><button className="secondary" type="button" disabled={pending} onClick={() => setCashOpen(false)}>Cancel</button></div>
+        <label>Amount allocated to this membership (£)<input name="amount" inputMode="decimal" type="number" min="0.01" step="0.01" defaultValue={configuredProduct?.priceMinor ? (configuredProduct.priceMinor / 100).toFixed(2) : ""} required /></label>
+        <label>Total payment received (£)<input name="receiptAmount" inputMode="decimal" type="number" min="0.01" step="0.01" defaultValue={configuredProduct?.priceMinor ? (configuredProduct.priceMinor / 100).toFixed(2) : ""} required /></label>
+        <p className="muted">For one transfer covering several memberships, enter the full transfer total above and this member’s share as the allocation. Use the same reference, total, date and note for each separate member allocation.</p>
+        <label>Actual date paid<input name="receiptDate" type="date" max={today()} defaultValue={today()} required /></label>
+        <label>Membership period starts<input name="periodStart" type="date" value={paymentPeriodStart} onChange={event => { setPaymentPeriodStart(event.currentTarget.value); setPaymentPeriodEnd(monthlyPeriodEnd(event.currentTarget.value)); }} required /></label>
+        <label>Membership period ends<input name="periodEnd" type="date" value={paymentPeriodEnd} onChange={event => setPaymentPeriodEnd(event.currentTarget.value)} required /></label>
+        <p className="muted">The period begins from the current paid-through boundary, so an overdue payment does not restart the billing cycle today.</p>
+        <label>Payment reference{paymentMethod !== "cash" ? " (required)" : " (if available)"}<input name="externalReference" maxLength={200} required={paymentMethod !== "cash"} /></label>
+        <label>Notes<textarea name="note" minLength={8} maxLength={500} required placeholder="For example: bank transfer received; checked against the account statement" /></label>
+        <div className={styles.actions}><button className="primary" type="submit" disabled={pending}>{pending ? "Recording…" : "Confirm payment received"}</button><button className="secondary" type="button" disabled={pending} onClick={() => setPaymentOpen(false)}>Cancel</button></div>
       </form>}
     </div> : null}
-    {detail.has_billing_obligation ? <p className="muted">This membership has a billing schedule. Record cash against its outstanding obligation so the schedule reconciles correctly.</p> : null}
+    {detail.has_billing_obligation ? <p className="muted">This membership has a billing schedule. Record payment against its outstanding obligation so the schedule reconciles correctly.</p> : null}
     {canManage && detail.status !== "cancelled" ? <div className={styles.cancellation}>{stripeCancellationScheduled ? <button className="secondary" type="button" disabled={pending} onClick={() => { if (!window.confirm("Ask Stripe to remove this future cancellation and restore the previous R12 membership expiry?")) return; startTransition(async () => { const result = await reverseStripeMembershipCancellationAction({ organisationId, membershipId: detail.id, idempotencyKey: crypto.randomUUID() }); setMessage(result.ok ? result.message ?? "Cancellation reversed." : result.error); if (result.ok) router.refresh(); }); }}>{pending ? "Reversing…" : "Reverse scheduled cancellation"}</button> : null}<button className="secondary" type="button" onClick={() => setCancelOpen(value => !value)}>{cancelOpen ? "Close cancellation" : "Cancel membership"}</button>{cancelOpen ? <div><p className="muted">Final access date: {detail.ends_at ? formatClubDate(detail.ends_at) : "not recorded"}. Outstanding obligations: {obligations.filter(row => !["paid", "cancelled", "waived"].includes(row.state)).length ? obligations.filter(row => !["paid", "cancelled", "waived"].includes(row.state)).map(row => `${money(row.amount_minor, row.currency)} due ${formatClubDate(row.next_due_at)} (${row.state})`).join("; ") : "none recorded"}.</p>{detail.billing_arrangement?.provider_type === "gocardless" && detail.billing_arrangement.collection_control === "r12" ? <p role="alert">GoCardless can only cancel this mandate immediately; this screen cannot schedule a future mandate stop. Select today for provider-confirmed cancellation, or no change will be made.</p> : detail.billing_arrangement?.collection_control === "external" ? <p role="alert">Club Manager still controls this collection. Schedule its cancellation there on the effective date and verify it; R12 cannot stop it.</p> : null}<label>Agreed final access date<input type="date" value={cancelDate} onChange={event => setCancelDate(event.target.value)} min={today()} max={detail.ends_at ? membershipPaidThroughDateInput(detail.ends_at) : undefined} /></label><label>Reason<textarea value={cancelReason} onChange={event => setCancelReason(event.target.value)} minLength={8} maxLength={500} /></label>{detail.billing_arrangement?.provider_type === "stripe" && detail.billing_arrangement.collection_control === "r12" ? <button className="primary" type="button" disabled={pending || cancelReason.trim().length < 8 || !cancelDate} onClick={() => { if (!window.confirm(`Ask Stripe to stop this subscription on ${cancelDate}, then record the same membership end date?`)) return; startTransition(async () => { const result = await scheduleStripeMembershipCancellationAction({ organisationId, membershipId: detail.id, effectiveAt: membershipEndBoundaryFromPaidThroughDate(cancelDate), reason: cancelReason.trim(), idempotencyKey: crypto.randomUUID() }); setMessage(result.ok ? result.message ?? "Stripe confirmed cancellation." : result.error); if (result.ok) { setCancelOpen(false); router.refresh(); } }); }}>{pending ? "Confirming with Stripe…" : "Confirm cancellation with Stripe"}</button> : detail.billing_arrangement?.provider_type === "gocardless" && detail.billing_arrangement.collection_control === "r12" && cancelDate === today() ? <button className="primary" type="button" disabled={pending || cancelReason.trim().length < 8} onClick={() => { if (!window.confirm("Cancel the active GoCardless mandate today? Any pending GoCardless collections may also be affected. Access will remain through today.")) return; startTransition(async () => { const result = await cancelGoCardlessMembershipArrangementAction({ organisationId, membershipId: detail.id, effectiveAt: membershipEndBoundaryFromPaidThroughDate(cancelDate), reason: cancelReason.trim() }); setMessage(result.ok ? result.message ?? "GoCardless confirmed cancellation." : result.error); if (result.ok) { setCancelOpen(false); router.refresh(); } }); }}>{pending ? "Confirming with GoCardless…" : "Cancel mandate with GoCardless"}</button> : !providerManaged || detail.billing_arrangement?.collection_control === "external" ? <button className="primary" type="button" disabled={pending || cancelReason.trim().length < 8 || !cancelDate} onClick={() => { if (!window.confirm(`Schedule membership end for ${cancelDate}? ${detail.billing_arrangement?.collection_control === "external" ? "Club Manager cancellation remains a separate required action." : "No provider collection will be changed."}`)) return; startTransition(async () => { const result = await endMembershipAction({ organisationId, membershipId: detail.id, effectiveAt: membershipEndBoundaryFromPaidThroughDate(cancelDate), reason: cancelReason.trim() }); setMessage(result.ok ? detail.billing_arrangement?.collection_control === "external" ? "Membership end recorded. Club Manager must still confirm cancellation of its collection." : "Membership end recorded; no provider collection was changed." : result.error); if (result.ok) { setCancelOpen(false); router.refresh(); } }); }}>{pending ? "Saving…" : "Confirm membership end"}</button> : null}</div> : null}</div> : null}
     <ClubExistingMemberStripePayments organisationId={organisationId} customerId={customerId} membershipId={detail.id} activeMembership={detail.status === "active"} lifetime={detail.is_lifetime} obligations={obligations} canManage={canManageStripePayments && !detail.shared_contract} canTakePayment={canTakePayment} arrangement={detail.billing_arrangement} setupFlows={stripeSetupFlows} allowSyntheticHandover={allowSyntheticHandover} />
     {detail.shared_contract ? <p className="muted">Payments are managed through the verified shared payer agreement.</p> : null}
-    {detail.payments.length || distinctProviderPayments.length ? <details className={styles.paymentHistory} open><summary>Membership payment history <span>{detail.payments.length + distinctProviderPayments.length}</span></summary><div>{detail.payments.map(payment => <div className="club-detail-row" key={`${payment.kind}:${payment.id}`}><span>{payment.method ?? payment.kind} · {payment.state ?? "recorded"}<small>{payment.payment_received_at ? new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", dateStyle: "medium", timeStyle: "short" }).format(new Date(payment.payment_received_at)) : "Date not recorded"}{payment.paid_through_date ? ` · Covered through ${formatClubDate(payment.paid_through_date)}` : ""}{payment.external_reference ? ` · Ref ${payment.external_reference}` : ""}{payment.evidence_note ? ` · ${payment.evidence_note}` : ""}</small></span><strong>{money(payment.amount_minor, payment.currency)}</strong></div>)}{distinctProviderPayments.map(payment => <div className="club-detail-row" key={`${payment.provider}:${payment.id}`}><span>{payment.provider === "stripe" ? `Stripe · ${payment.merchant ?? "Merchant"}` : "GoCardless"} · {payment.status}<small>{payment.date ? formatClubDate(payment.date) : "Date unavailable"}{payment.coverage_start ? ` · Covered ${formatClubDate(payment.coverage_start)}–${formatClubDate(payment.coverage_end)}` : " · Coverage not recorded"}{payment.reference ? ` · Ref ${payment.reference}` : ""}</small></span><strong>{money(payment.amount_minor, payment.currency)}</strong></div>)}</div></details> : null}
+    <details className={styles.paymentHistory}><summary>View payment history <span>{detail.payments.length + distinctProviderPayments.length}</span></summary>{detail.payments.length || distinctProviderPayments.length ? <div>{detail.payments.map(payment => <div className="club-detail-row" key={`${payment.kind}:${payment.id}`}><span>{payment.method ?? payment.kind} · {payment.state ?? "recorded"}<small>{payment.payment_received_at ? new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", dateStyle: "medium", timeStyle: "short" }).format(new Date(payment.payment_received_at)) : "Date not recorded"}{payment.billing_period_start && payment.billing_period_end ? ` · Period ${formatClubDate(payment.billing_period_start)}–${formatClubDate(payment.billing_period_end)}` : payment.paid_through_date ? ` · Covered through ${formatClubDate(payment.paid_through_date)}` : ""}{payment.receipt_amount_minor && payment.receipt_amount_minor > payment.amount_minor ? ` · From ${money(payment.receipt_amount_minor, payment.currency)} receipt` : ""}{payment.external_reference ? ` · Ref ${payment.external_reference}` : ""}{payment.evidence_note ? ` · ${payment.evidence_note}` : ""}</small></span><strong>{money(payment.amount_minor, payment.currency)}</strong></div>)}{distinctProviderPayments.map(payment => <div className="club-detail-row" key={`${payment.provider}:${payment.id}`}><span>{payment.provider === "stripe" ? `Stripe · ${payment.merchant ?? "Merchant"}` : "GoCardless"} · {payment.status}<small>{payment.date ? formatClubDate(payment.date) : "Date unavailable"}{payment.coverage_start ? ` · Covered ${formatClubDate(payment.coverage_start)}–${formatClubDate(payment.coverage_end)}` : " · Coverage not recorded"}{payment.reference ? ` · Ref ${payment.reference}` : ""}</small></span><strong>{money(payment.amount_minor, payment.currency)}</strong></div>)}</div> : <p className="muted">No payment history is recorded for this membership.</p>}</details>
     {message ? <p role="status" className="muted">{message}</p> : null}
   </section>;
 }

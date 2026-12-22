@@ -33,4 +33,3 @@ where tx.organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid
     or (tx.provider_type='stripe' and tx.event_kind='payment' and tx.provider_status='succeeded'))
   and allocation.id is null
 order by tx.provider_type,tx.provider_account_key,tx.provider_created_at desc nulls last;
-

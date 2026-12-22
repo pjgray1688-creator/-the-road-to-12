@@ -104,4 +104,3 @@ export async function allocateLegacyCoverageReviewAction(input: {
   if (allocationError) return { ok: false as const, error: "The selected membership did not pass the server's identity, billing or payment checks." };
   return { ok: true as const, result: data };
 }
-
