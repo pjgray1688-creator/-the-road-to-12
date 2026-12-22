@@ -295,7 +295,7 @@ begin
     from public.club_membership_holders h
     join public.club_customers c on c.organisation_id=h.organisation_id and (c.id=h.customer_id or c.user_id=h.user_id)
     join public.club_members cm on cm.organisation_id=p_organisation_id and cm.user_id=c.user_id and cm.active
-    join auth.users u on u.id=c.user_id and (u.email_confirmed_at is not null or u.phone_confirmed_at is not null)
+    join auth.users u on u.id=c.user_id and (u.email_confirmed_at is not null or nullif(to_jsonb(u)->>'phone_confirmed_at','') is not null)
     join public.club_product_entitlements e on e.product_id=m.product_id and e.organisation_id=p_organisation_id
     where h.membership_id=m.id and h.organisation_id=p_organisation_id and c.user_id is not null
       and not exists(select 1 from public.club_entitlement_grants existing where existing.user_id=c.user_id
