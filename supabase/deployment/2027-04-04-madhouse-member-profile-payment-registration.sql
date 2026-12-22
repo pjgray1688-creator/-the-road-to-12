@@ -3,7 +3,7 @@ begin;
 do $register$
 declare
   n constant text := 'supabase/migrations/2027-04-04-madhouse-profile-payments-and-ledger-ux.sql';
-  h constant text := '6513ae8db2735410b936799b314ccdc4d038fb30d6702dddb84c9c46db098895';
+  h constant text := '60ecaeaafccd050190c04df7d68a9e454139a17aea3aabc49f0fdcb86e7cb4c5';
   existing text;
   detail_source text;
 begin

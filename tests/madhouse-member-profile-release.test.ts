@@ -18,6 +18,13 @@ test("profile payment period fallback uses inclusive Europe/London dates from ac
   assert.doesNotMatch(hotfix, /coalesce\(nullif\(to_jsonb\(pay\)->>'paid_through_date',''\)::date,o\.coverage_end_at::date\)/);
 });
 
+test("named individual monthly products retain monthly terms without billing arrangements", () => {
+  assert.match(hotfix, /case when lower\(btrim\(product\.name\)\) in \('standard monthly','concession monthly','off peak'\) then 'monthly' end/);
+  assert.match(hotfix, /resolved_frequency:=coalesce\(expected_frequency/);
+  assert.match(hotfix, /club_next_membership_billing_due\(p_period_start::timestamp at time zone 'Europe\/London',resolved_frequency\)/);
+  assert.match(read("tests/sql/member-household-billing-lifecycle.sql"), /monthly-fallback-without-arrangement/);
+});
+
 test("staff can explicitly create or allocate a receipt with an internal receipt id", () => {
   assert.match(manager, /New receipt/);
   assert.match(manager, /Allocate existing receipt/);

@@ -41,6 +41,7 @@ insert into public.club_products(id,organisation_id,name,kind,price_minor,curren
  ('40000000-0000-4000-8000-000000000032','40000000-0000-4000-8000-000000000010','Cash membership','membership',2500,'GBP','recurring',null),
  ('40000000-0000-4000-8000-000000000033','40000000-0000-4000-8000-000000000010','Cash monthly schedule test','membership',2500,'GBP','recurring',null),
  ('40000000-0000-4000-8000-000000000036','40000000-0000-4000-8000-000000000010','Manual monthly allocation test','membership',2500,'GBP','monthly',null),
+ ('40000000-0000-4000-8000-000000000037','40000000-0000-4000-8000-000000000010','Standard Monthly','membership',2200,'GBP','recurring',null),
  ('40000000-0000-4000-8000-000000000034','40000000-0000-4000-8000-000000000010','Day pass','membership',500,'GBP','one_off',1),
  ('40000000-0000-4000-8000-000000000035','40000000-0000-4000-8000-000000000010','Week pass','membership',1200,'GBP','one_off',7);
 insert into public.club_product_entitlements(product_id,organisation_id,position,entitlement_key,scope,location_ids) values
@@ -64,6 +65,8 @@ insert into public.club_memberships(id,organisation_id,product_id,status,starts_
 insert into public.club_memberships(id,organisation_id,product_id,status,starts_at,ends_at,source,assignment_idempotency_key) values
  ('40000000-0000-4000-8000-000000000048','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000036','expired',now()-interval '60 days',(now() at time zone 'Europe/London')::date::timestamp at time zone 'Europe/London','fixture','manual-linked-member'),
  ('40000000-0000-4000-8000-000000000049','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000036','expired',now()-interval '60 days',(now() at time zone 'Europe/London')::date::timestamp at time zone 'Europe/London','fixture','manual-unlinked-member');
+insert into public.club_memberships(id,organisation_id,product_id,status,starts_at,ends_at,source,assignment_idempotency_key) values
+ ('40000000-0000-4000-8000-000000000073','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000037','expired',now()-interval '60 days',(now() at time zone 'Europe/London')::date::timestamp at time zone 'Europe/London','fixture','monthly-without-arrangement');
 insert into public.club_membership_holders(id,membership_id,organisation_id,user_id) values
  ('40000000-0000-4000-8000-000000000056','40000000-0000-4000-8000-000000000045','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000004'),
  ('40000000-0000-4000-8000-000000000057','40000000-0000-4000-8000-000000000046','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000004'),
@@ -72,6 +75,8 @@ insert into public.club_membership_holders(id,membership_id,organisation_id,user
  ('40000000-0000-4000-8000-000000000066','40000000-0000-4000-8000-000000000048','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000006');
 insert into public.club_membership_holders(id,membership_id,organisation_id,user_id,customer_id) values
  ('40000000-0000-4000-8000-000000000059','40000000-0000-4000-8000-000000000049','40000000-0000-4000-8000-000000000010',null,'40000000-0000-4000-8000-000000000026');
+insert into public.club_membership_holders(id,membership_id,organisation_id,user_id) values
+ ('40000000-0000-4000-8000-000000000072','40000000-0000-4000-8000-000000000073','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000006');
 insert into public.club_entitlement_grants(user_id,organisation_id,membership_id,entitlement_key,scope,location_ids,starts_at,ends_at,source) values
  ('40000000-0000-4000-8000-000000000002','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000040','gym_access','organisation','{}',now()-interval '60 days',null,'household_fixture'),
  ('40000000-0000-4000-8000-000000000003','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000040','gym_access','organisation','{}',now()-interval '60 days',null,'household_fixture'),
@@ -454,6 +459,18 @@ begin
  detail:=public.club_get_membership_management_detail('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000049');
  if not exists(select 1 from jsonb_array_elements(detail->'payments') payment where payment->>'receipt_id'=receipt_id::text and payment->>'amount_minor'='2500') then
    raise exception 'Unlinked imported customer profile did not show its confirmed receipt allocation';
+ end if;
+ if exists(select 1 from public.club_membership_billing_arrangements where organisation_id='40000000-0000-4000-8000-000000000010' and membership_id='40000000-0000-4000-8000-000000000073') then
+   raise exception 'Monthly fallback fixture unexpectedly has a billing arrangement';
+ end if;
+ period_start:=(select (ends_at at time zone 'Europe/London')::date from public.club_memberships where id='40000000-0000-4000-8000-000000000073');
+ period_end:=((public.club_next_membership_billing_due(period_start::timestamp at time zone 'Europe/London','monthly')-interval '1 microsecond') at time zone 'Europe/London')::date;
+ receipt_result:=public.club_record_manual_membership_payment_allocation(
+   '40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000024','40000000-0000-4000-8000-000000000073','40000000-0000-4000-8000-000000000011',
+   'cash',2200,2200,receipt_date,period_start,period_end,null,'Verified cash receipt for monthly fallback fixture','monthly-fallback-without-arrangement',null);
+ if receipt_result->>'allocation_period_end'<>period_end::text
+   or (select (ends_at at time zone 'Europe/London')::date-1 from public.club_memberships where id='40000000-0000-4000-8000-000000000073')<>period_end then
+   raise exception 'A named monthly membership without a billing arrangement did not validate and extend by one monthly term';
  end if;
  note_result:=public.club_save_member_staff_note('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000022',null,'payment','Verified synthetic household receipt against the bank statement.',true);
  note_id:=(note_result->>'id')::uuid;

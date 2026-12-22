@@ -90,6 +90,7 @@ declare
   allocated_total bigint;
   expected_amount_minor integer;
   expected_frequency text;
+  resolved_frequency text;
   arrangement_term_conflict boolean:=false;
   coverage_already_present boolean:=false;
   term_due_at timestamptz;
@@ -204,10 +205,13 @@ begin
       from public.club_membership_shared_contracts s
      where s.organisation_id=p_organisation_id and s.membership_id=m.id;
   end if;
-  if coalesce(expected_frequency,product.billing,'') not in ('weekly','fortnightly','monthly','quarterly','annual') then
+  resolved_frequency:=coalesce(expected_frequency,
+    case when lower(btrim(product.name)) in ('standard monthly','concession monthly','off peak') then 'monthly' end,
+    product.billing);
+  if coalesce(resolved_frequency,'') not in ('weekly','fortnightly','monthly','quarterly','annual') then
     raise exception 'This membership does not have a supported recurring period' using errcode='22023';
   end if;
-  term_due_at:=public.club_next_membership_billing_due(p_period_start::timestamp at time zone 'Europe/London',coalesce(expected_frequency,product.billing));
+  term_due_at:=public.club_next_membership_billing_due(p_period_start::timestamp at time zone 'Europe/London',resolved_frequency);
   if term_due_at is null or arrangement_term_conflict or product.currency<>'GBP'
      or coalesce(expected_amount_minor,product.price_minor)<>p_amount_minor
      or ((term_due_at-interval '1 microsecond') at time zone 'Europe/London')::date<>p_period_end then
