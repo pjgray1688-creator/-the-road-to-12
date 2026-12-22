@@ -268,6 +268,7 @@ psql_db "$state_c" --command="insert into public.club_organisations(id,name,slug
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-10-madhouse-pending-staff-assignments.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-02-24-gocardless-external-arrangement-reconciliation.sql
 echo "MADHOUSE PAYMENTS — apply settled replay, reviewed legacy allocation, and manual receipt SQL against disposable PostgreSQL"
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-29-production-madhouse-membership-coverage-integrity.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-30-production-madhouse-settled-payment-coverage-replay.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-31-madhouse-legacy-payment-coverage-allocation.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-01-madhouse-manual-membership-payment-allocations.sql
