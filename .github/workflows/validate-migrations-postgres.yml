@@ -16,6 +16,7 @@ on:
       - 'tests/sql/active-sports-import-v2.sql'
       - 'tests/sql/club-station-pin-reauth.sql'
       - 'tests/sql/member-household-billing-lifecycle.sql'
+      - 'tests/sql/member-billing-anchor-migration-guard.sql'
       - '.github/workflows/validate-migrations-postgres.yml'
   pull_request:
     paths:
@@ -31,6 +32,7 @@ on:
       - 'tests/sql/active-sports-import-v2.sql'
       - 'tests/sql/club-station-pin-reauth.sql'
       - 'tests/sql/member-household-billing-lifecycle.sql'
+      - 'tests/sql/member-billing-anchor-migration-guard.sql'
       - '.github/workflows/validate-migrations-postgres.yml'
 
 jobs:
