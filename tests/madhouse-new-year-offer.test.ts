@@ -40,3 +40,11 @@ test("database pricing is scheduled, scoped, recurring-safe and records one good
   assert.ok(migration.includes("club_capability_allowed(p_organisation_id,auth.uid(),'memberships.manage')"));
 });
 
+test("Stripe webhook migration accepts the verified Production billing-arrangement definition", () => {
+  const guard = migration.slice(migration.lastIndexOf("club_record_stripe_membership_event"));
+  assert.ok(guard.includes("r.first_period_minor,p.currency,''monthly''"));
+  assert.ok(guard.includes("r.recurring_amount_minor,p.currency,''monthly''"));
+  assert.ok(guard.includes("a.provider_subscription_reference,a.amount_minor,a.currency,''monthly''"));
+  assert.match(guard, /if patched=definition then[\s\S]*position\([\s\S]*provider_subscription_reference,a\.amount_minor,a\.currency[\s\S]*\)=0[\s\S]*raise exception 'Expected Stripe recurring schedule seed was not found'[\s\S]*else[\s\S]*execute patched/);
+});
+

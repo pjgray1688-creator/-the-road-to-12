@@ -221,6 +221,11 @@ declare definition text; patched text;
 begin
   definition:=pg_get_functiondef('public.club_record_stripe_membership_event(uuid,integer,text,text,timestamptz,text,text,text,text,text,text,integer,text,text,text,timestamptz,timestamptz)'::regprocedure);
   patched:=replace(definition,'r.first_period_minor,p.currency,''monthly''','r.recurring_amount_minor,p.currency,''monthly''');
-  if patched=definition then raise exception 'Expected Stripe recurring schedule seed was not found'; end if;
-  execute patched;
+  if patched=definition then
+    if position('a.provider_subscription_reference,a.amount_minor,a.currency,''monthly''' in definition)=0 then
+      raise exception 'Expected Stripe recurring schedule seed was not found';
+    end if;
+  else
+    execute patched;
+  end if;
 end; $$;
