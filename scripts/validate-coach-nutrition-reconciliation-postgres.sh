@@ -267,6 +267,7 @@ psql_db "$state_c" --single-transaction --file="$tmp_dir/2027-01-07-madhouse-cla
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-08-madhouse-daily-checks-import.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-09-madhouse-class-payments-and-register.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-11-stripe-membership-subscriptions.sql
+psql_db "$state_c" --command="insert into public.club_products(organisation_id,name,kind,price_minor,currency,billing,sellable) select 'fa44592a-1593-4ad3-a621-63a4a4bcbceb','Couples Membership','membership',4500,'GBP','recurring',true where not exists(select 1 from public.club_products where organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb' and name='Couples Membership');"
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-25-family-shared-memberships-and-billing.sql
 psql_db "$state_c" --command="insert into public.club_organisations(id,name,slug) values('fa44592a-1593-4ad3-a621-63a4a4bcbceb','Madhouse CI','madhouse-gym') on conflict(id) do nothing;"
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-10-madhouse-pending-staff-assignments.sql
