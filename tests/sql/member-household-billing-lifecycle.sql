@@ -127,8 +127,7 @@ begin
   result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010',obligation_id,'40000000-0000-4000-8000-000000000011',2500,'GBP','cash-early-jan',date '2024-01-30',period_start,period_end,period_end,'Synthetic early cash receipt');
   if not exists(select 1 from jsonb_array_elements(public.club_list_customer_billing('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000022')) item(value)
     where item.value->>'membership_id'='40000000-0000-4000-8000-000000000045' and (item.value->>'next_due_at')::timestamptz=timestamptz '2024-02-29 10:00:00+00') then
-    raise exception 'Jan 31 leap-year anniversary did not land on Feb 29; expected %, billing projection %',
-      public.club_membership_anniversary(timestamptz '2024-01-31 10:00:00+00',31,1),
+    raise exception 'Jan 31 leap-year anniversary did not land on Feb 29; billing projection %',
       public.club_list_customer_billing('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000022');
   end if;
   select item.value into billing_item from jsonb_array_elements(public.club_list_customer_billing('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000022')) item(value)
