@@ -215,7 +215,8 @@ begin
   end if;
   if exists(select 1 from public.club_membership_counter_payments old where old.organisation_id=p_organisation_id
       and old.membership_id=m.id and old.state<>'rejected'
-      and old.billing_period_start<=p_period_end and old.billing_period_end>=p_period_start)
+      and nullif(to_jsonb(old)->>'billing_period_start','')::date<=p_period_end
+      and nullif(to_jsonb(old)->>'billing_period_end','')::date>=p_period_start)
     or exists(select 1 from public.club_manual_membership_payment_allocations old where old.organisation_id=p_organisation_id
       and old.membership_id=m.id and old.billing_period_start<=p_period_end and old.billing_period_end>=p_period_start) then
     raise exception 'This membership period already has a payment allocation' using errcode='23505';
