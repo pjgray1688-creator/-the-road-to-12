@@ -202,6 +202,7 @@ psql_db "$state_c" --file=supabase/migrations/2027-02-18-gocardless-arrangement-
 echo "CLUB ACCESS — apply real member import/access and PIN/QR prerequisites"
 psql_db "$state_c" --file=supabase/migrations/2026-12-03-member-import-and-access.sql
 psql_db "$state_c" --file=supabase/migrations/2026-12-04-member-pin-qr-access-pass.sql
+psql_db "$state_c" --file=supabase/migrations/2026-12-06-madhouse-rota-and-availability.sql
 echo "ACTIVE SPORTS — apply the existing POS product/inventory RPC migration required by the fixture"
 psql_db "$state_c" --file=supabase/migrations/2026-12-07-club-pos-sellable-units-and-pt-packages.sql
 echo "MEMBERSHIPS — apply access lifecycle and eligibility prerequisites for household coverage tests"
