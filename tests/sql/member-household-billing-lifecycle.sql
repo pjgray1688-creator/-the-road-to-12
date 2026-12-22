@@ -460,7 +460,8 @@ begin
  if not exists(select 1 from jsonb_array_elements(detail->'payments') payment where payment->>'receipt_id'=receipt_id::text and payment->>'amount_minor'='2500') then
    raise exception 'Unlinked imported customer profile did not show its confirmed receipt allocation';
  end if;
- if exists(select 1 from public.club_membership_billing_arrangements where organisation_id='40000000-0000-4000-8000-000000000010' and membership_id='40000000-0000-4000-8000-000000000073') then
+ detail:=public.club_get_membership_management_detail('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000073');
+ if coalesce(jsonb_typeof(detail->'billing_arrangement'),'null')<>'null' then
    raise exception 'Monthly fallback fixture unexpectedly has a billing arrangement';
  end if;
  period_start:=(select (ends_at at time zone 'Europe/London')::date from public.club_memberships where id='40000000-0000-4000-8000-000000000073');
