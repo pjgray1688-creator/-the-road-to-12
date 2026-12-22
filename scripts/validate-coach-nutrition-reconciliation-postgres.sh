@@ -257,9 +257,9 @@ from pathlib import Path
 import sys
 source = Path('supabase/migrations/2027-01-07-madhouse-class-credit-iso-weeks.sql').read_text()
 broken = "This week's included class has already been used"
-if source.count(broken) != 1:
-    raise SystemExit('Expected the single known unescaped apostrophe in 2027-01-07 class-credit migration')
-Path(sys.argv[1]).write_text(source.replace(broken, "This week''s included class has already been used", 1))
+if source.count(broken) != 2:
+    raise SystemExit('Expected two known unescaped apostrophes in 2027-01-07 class-credit migration')
+Path(sys.argv[1]).write_text(source.replace(broken, "This week''s included class has already been used"))
 PY
 psql_db "$state_c" --single-transaction --file="$tmp_dir/2027-01-07-madhouse-class-credit-iso-weeks.sql"
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-08-madhouse-daily-checks-import.sql
