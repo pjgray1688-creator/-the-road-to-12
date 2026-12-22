@@ -95,7 +95,9 @@ test("profiles fail closed when access safety cannot load and distinguish unavai
   assert.match(layout, /Emergency contact/);
   assert.match(layout, /Household and responsible payer details could not be loaded/);
   assert.match(layout, /Membership billing history could not be loaded/);
-  assert.match(layout, /Staff notes and a general member activity feed are not recorded in Club/);
+  assert.match(layout, /ClubMemberStaffNotes/);
+  assert.match(layout, /staffNotes = \[\]/);
+  assert.match(layout, /<ClubMemberStaffNotes/);
 });
 
 test("directory performance diagnostic is one read-only catalog and aggregate-statistics script", () => {

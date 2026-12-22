@@ -307,6 +307,7 @@ psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-30-pr
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-31-madhouse-legacy-payment-coverage-allocation.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-01-madhouse-manual-membership-payment-allocations.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-03-madhouse-membership-management-installed-schema-hotfix.sql
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-04-madhouse-profile-payments-and-ledger-ux.sql
 # Production has a separately reviewed helper body (MD5 1349...) while the
 # disposable chain uses the published March 30 body (MD5 ecf1...). Patch only
 # the temporary copy's expected hash so CI can execute the forward trigger and

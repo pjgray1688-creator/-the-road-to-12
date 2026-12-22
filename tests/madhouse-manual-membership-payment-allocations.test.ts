@@ -44,7 +44,7 @@ test("overdue payments preserve the next period boundary and recalculate valid a
   assert.match(migration, /create or replace function public\.club_get_membership_management_detail/);
   assert.match(migration, /'kind','manual_allocation'/);
   assert.match(manager, /router\.refresh\(\)/);
-  assert.match(manager, /same reference, total, date and note/);
+  assert.match(manager, /One receipt can fund separate membership allocations/);
   assert.match(manager, /Membership period starts/);
   assert.match(manager, /Actual date paid/);
   assert.match(manager, /monthlyPeriodEnd/);

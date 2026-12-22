@@ -125,7 +125,8 @@ test("member profile and till log keep existing operations with less duplicated 
     read("components/club-recent-sales.tsx"),
     read("app/globals.css"),
   ]);
-  assert.match(profileLayout, /Identity, contact &amp; access/);
+  assert.match(profileLayout, /MEMBER DETAILS/);
+  assert.match(profileLayout, /CURRENT MEMBERSHIP/);
   assert.doesNotMatch(profile, /R12 account linked/);
   assert.match(profile, /club-profile-back/);
   assert.match(css, /\.club-profile-back[^}]*color:#4b315e/);

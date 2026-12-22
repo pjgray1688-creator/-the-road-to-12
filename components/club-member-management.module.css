@@ -210,6 +210,17 @@
 .membershipSummary span, .membershipSummary small { color: #766b7c; font-size: 11px; }
 .membershipSummary strong { color: #302338; font-size: 13px; overflow-wrap: anywhere; }
 .membershipSummaryWide { grid-column: 1 / -1; }
+.receiptMode { display: flex; flex-wrap: wrap; gap: 8px; }
+.receiptBalance { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 5px 14px; margin: 0; padding: 10px 12px; border: 1px solid #d9e9df; border-radius: 9px; background: #f5fbf7; }
+.receiptBalance strong { color: #24563a; font-size: 13px; }
+.receiptBalance span { color: #536a5c; font-size: 11px; }
+.cashForm h3 { grid-column: 1 / -1; margin: 0; font-size: 17px; }
+.manager { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.manager > * { min-width: 0; }
+.manager > .membershipSummary, .manager > .membershipTools, .manager > .cashForm, .manager > .paymentHistory, .manager > .cancellation { grid-column: 1 / -1; }
+.manager > :global(.club-cash-member-payment), .manager > :global(.club-membership-household) { grid-column: 1 / -1; min-width: 0; }
+.cashForm { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cashForm > p, .cashForm > h3, .cashForm > .receiptMode, .cashForm > .receiptBalance, .cashForm > .actions { grid-column: 1 / -1; }
 .cancellation { display: grid; gap: 10px; }
 .cancellation > div { display: grid; gap: 10px; padding: 12px; border: 1px solid #ead8d8; border-radius: 12px; background: #fffafa; }
 

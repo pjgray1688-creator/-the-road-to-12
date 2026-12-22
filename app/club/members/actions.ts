@@ -524,8 +524,8 @@ export async function recordManualMembershipPaymentAllocationAction(input: {
   organisationId: string; customerId: string; membershipId: string; locationId: string;
   method: "cash" | "bank_transfer" | "external_card"; amountMinor: number; receiptAmountMinor: number;
   receiptDate: string; periodStart: string; periodEnd: string; externalReference: string;
-  note: string; idempotencyKey: string;
-}): Promise<{ ok: true; paidThrough: string; receiptId?: string } | { ok: false; error: string }> {
+  note: string; idempotencyKey: string; existingReceiptId?: string;
+}): Promise<{ ok: true; paidThrough: string; receiptId?: string; alreadyRecorded?: boolean } | { ok: false; error: string }> {
   try {
     const supabase = await serverSupabase();
     const { data: { user } } = await supabase.auth.getUser();
@@ -545,7 +545,6 @@ export async function recordManualMembershipPaymentAllocationAction(input: {
       || !Number.isSafeInteger(input.amountMinor) || input.amountMinor < 1
       || !Number.isSafeInteger(input.receiptAmountMinor) || input.receiptAmountMinor < input.amountMinor
       || (input.method === "cash" && input.receiptAmountMinor !== input.amountMinor)
-      || (["bank_transfer", "external_card"].includes(input.method) && !input.externalReference.trim())
       || !validDate(input.receiptDate) || !validDate(input.periodStart) || !validDate(input.periodEnd)
       || input.periodEnd < input.periodStart
       || input.note.trim().length < 8 || input.note.trim().length > 500
@@ -559,9 +558,10 @@ export async function recordManualMembershipPaymentAllocationAction(input: {
       p_period_start: input.periodStart, p_period_end: input.periodEnd,
       p_external_reference: input.externalReference.trim() || null, p_note: input.note.trim(),
       p_idempotency_key: input.idempotencyKey.trim(),
+      p_existing_receipt_id: input.existingReceiptId ?? null,
     });
     if (error) {
-      if (error.code === "23505") return { ok: false, error: "This payment or membership period is already recorded. Refresh the profile to verify its history." };
+      if (error.code === "23505") return { ok: false, error: "This membership period already has a payment, or the receipt balance changed. Refresh the profile and select the existing receipt to allocate its remaining balance." };
       if (error.code === "42501") return { ok: false, error: "This membership payment or venue is not authorised." };
       if (error.code === "55000") return { ok: false, error: "Use the existing billing or household payment workflow. No external collection was changed." };
       if (error.code === "22023") return { ok: false, error: error.message };
@@ -569,9 +569,31 @@ export async function recordManualMembershipPaymentAllocationAction(input: {
     }
     revalidatePath("/club/members", "layout");
     revalidatePath(`/club/members/customer/${encodeURIComponent(input.customerId)}`);
-    const result = data && typeof data === "object" ? data as { paid_through_date?: unknown; receipt_id?: unknown } : {};
-    return { ok: true, paidThrough: String(result.paid_through_date ?? input.periodEnd), receiptId: result.receipt_id ? String(result.receipt_id) : undefined };
+    const result = data && typeof data === "object" ? data as { paid_through_date?: unknown; receipt_id?: unknown; status?: unknown } : {};
+    return { ok: true, paidThrough: String(result.paid_through_date ?? input.periodEnd), receiptId: result.receipt_id ? String(result.receipt_id) : undefined, alreadyRecorded: result.status === "already_recorded" };
   } catch {
     return { ok: false, error: "Payment could not be recorded." };
   }
+}
+
+export async function saveMemberStaffNoteAction(input: { organisationId: string; customerId: string; noteId?: string; category: "general" | "membership" | "payment" | "access" | "follow_up"; body: string; pinned: boolean }): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const supabase = await serverSupabase();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Sign in to manage staff notes." };
+    const context = await resolveClubOperationalContext(supabase, user.id, input.organisationId);
+    if (!context || !["owner", "gym_admin", "gym_staff", "trainer"].includes(context.role)
+      || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.manage"))) {
+      return { ok: false, error: "You are not authorised to manage staff notes." };
+    }
+    if (!input.customerId || input.body.trim().length < 1 || input.body.trim().length > 4000) return { ok: false, error: "Enter a staff note of up to 4,000 characters." };
+    const { error } = await supabase.rpc("club_save_member_staff_note", {
+      p_organisation_id: context.organisation.id, p_customer_id: input.customerId, p_note_id: input.noteId ?? null,
+      p_category: input.category, p_body: input.body.trim(), p_pinned: input.pinned,
+    });
+    if (error) return { ok: false, error: "The staff note could not be saved. No note change was recorded." };
+    revalidatePath("/club/members", "layout");
+    revalidatePath(`/club/members/customer/${encodeURIComponent(input.customerId)}`);
+    return { ok: true };
+  } catch { return { ok: false, error: "The staff note could not be saved." }; }
 }

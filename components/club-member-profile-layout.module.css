@@ -1,7 +1,10 @@
 .grid {
   align-items: start;
   gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
 }
+
+.grid.grid { grid-template-columns: minmax(0, 1fr); }
 
 .panel {
   display: grid;
@@ -14,6 +17,15 @@
   background: linear-gradient(150deg, #fff, #fcfaff) !important;
   box-shadow: 0 8px 24px rgba(41, 29, 52, .045);
 }
+
+.membership { grid-column: 1 / -1; }
+
+.memberHeader { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; background: #fff !important; }
+.memberIdentity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.memberIdentity h2 { margin: 2px 0 0; font-size: clamp(20px, 2vw, 26px); line-height: 1.1; }
+.avatar { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; border-radius: 50%; background: #ede3f5; color: #512c70; font-size: 19px; font-weight: 800; }
+.headerBadges { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.headerBadges span { padding: 7px 10px; border: 1px solid #e8e1ed; border-radius: 999px; background: #fbf9fc; color: #50465a; font-size: 11px; font-weight: 700; }
 
 .identity,
 .payments {
@@ -288,6 +300,27 @@
   gap: 4px;
   min-width: 0;
 }
+.activityTimeline { display: grid; gap: 0; }
+.olderTimeline { padding-top: 4px; }
+.olderTimeline > summary { min-height: 38px; color: #563277; font-size: 12px; font-weight: 750; cursor: pointer; }
+
+.staffNotesPanel { padding: 0 !important; }
+.staffNotes { display: grid; gap: 14px; padding: clamp(15px, 2vw, 22px); }
+.noteForm { display: grid; grid-template-columns: minmax(160px, .7fr) minmax(0, 2fr) auto auto; align-items: end; gap: 10px; padding: 13px; border: 1px solid #ece6f0; border-radius: 12px; background: #fcfaff; }
+.noteForm label { display: grid; gap: 5px; min-width: 0; color: #62596a; font-size: 11px; font-weight: 700; }
+.noteForm select, .noteForm textarea { width: 100%; min-width: 0; }
+.noteForm textarea { min-height: 42px; max-height: 150px; resize: vertical; }
+.noteBody { grid-column: span 1; }
+.pinChoice { display: flex !important; align-items: center; min-height: 42px; white-space: nowrap; }
+.noteActions { display: flex; align-items: center; gap: 7px; }
+.timeline { display: grid; gap: 0; }
+.timelineNote, .timelineActivity { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 14px; padding: 12px 4px; border-top: 1px solid #eeeaf1; }
+.timelineMeta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 12px; }
+.timelineMeta strong { color: #32263c; font-size: 12px; }
+.timelineMeta time, .noteAudit { color: #817889; font-size: 10px; }
+.timelineNote p, .timelineActivity p { grid-column: 1 / -1; margin: 0; color: #544b5b; font-size: 12px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.noteAudit { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.noteAudit button { min-height: 32px; padding: 5px 9px; font-size: 11px; }
 
 .panel :global(.club-membership-household),
 .panel :global(.club-membership-access-status),
@@ -328,6 +361,10 @@
   .facts {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .noteForm { grid-template-columns: minmax(0, 1fr); }
+  .noteBody { grid-column: auto; }
+  .noteActions { flex-wrap: wrap; }
 
   .access {
     grid-template-columns: minmax(0, 1fr);

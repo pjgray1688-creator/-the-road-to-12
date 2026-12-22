@@ -34,7 +34,7 @@ test("linked member profiles show the name once and retain contact editing", () 
   assert.doesNotMatch(customer, /IDENTITY<\/span><h2>\{customer\.displayName/);
   assert.match(linkedLayout, /<ClubMemberProfileEditor/);
   assert.match(customer, /ClubMemberProfileLayout/);
-  assert.match(linkedLayout, /Identity, contact &amp; access/);
+  assert.match(linkedLayout, /MEMBER DETAILS/);
 });
 
 test("contact editing action has readable purple button states", () => {

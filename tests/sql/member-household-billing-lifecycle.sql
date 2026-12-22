@@ -40,6 +40,7 @@ insert into public.club_products(id,organisation_id,name,kind,price_minor,curren
  ('40000000-0000-4000-8000-000000000031','40000000-0000-4000-8000-000000000010','Independent membership','membership',3000,'GBP','recurring',null),
  ('40000000-0000-4000-8000-000000000032','40000000-0000-4000-8000-000000000010','Cash membership','membership',2500,'GBP','recurring',null),
  ('40000000-0000-4000-8000-000000000033','40000000-0000-4000-8000-000000000010','Cash monthly schedule test','membership',2500,'GBP','recurring',null),
+ ('40000000-0000-4000-8000-000000000036','40000000-0000-4000-8000-000000000010','Manual monthly allocation test','membership',2500,'GBP','monthly',null),
  ('40000000-0000-4000-8000-000000000034','40000000-0000-4000-8000-000000000010','Day pass','membership',500,'GBP','one_off',1),
  ('40000000-0000-4000-8000-000000000035','40000000-0000-4000-8000-000000000010','Week pass','membership',1200,'GBP','one_off',7);
 insert into public.club_product_entitlements(product_id,organisation_id,position,entitlement_key,scope,location_ids) values
@@ -60,10 +61,15 @@ insert into public.club_memberships(id,organisation_id,product_id,status,starts_
  ('40000000-0000-4000-8000-000000000045','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000033','active',now()-interval '60 days','cash_schedule_fixture','cash-schedule-member'),
  ('40000000-0000-4000-8000-000000000046','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000034','active',now()-interval '1 day','pass_fixture','day-pass-member'),
  ('40000000-0000-4000-8000-000000000047','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000035','active',now()-interval '1 day','pass_fixture','week-pass-member');
+insert into public.club_memberships(id,organisation_id,product_id,status,starts_at,ends_at,source,assignment_idempotency_key) values
+ ('40000000-0000-4000-8000-000000000048','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000036','expired',now()-interval '60 days',(now() at time zone 'Europe/London')::date::timestamp at time zone 'Europe/London','fixture','manual-linked-member'),
+ ('40000000-0000-4000-8000-000000000049','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000036','expired',now()-interval '60 days',(now() at time zone 'Europe/London')::date::timestamp at time zone 'Europe/London','fixture','manual-unlinked-member');
 insert into public.club_membership_holders(id,membership_id,organisation_id,user_id) values
  ('40000000-0000-4000-8000-000000000056','40000000-0000-4000-8000-000000000045','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000004'),
  ('40000000-0000-4000-8000-000000000057','40000000-0000-4000-8000-000000000046','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000004'),
  ('40000000-0000-4000-8000-000000000058','40000000-0000-4000-8000-000000000047','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000005');
+insert into public.club_membership_holders(id,membership_id,organisation_id,user_id,customer_id) values
+ ('40000000-0000-4000-8000-000000000059','40000000-0000-4000-8000-000000000049','40000000-0000-4000-8000-000000000010',null,'40000000-0000-4000-8000-000000000026');
 insert into public.club_entitlement_grants(user_id,organisation_id,membership_id,entitlement_key,scope,location_ids,starts_at,ends_at,source) values
  ('40000000-0000-4000-8000-000000000002','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000040','gym_access','organisation','{}',now()-interval '60 days',null,'household_fixture'),
  ('40000000-0000-4000-8000-000000000003','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000040','gym_access','organisation','{}',now()-interval '60 days',null,'household_fixture'),
@@ -106,6 +112,12 @@ values('40000000-0000-4000-8000-000000000068','40000000-0000-4000-8000-000000000
 -- to the cash receipt date.
 select set_config('request.jwt.claim.sub','40000000-0000-4000-8000-000000000001',true);
 select set_config('request.jwt.claim.role','authenticated',true);
+select set_config('test.expected_coverage_end',(
+  select (((coverage_end_at at time zone 'Europe/London')::date-1)::text)
+  from public.club_membership_billing_obligations where id='40000000-0000-4000-8000-000000000061'),true);
+select set_config('test.manual_period_start',(select (ends_at at time zone 'Europe/London')::date::text from public.club_memberships where id='40000000-0000-4000-8000-000000000048'),true);
+select set_config('test.manual_period_end',(select (((public.club_next_membership_billing_due((ends_at at time zone 'Europe/London')::date::timestamp at time zone 'Europe/London','monthly')-interval '1 microsecond') at time zone 'Europe/London')::date)::text from public.club_memberships where id='40000000-0000-4000-8000-000000000048'),true);
+select set_config('test.manual_receipt_date',(now() at time zone 'Europe/London')::date::text,true);
 set local role authenticated;
 do $$
 declare obligation_id uuid; due_at timestamptz; period_start date; period_end date; result jsonb; billing_item jsonb;
@@ -407,15 +419,52 @@ alter table public.club_membership_billing_payments
 select set_config('request.jwt.claim.sub','40000000-0000-4000-8000-000000000001',true);
 select set_config('request.jwt.claim.role','authenticated',true);
 set local role authenticated;
-do $$ declare detail jsonb;
+do $$ declare detail jsonb; note_result jsonb; note_id uuid; notes jsonb; receipt_result jsonb; receipt_id uuid; available jsonb; period_start date; period_end date; receipt_date date;
 begin
  detail:=public.club_get_membership_management_detail('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000040');
  if detail->>'id'<>'40000000-0000-4000-8000-000000000040' or jsonb_typeof(detail->'payments')<>'array' then
    raise exception 'Membership management detail RPC failed on Production-compatible payment columns';
  end if;
- if not exists(select 1 from jsonb_array_elements(detail->'payments') payment where payment->>'external_reference'='household-cash-recovery'
-   and payment->>'billing_period_start' is not null and payment->>'billing_period_end' is not null) then
+ if not exists(select 1 from jsonb_array_elements(detail->'payments') payment where payment->>'external_reference' like '%household-cash-recovery%'
+   and payment->>'billing_period_start' is not null and payment->>'billing_period_end'=current_setting('test.expected_coverage_end')
+   and payment->>'paid_through_date'=current_setting('test.expected_coverage_end')) then
    raise exception 'Billing payment history did not fall back to obligation coverage boundaries';
+ end if;
+ receipt_date:=current_setting('test.manual_receipt_date')::date;
+ period_start:=current_setting('test.manual_period_start')::date;
+ period_end:=current_setting('test.manual_period_end')::date;
+ receipt_result:=public.club_record_manual_membership_payment_allocation(
+   '40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000024','40000000-0000-4000-8000-000000000048','40000000-0000-4000-8000-000000000011',
+   'bank_transfer',2500,5000,receipt_date,period_start,period_end,null,'Synthetic shared receipt verified from statement','manual-linked-receipt-allocation',null);
+ receipt_id:=(receipt_result->>'receipt_id')::uuid;
+ available:=public.club_list_available_manual_membership_payment_receipts('40000000-0000-4000-8000-000000000010');
+ if not exists(select 1 from jsonb_array_elements(available) receipt where receipt->>'id'=receipt_id::text
+   and (receipt->>'amount_minor')::integer=5000 and (receipt->>'allocated_minor')::integer=2500 and (receipt->>'remaining_minor')::integer=2500) then
+   raise exception 'Existing receipt selection did not report total, allocated and remaining amounts';
+ end if;
+ perform public.club_record_manual_membership_payment_allocation(
+   '40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000026','40000000-0000-4000-8000-000000000049','40000000-0000-4000-8000-000000000011',
+   'bank_transfer',2500,5000,receipt_date,period_start,period_end,null,'Synthetic shared receipt verified from statement','manual-unlinked-receipt-allocation',receipt_id);
+ available:=public.club_list_available_manual_membership_payment_receipts('40000000-0000-4000-8000-000000000010');
+ if exists(select 1 from jsonb_array_elements(available) receipt where receipt->>'id'=receipt_id::text) then
+   raise exception 'Fully allocated shared bank transfer still appears as an available balance';
+ end if;
+ detail:=public.club_get_membership_management_detail('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000049');
+ if not exists(select 1 from jsonb_array_elements(detail->'payments') payment where payment->>'receipt_id'=receipt_id::text and payment->>'amount_minor'='2500') then
+   raise exception 'Unlinked imported customer profile did not show its confirmed receipt allocation';
+ end if;
+ note_result:=public.club_save_member_staff_note('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000022',null,'payment','Verified synthetic household receipt against the bank statement.',true);
+ note_id:=(note_result->>'id')::uuid;
+ perform public.club_save_member_staff_note('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000022',note_id,'payment','Verified synthetic household receipt; allocation is confirmed.',true);
+ notes:=public.club_get_member_staff_notes('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000022');
+ if not exists(select 1 from jsonb_array_elements(notes) note where note->>'id'=note_id::text and note->>'pinned'='true'
+   and (note->>'revision_count')::integer=2 and jsonb_array_length(note->'revision_history')=2) then
+   raise exception 'Staff-only note audit history or pin state was not persisted';
+ end if;
+ note_result:=public.club_save_member_staff_note('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000026',null,'access','Unlinked import profile note fixture.',false);
+ notes:=public.club_get_member_staff_notes('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000026');
+ if not exists(select 1 from jsonb_array_elements(notes) note where note->>'id'=(note_result->>'id') and note->>'created_by'=auth.uid()::text) then
+   raise exception 'Unlinked imported customer profile did not retain its staff note author';
  end if;
  begin perform 1 from public.club_membership_billing_obligations where id='40000000-0000-4000-8000-000000000061';
    raise exception 'Authenticated user directly read protected billing obligations';
