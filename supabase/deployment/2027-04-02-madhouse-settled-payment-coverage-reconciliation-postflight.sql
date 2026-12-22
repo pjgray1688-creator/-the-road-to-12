@@ -1,9 +1,15 @@
--- Read only. The 30 March replay was not applied or registered. Confirm the
--- separately recorded forward reconciliation and retained Production helper.
+-- Read only. Confirm the 30 March replay was not registered, the retained
+-- Production helper is unchanged, and the trigger handles each row shape.
 select md5(p.prosrc) as installed_function_md5,
        md5(p.prosrc)='1349b9bfdce3e61842d25c0df72156b4' as reviewed_production_function
 from pg_proc p
 where p.oid=to_regprocedure('public.club_apply_paid_membership_obligation_coverage(uuid)');
+
+select p.oid::regprocedure as trigger_function,
+       position('row_json' in p.prosrc)>0 as row_shape_guard_present,
+       position('provider_type' in p.prosrc)>0 as obligation_reversal_guard_present
+from pg_proc p
+where p.oid=to_regprocedure('public.club_apply_paid_membership_obligation_coverage_trigger()');
 
 select migration_name,checksum,source,applied_at,note
 from public.r12_schema_migrations
