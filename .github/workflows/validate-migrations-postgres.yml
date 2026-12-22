@@ -221,6 +221,7 @@ jobs:
         run: |
           set -euo pipefail
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/2026-10-20-account-deletion-requests.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/2026-12-04-member-pin-qr-access-pass.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/2026-12-12-membership-access-lifecycle.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/2026-12-13-member-age-induction-access-eligibility.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/2026-12-14-club-induction-stage-progress.sql
