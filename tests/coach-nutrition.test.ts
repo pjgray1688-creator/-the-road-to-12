@@ -169,7 +169,8 @@ test("PostgreSQL 16 CI executes all Nutrition recovery states, rerun, catalog an
   assert.match(postgresHarness, /nutrition-reconciliation-catalog\.sql/);
   assert.match(postgresHarness, /nutrition-reconciliation-behavior\.sql/);
   assert.match(postgresHarness, /source\.partition\(anchor\)/);
-  assert.match(postgresHarness, /source\.replace\(broken, fixed, 1\)/);
+  assert.match(postgresHarness, /valid_boundary\s*=\s*"where a\.client_user_id=p_client_user_id/);
+  assert.match(postgresHarness, /source\.count\(valid_boundary\)\s*!=\s*1/);
   assert.match(postgresHarness, /before"\s*!=\s*"\$after/);
   assert.doesNotMatch(postgresHarness, /write_text\(.*2026-11-27-coach-nutrition-accountability\.sql/);
   for (const table of ["nutrition_plans", "nutrition_targets", "nutrition_meals", "nutrition_meal_items", "nutrition_meal_alternatives", "nutrition_supplements", "nutrition_daily_checkins", "nutrition_extras", "nutrition_coach_feedback"]) {
