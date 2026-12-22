@@ -59,14 +59,13 @@ export function MemberHub({ data, demoMode = false, loadIssue, membershipLinked 
       const madhouse = item.organisation.slug.toLowerCase().includes("madhouse");
       const manageHref = `/member-hub/profile?org=${orgId}`;
       return <div className={styles.dashboard} key={item.organisation.id}>
-        {madhouse ? <MadhouseSeasonalGreeting/> : null}
-        {madhouse ? <MadhouseSeasonalGreeting/> : null}
         <header className={styles.brand}><Image src={madhouse ? "/club-branding/madhouse-club-icon-source.png" : "/r12-app-assets/icon-192.png"} alt="" width={42} height={42} priority/><div><h1>Member Area</h1><span>{item.organisation.name}</span></div></header>
         {madhouse ? <Link className={styles.accessAction} href={`/member-hub/access?org=${orgId}`}><span className={styles.accessIcon}><Icon kind="access"/></span><span><strong>Gym Access</strong><small>View your access status and pass</small></span><b aria-hidden="true">›</b></Link> : null}
         <nav className={styles.primaryActions} aria-label="Member services">
           <Link href={`/member-hub/shop?org=${orgId}`}><Icon kind="shop"/><strong>Shop</strong></Link>
           <Link href={`/member-hub/classes?org=${orgId}`}><Icon kind="classes"/><strong>Classes</strong></Link>
         </nav>
+        {madhouse ? <MadhouseSeasonalGreeting/> : null}
         {madhouse ? <Surface className={styles.balance}><div><h2>Madhouse Balance</h2><strong>{money(item.balance?.balanceMinor,item.balance?.currency)}</strong></div><Link href={`/member-hub/balance?org=${orgId}`} aria-label="Manage Madhouse Balance">Manage</Link></Surface> : null}
         <Surface className={styles.membership}>
           <div className={styles.sectionTitle}><h2>My Membership</h2><Link href={manageHref}>Manage membership</Link></div>
