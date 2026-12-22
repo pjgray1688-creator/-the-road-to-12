@@ -11,6 +11,11 @@ select p.oid::regprocedure as trigger_function,
 from pg_proc p
 where p.oid=to_regprocedure('public.club_apply_paid_membership_obligation_coverage_trigger()');
 
+select p.oid::regprocedure as anniversary_function,
+       position('payment_method_family=''cash''' in p.prosrc)>0 as cash_billing_anchor_preserved
+from pg_proc p
+where p.oid=to_regprocedure('public.club_establish_membership_anniversary()');
+
 select migration_name,checksum,source,applied_at,note
 from public.r12_schema_migrations
 where migration_name in (

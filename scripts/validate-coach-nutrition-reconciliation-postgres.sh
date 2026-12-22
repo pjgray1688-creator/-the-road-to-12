@@ -300,13 +300,27 @@ psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-02-28-go
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-02-gocardless-provider-customer-identity-links.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-03-stripe-provider-financial-history.sql
 run_sql_fixture "GoCardless external arrangement and payment reconciliation" tests/sql/gocardless-external-arrangement-reconciliation.sql
-run_sql_fixture "Household billing lifecycle" tests/sql/member-household-billing-lifecycle.sql
 echo "MADHOUSE PAYMENTS — apply settled replay, reviewed legacy allocation, and manual receipt SQL against disposable PostgreSQL"
 psql_db "$state_c" --command="select expected as missing_prerequisite from unnest(array['public.club_memberships','public.club_membership_billing_arrangements','public.club_membership_billing_obligations','public.club_membership_billing_payments','public.club_membership_billing_provider_events','public.club_membership_payment_access_suspensions','public.club_entitlement_grants','public.club_membership_shared_contracts','public.club_stripe_membership_events','public.club_membership_join_requests','public.club_paypal_pay_in_3_orders','public.club_member_import_rows','public.club_product_entitlements','public.club_audit_events','public.club_next_membership_billing_due(timestamptz,text)','public.club_fixed_term_end(timestamptz,integer,text)']) expected where case when expected like 'public.%(' then to_regprocedure(expected) is null else to_regclass(expected) is null end;"
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-29-production-madhouse-membership-coverage-integrity.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-30-production-madhouse-settled-payment-coverage-replay.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-31-madhouse-legacy-payment-coverage-allocation.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-01-madhouse-manual-membership-payment-allocations.sql
+# Production has a separately reviewed helper body (MD5 1349...) while the
+# disposable chain uses the published March 30 body (MD5 ecf1...). Patch only
+# the temporary copy's expected hash so CI can execute the forward trigger and
+# cash-anchor reconciliation without claiming the helper bodies match.
+python3 - "$tmp_dir/2027-04-02-madhouse-payment-coverage-reconciliation.sql" <<'PY'
+from pathlib import Path
+import sys
+source = Path('supabase/migrations/2027-04-02-madhouse-settled-payment-coverage-production-reconciliation.sql').read_text()
+production_hash = '1349b9bfdce3e61842d25c0df72156b4'
+disposable_hash = 'ecf1ff08e39e34c9e3750ad48b647a20'
+if source.count(production_hash) != 1:
+    raise SystemExit('Expected one reviewed Production helper hash in reconciliation migration')
+Path(sys.argv[1]).write_text(source.replace(production_hash, disposable_hash))
+PY
+psql_db "$state_c" --single-transaction --file="$tmp_dir/2027-04-02-madhouse-payment-coverage-reconciliation.sql"
 psql_db "$state_c" <<'SQL'
 do $$
 begin
@@ -316,6 +330,7 @@ begin
   end if;
 end $$;
 SQL
+run_sql_fixture "Household billing lifecycle" tests/sql/member-household-billing-lifecycle.sql
 
 # These fixtures have separate synthetic identities and each owns a BEGIN /
 # ROLLBACK boundary. Continue across independent fixture files so one SQL

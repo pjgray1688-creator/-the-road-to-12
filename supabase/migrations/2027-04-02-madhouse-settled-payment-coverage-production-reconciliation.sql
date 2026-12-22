@@ -48,4 +48,31 @@ end;
 $$;
 alter function public.club_apply_paid_membership_obligation_coverage_trigger() owner to postgres;
 revoke all on function public.club_apply_paid_membership_obligation_coverage_trigger() from public,anon,authenticated,service_role;
+
+-- A late cash receipt is evidence for its scheduled period. Recording it today
+-- must not move an established monthly anchor to today's day-of-month.
+create or replace function public.club_establish_membership_anniversary()
+returns trigger language plpgsql security definer set search_path=pg_catalog,public as $$
+declare
+  arrangement public.club_membership_billing_arrangements%rowtype;
+  obligation public.club_membership_billing_obligations%rowtype;
+begin
+  select * into obligation from public.club_membership_billing_obligations where id=new.obligation_id;
+  select * into arrangement from public.club_membership_billing_arrangements where id=obligation.arrangement_id for update;
+  if arrangement.frequency='monthly' and arrangement.schedule_source='first_successful_payment'
+     and arrangement.anniversary_established_at is null then
+    if arrangement.payment_method_family='cash' then return new; end if;
+    update public.club_membership_billing_arrangements
+       set anniversary_established_at=new.occurred_at,
+           billing_anchor_day=extract(day from new.occurred_at at time zone 'UTC')::integer,
+           updated_at=now()
+     where id=arrangement.id and organisation_id=arrangement.organisation_id;
+    update public.club_memberships set starts_at=new.occurred_at
+     where id=arrangement.membership_id and organisation_id=arrangement.organisation_id and source<>'legacy_import';
+  end if;
+  return new;
+end;
+$$;
+alter function public.club_establish_membership_anniversary() owner to postgres;
+revoke all on function public.club_establish_membership_anniversary() from public,anon,authenticated,service_role;
 commit;
