@@ -1,5 +1,6 @@
 .greeting{position:relative;isolation:isolate;display:flex;align-items:center;justify-content:center;width:100%;height:clamp(108px,28.6vw,177px);margin:0 0 12px;overflow:hidden;border:1px solid rgba(192,132,252,.3);border-radius:16px;background:linear-gradient(110deg,#100b19,#21152f 58%,#0b0b10);color:#f6f3fb}
-.artwork{z-index:0;object-fit:cover;object-position:center 20%}
+.christmas{display:block;height:auto;overflow:visible;border:0;border-radius:0;background:none}
+.artwork{display:block;width:100%;height:auto;object-fit:contain}
 .message{position:relative;z-index:2;display:flex;height:100%;flex-direction:column;align-items:center;justify-content:center;gap:.35rem;padding:12px;text-align:center}.message strong{font-family:inherit;font-size:clamp(1.35rem,5vw,2rem);font-stretch:condensed;font-weight:900;line-height:1;letter-spacing:-.045em;text-transform:uppercase;color:#d2a4ff}.message small{max-width:94%;font-size:12px;font-weight:650;line-height:1.35;color:#f4eefb}
 .snow{position:absolute;z-index:1;inset:0;opacity:.16;pointer-events:none;background-image:radial-gradient(1.5px 1.5px at 12% 20%,#fff 99%,transparent),radial-gradient(1px 1px at 82% 60%,#fff 99%,transparent),radial-gradient(1px 1px at 44% 85%,#fff 99%,transparent);background-size:100px 80px;animation:fall 10s linear infinite}
 .newYear{background:radial-gradient(ellipse at center,rgba(168,85,247,.2),transparent 65%),#17121e}

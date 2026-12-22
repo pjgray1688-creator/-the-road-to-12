@@ -16,8 +16,8 @@ export function MadhouseSeasonalGreeting() {
   if (!season) return null;
   const christmas = season === "christmas";
   return <aside className={`${styles.greeting} ${christmas ? styles.christmas : styles.newYear}`} aria-label={christmas ? "Season’s Greetings" : "New Year greeting"}>
-    {christmas ? <Image className={styles.artwork} src="/seasonal/madhouse-festive-banner.png" alt="Season’s Greetings from Madhouse Gym. A moonlit Santa sleigh and reindeer pass above a snowman in a black Madhouse hat and purple scarf, holding a barbell loaded with red competition plates." fill sizes="(max-width: 620px) 100vw, 620px" priority/> : null}
-    <span className={styles.snow} aria-hidden="true"/>
+    {christmas ? <Image className={styles.artwork} src="/seasonal/madhouse-holiday-gym-banner.png" alt="Muscular snowman holiday gym banner with a heavily loaded barbell, festive greeting, holly and Santa’s sleigh." width={2172} height={724} sizes="100vw" priority/> : null}
+    {!christmas ? <span className={styles.snow} aria-hidden="true"/> : null}
     {!christmas ? <div className={styles.message}><strong>Happy New Year!</strong><small>Here’s to a stronger, healthier 2027.</small></div> : null}
   </aside>;
 }
