@@ -120,6 +120,7 @@ begin
   period_end:=((billing_item->>'coverage_end_at')::timestamptz at time zone 'UTC')::date-1;
   if period_start<>date '2024-01-31' or period_end<>date '2024-02-28' then raise exception 'January month-end period was not represented correctly'; end if;
   result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010',obligation_id,'40000000-0000-4000-8000-000000000011',2500,'GBP','cash-early-jan',date '2024-01-30',period_start,period_end,period_end,'Synthetic early cash receipt');
+  raise notice 'cash schedule state after first receipt: %', (select jsonb_build_object('arrangement_next_due_at',a.next_due_at,'obligation_due_dates',coalesce(jsonb_agg(o.next_due_at order by o.next_due_at),'[]'::jsonb)) from public.club_membership_billing_arrangements a left join public.club_membership_billing_obligations o on o.arrangement_id=a.id where a.id='40000000-0000-4000-8000-000000000067' group by a.next_due_at);
   begin
     perform public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010',obligation_id,'40000000-0000-4000-8000-000000000011',2500,'GBP','cash-early-jan',date '2024-01-30',period_start,period_end,period_end-1,'Conflicting evidence must not overwrite');
     raise exception 'Idempotent cash receipt accepted conflicting verification evidence';
