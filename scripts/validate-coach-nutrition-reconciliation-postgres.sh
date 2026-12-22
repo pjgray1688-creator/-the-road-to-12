@@ -264,6 +264,7 @@ PY
 psql_db "$state_c" --single-transaction --file="$tmp_dir/2027-01-07-madhouse-class-credit-iso-weeks.sql"
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-08-madhouse-daily-checks-import.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-09-madhouse-class-payments-and-register.sql
+psql_db "$state_c" --command="insert into public.club_organisations(id,name,slug) values('fa44592a-1593-4ad3-a621-63a4a4bcbceb','Madhouse CI','madhouse-gym') on conflict(id) do nothing;"
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-10-madhouse-pending-staff-assignments.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-02-24-gocardless-external-arrangement-reconciliation.sql
 echo "MADHOUSE PAYMENTS — apply settled replay, reviewed legacy allocation, and manual receipt SQL against disposable PostgreSQL"
