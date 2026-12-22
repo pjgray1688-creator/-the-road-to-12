@@ -464,13 +464,14 @@ begin
  if coalesce(jsonb_typeof(detail->'billing_arrangement'),'null')<>'null' then
    raise exception 'Monthly fallback fixture unexpectedly has a billing arrangement';
  end if;
- period_start:=(select (ends_at at time zone 'Europe/London')::date from public.club_memberships where id='40000000-0000-4000-8000-000000000073');
+ period_start:=((detail->>'ends_at')::timestamptz at time zone 'Europe/London')::date;
  period_end:=((public.club_next_membership_billing_due(period_start::timestamp at time zone 'Europe/London','monthly')-interval '1 microsecond') at time zone 'Europe/London')::date;
  receipt_result:=public.club_record_manual_membership_payment_allocation(
    '40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000024','40000000-0000-4000-8000-000000000073','40000000-0000-4000-8000-000000000011',
    'cash',2200,2200,receipt_date,period_start,period_end,null,'Verified cash receipt for monthly fallback fixture','monthly-fallback-without-arrangement',null);
+ detail:=public.club_get_membership_management_detail('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000073');
  if receipt_result->>'allocation_period_end'<>period_end::text
-   or (select (ends_at at time zone 'Europe/London')::date-1 from public.club_memberships where id='40000000-0000-4000-8000-000000000073')<>period_end then
+   or ((detail->>'ends_at')::timestamptz at time zone 'Europe/London')::date-1<>period_end then
    raise exception 'A named monthly membership without a billing arrangement did not validate and extend by one monthly term';
  end if;
  note_result:=public.club_save_member_staff_note('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000022',null,'payment','Verified synthetic household receipt against the bank statement.',true);
