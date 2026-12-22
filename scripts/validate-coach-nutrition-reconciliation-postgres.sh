@@ -226,7 +226,23 @@ psql_db "$state_c" --file=supabase/migrations/2026-12-26-notification-generator-
 psql_db "$state_c" --file=supabase/migrations/2026-12-27-staff-claim-context.sql
 psql_db "$state_c" --file=supabase/migrations/2026-12-28-club-shared-station-pin-auth.sql
 psql_db "$state_c" --file=supabase/migrations/2026-12-29-pgcrypto-schema-qualified-functions.sql
-psql_db "$state_c" --single-transaction --file=supabase/migrations/2026-11-19-madhouse-billing-and-tutorials.sql
+# The deployed final-state bundle already contains this month-end function,
+# while the disposable compact baseline predates the broader 2026-11-19 file.
+# Install only the exact function used by the cash-period migration and its
+# leap-year regression fixture; do not replay unrelated migration statements.
+psql_db "$state_c" <<'SQL'
+create or replace function public.club_membership_anniversary(p_from timestamptz,p_anchor_day integer,p_months integer default 1)
+returns timestamptz language plpgsql immutable set search_path=pg_catalog,public as $$
+declare base_date date; last_date date; target_date date; clock_time time;
+begin
+  if p_anchor_day not between 1 and 31 or p_months<1 then raise exception 'Invalid billing anniversary' using errcode='22023'; end if;
+  base_date:=(date_trunc('month',p_from at time zone 'UTC')+make_interval(months=>p_months))::date;
+  last_date:=(base_date+interval '1 month'-interval '1 day')::date;
+  target_date:=base_date+(least(p_anchor_day,extract(day from last_date)::integer)-1);
+  clock_time:=(p_from at time zone 'UTC')::time;
+  return (target_date+clock_time) at time zone 'UTC';
+end; $$;
+SQL
 psql_db "$state_c" --file=supabase/migrations/2026-12-30-club-station-password-reauth.sql
 psql_db "$state_c" --file=supabase/migrations/2026-12-30-member-account-readiness-and-cash-evidence.sql
 psql_db "$state_c" --command="insert into public.club_organisations(id,name,slug) values('fa44592a-1593-4ad3-a621-63a4a4bcbceb','Madhouse CI','madhouse-gym') on conflict(id) do nothing;"
