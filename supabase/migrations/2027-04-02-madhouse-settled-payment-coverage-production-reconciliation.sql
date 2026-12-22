@@ -19,4 +19,33 @@ begin
   end if;
 end;
 $reconcile$;
+
+-- The payment trigger fires for both obligations and payment rows. Use JSON
+-- field access so the obligation-only reversal fields are never resolved on a
+-- payment row (which has no provider_type/provider_status columns).
+create or replace function public.club_apply_paid_membership_obligation_coverage_trigger()
+returns trigger language plpgsql security definer set search_path=pg_catalog,public as $$
+declare
+  row_json jsonb:=to_jsonb(new);
+  obligation_id uuid;
+begin
+  if tg_table_name='club_membership_billing_payments' then
+    obligation_id:=(row_json->>'obligation_id')::uuid;
+  else
+    obligation_id:=(row_json->>'id')::uuid;
+  end if;
+  perform public.club_apply_paid_membership_obligation_coverage(obligation_id);
+  if tg_table_name='club_membership_billing_obligations'
+     and row_json->>'provider_type'='gocardless'
+     and row_json->>'provider_status'='charged_back' then
+    insert into public.club_membership_payment_access_suspensions(organisation_id,membership_id,user_id,obligation_id,reason)
+      values((row_json->>'organisation_id')::uuid,(row_json->>'membership_id')::uuid,(row_json->>'user_id')::uuid,
+        (row_json->>'id')::uuid,'payment_reversed')
+      on conflict(obligation_id) do update set active=true,cleared_at=null,reason=excluded.reason;
+  end if;
+  return new;
+end;
+$$;
+alter function public.club_apply_paid_membership_obligation_coverage_trigger() owner to postgres;
+revoke all on function public.club_apply_paid_membership_obligation_coverage_trigger() from public,anon,authenticated,service_role;
 commit;

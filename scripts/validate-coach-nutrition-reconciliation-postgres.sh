@@ -282,6 +282,8 @@ psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-02-24-go
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-02-28-gocardless-financial-reconciliation-workflow.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-02-gocardless-provider-customer-identity-links.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-03-stripe-provider-financial-history.sql
+run_sql_fixture "GoCardless external arrangement and payment reconciliation" tests/sql/gocardless-external-arrangement-reconciliation.sql
+run_sql_fixture "Household billing lifecycle" tests/sql/member-household-billing-lifecycle.sql
 echo "MADHOUSE PAYMENTS — apply settled replay, reviewed legacy allocation, and manual receipt SQL against disposable PostgreSQL"
 psql_db "$state_c" --command="select expected as missing_prerequisite from unnest(array['public.club_memberships','public.club_membership_billing_arrangements','public.club_membership_billing_obligations','public.club_membership_billing_payments','public.club_membership_billing_provider_events','public.club_membership_payment_access_suspensions','public.club_entitlement_grants','public.club_membership_shared_contracts','public.club_stripe_membership_events','public.club_membership_join_requests','public.club_paypal_pay_in_3_orders','public.club_member_import_rows','public.club_product_entitlements','public.club_audit_events','public.club_next_membership_billing_due(timestamptz,text)','public.club_fixed_term_end(timestamptz,integer,text)']) expected where case when expected like 'public.%(' then to_regprocedure(expected) is null else to_regclass(expected) is null end;"
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-29-production-madhouse-membership-coverage-integrity.sql
@@ -297,12 +299,10 @@ begin
   end if;
 end $$;
 SQL
-run_sql_fixture "GoCardless external arrangement and payment reconciliation" tests/sql/gocardless-external-arrangement-reconciliation.sql
 
 # These fixtures have separate synthetic identities and each owns a BEGIN /
 # ROLLBACK boundary. Continue across independent fixture files so one SQL
 # failure cannot hide diagnostics from the rest of the disposable test suite.
-run_sql_fixture "Household billing lifecycle" tests/sql/member-household-billing-lifecycle.sql
 run_sql_fixture "Madhouse weekly operations import" tests/sql/madhouse-weekly-operations-import.sql
 run_sql_fixture "Notification outbox permissions and retry" tests/sql/notification-outbox-launch.sql
 run_sql_fixture "Notification generation" tests/sql/notification-generation-launch.sql
