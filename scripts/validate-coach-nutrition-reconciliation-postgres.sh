@@ -196,6 +196,7 @@ echo "STATE C AND RERUN PASSED; all nine Nutrition-table fingerprints are unchan
 echo "MEMBERSHIPS — apply paid-provider and recurring-coverage prerequisites"
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2026-09-28-club-membership-billing-dunning.sql
 psql_db "$state_c" --file=supabase/migrations/2026-12-01-paid-member-provider-checkout.sql
+psql_db "$state_c" --file=supabase/migrations/2026-12-01-gocardless-dual-account-webhook-observations.sql
 psql_db "$state_c" --file=supabase/migrations/2026-12-01-gocardless-account-routing.sql
 psql_db "$state_c" --file=supabase/migrations/2026-12-02-gocardless-recurring-collections.sql
 psql_db "$state_c" --file=supabase/migrations/2026-12-03-gocardless-verified-arrangement-linking.sql
@@ -269,11 +270,16 @@ psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-09-ma
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-11-stripe-membership-subscriptions.sql
 psql_db "$state_c" --command="insert into public.club_products(organisation_id,name,kind,price_minor,currency,billing,sellable) select 'fa44592a-1593-4ad3-a621-63a4a4bcbceb','Couples Membership','membership',4500,'GBP','recurring',true where not exists(select 1 from public.club_products where organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb' and name='Couples Membership');"
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-25-family-shared-memberships-and-billing.sql
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-31-club-historical-membership-review.sql
 psql_db "$state_c" --command="insert into public.club_organisations(id,name,slug) values('fa44592a-1593-4ad3-a621-63a4a4bcbceb','Madhouse CI','madhouse-gym') on conflict(id) do nothing;"
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-01-10-madhouse-pending-staff-assignments.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2026-11-18-club-historical-import-categories.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-02-02-club-fixed-term-memberships.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-02-24-gocardless-external-arrangement-reconciliation.sql
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-02-28-gocardless-financial-reconciliation-workflow.sql
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-02-gocardless-provider-customer-identity-links.sql
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-03-stripe-provider-financial-history.sql
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-03-madhouse-finance-reporting-rpcs.sql
 echo "MADHOUSE PAYMENTS — apply settled replay, reviewed legacy allocation, and manual receipt SQL against disposable PostgreSQL"
 psql_db "$state_c" --command="select expected as missing_prerequisite from unnest(array['public.club_memberships','public.club_membership_billing_arrangements','public.club_membership_billing_obligations','public.club_membership_billing_payments','public.club_membership_billing_provider_events','public.club_membership_payment_access_suspensions','public.club_entitlement_grants','public.club_membership_shared_contracts','public.club_stripe_membership_events','public.club_membership_join_requests','public.club_paypal_pay_in_3_orders','public.club_member_import_rows','public.club_product_entitlements','public.club_audit_events','public.club_next_membership_billing_due(timestamptz,text)','public.club_fixed_term_end(timestamptz,integer,text)']) expected where case when expected like 'public.%(' then to_regprocedure(expected) is null else to_regclass(expected) is null end;"
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-03-29-production-madhouse-membership-coverage-integrity.sql
