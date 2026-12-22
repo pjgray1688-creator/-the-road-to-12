@@ -226,6 +226,7 @@ psql_db "$state_c" --file=supabase/migrations/2026-12-26-notification-generator-
 psql_db "$state_c" --file=supabase/migrations/2026-12-27-staff-claim-context.sql
 psql_db "$state_c" --file=supabase/migrations/2026-12-28-club-shared-station-pin-auth.sql
 psql_db "$state_c" --file=supabase/migrations/2026-12-29-pgcrypto-schema-qualified-functions.sql
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2026-11-19-madhouse-billing-and-tutorials.sql
 psql_db "$state_c" --file=supabase/migrations/2026-12-30-club-station-password-reauth.sql
 psql_db "$state_c" --file=supabase/migrations/2026-12-30-member-account-readiness-and-cash-evidence.sql
 psql_db "$state_c" --command="insert into public.club_organisations(id,name,slug) values('fa44592a-1593-4ad3-a621-63a4a4bcbceb','Madhouse CI','madhouse-gym') on conflict(id) do nothing;"
