@@ -227,6 +227,7 @@ psql_db "$state_c" --file=supabase/migrations/2026-12-28-club-shared-station-pin
 psql_db "$state_c" --file=supabase/migrations/2026-12-29-pgcrypto-schema-qualified-functions.sql
 psql_db "$state_c" --file=supabase/migrations/2026-12-30-club-station-password-reauth.sql
 psql_db "$state_c" --file=supabase/migrations/2026-12-30-member-account-readiness-and-cash-evidence.sql
+psql_db "$state_c" --command="insert into public.club_organisations(id,name,slug) values('fa44592a-1593-4ad3-a621-63a4a4bcbceb','Madhouse CI','madhouse-gym') on conflict(id) do nothing;"
 
 echo "ANNIVERSARY MIGRATION GUARD — clone the post-12-30 state for negative and corrected-anchor paths"
 createdb --maintenance-db=postgres --template="$state_c" "$state_anchor"
