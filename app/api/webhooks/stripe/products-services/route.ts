@@ -155,6 +155,28 @@ export async function POST(request: NextRequest) {
     return new NextResponse(null, { status: 204 });
   }
   if (shouldClassifyExternalCommercePayment(event)) {
+    if (event.type === "payment_intent.succeeded") {
+      const customer = idOf(object.customer);
+      const charge = idOf(object.latest_charge);
+      const received = amount(object.amount_received);
+      const currency = typeof object.currency === "string" ? object.currency.toUpperCase() : null;
+      const application = idOf(object.application);
+      const fee = amount(object.application_fee_amount);
+      if (typeof object.id !== "string" || !customer || !charge || !received || currency !== "GBP" || !application || !fee) {
+        return NextResponse.json({ error: "Successful legacy Stripe payment evidence is incomplete" }, { status: 400 });
+      }
+      const { error } = await adminSupabase().rpc("club_reconcile_stripe_legacy_payment_intent", {
+        p_provider_event_key: event.id, p_account_key: "madhouse_products_services", p_payment_intent_reference: object.id,
+        p_charge_reference: charge, p_customer_reference: customer, p_amount_minor: received, p_currency: currency,
+        p_created_at: new Date(event.created * 1000).toISOString(), p_connect_application_id: application,
+        p_application_fee_minor: fee,
+      });
+      if (error) {
+        console.error("Products and Services legacy Stripe renewal reconciliation failed", { stripeEventId: event.id, code: error.code ?? "UNKNOWN" });
+        return NextResponse.json({ error: "Legacy Stripe renewal could not be reconciled" }, { status: 500 });
+      }
+      return new NextResponse(null, { status: 204 });
+    }
     const { error } = await adminSupabase().rpc("club_record_stripe_webhook_classification", {
       p_event_id: event.id, p_merchant_entity: "madhouse_products_services", p_processing_context: "commerce",
       p_classification: "external_connect_payment", p_account_id: config.accountId, p_event_type: event.type,

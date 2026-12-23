@@ -118,6 +118,26 @@ export async function POST(request: NextRequest) {
   // system. Classify signed events durably without changing R12 state.
   if (isExternallyManagedStripePayment(event)) {
     const object = event.data.object as Record<string, unknown>;
+    if (event.type === "payment_intent.succeeded") {
+      const customerId = typeof object.customer === "string" ? object.customer : object.customer && typeof object.customer === "object" && "id" in object.customer ? String((object.customer as { id: unknown }).id) : null;
+      const chargeId = typeof object.latest_charge === "string" ? object.latest_charge : object.latest_charge && typeof object.latest_charge === "object" && "id" in object.latest_charge ? String((object.latest_charge as { id: unknown }).id) : null;
+      const amountReceived = Number.isSafeInteger(object.amount_received) ? Number(object.amount_received) : null;
+      const currency = typeof object.currency === "string" ? object.currency.toUpperCase() : null;
+      if (typeof object.id !== "string" || !customerId || !chargeId || !amountReceived || currency !== "GBP" || !Number.isSafeInteger(event.created)) {
+        return NextResponse.json({ error: "Successful Club Manager payment evidence is incomplete" }, { status: 400 });
+      }
+      const { error } = await adminSupabase().rpc("club_reconcile_stripe_legacy_payment_intent", {
+        p_provider_event_key: event.id, p_account_key: "madhouse_franchise", p_payment_intent_reference: object.id,
+        p_charge_reference: chargeId, p_customer_reference: customerId, p_amount_minor: amountReceived,
+        p_currency: currency, p_created_at: new Date(event.created * 1000).toISOString(),
+        p_connect_application_id: object.application, p_application_fee_minor: object.application_fee_amount,
+      });
+      if (error) {
+        console.error("Club Manager Stripe renewal reconciliation failed", { eventId: event.id, code: error.code ?? "UNKNOWN" });
+        return NextResponse.json({ error: "Legacy Stripe renewal could not be reconciled" }, { status: 500 });
+      }
+      return new NextResponse(null, { status: 204 });
+    }
     const { error } = await adminSupabase().rpc("club_record_stripe_webhook_classification", {
       p_event_id: event.id, p_merchant_entity: "madhouse_franchise", p_processing_context: "franchise_connect",
       p_classification: "external_connect_payment", p_account_id: config.accountId, p_event_type: event.type, p_object_id: object.id,
