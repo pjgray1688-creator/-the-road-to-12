@@ -126,8 +126,8 @@ export async function POST(request: NextRequest) {
       if (typeof object.id !== "string" || !customerId || !chargeId || !amountReceived || currency !== "GBP" || !Number.isSafeInteger(event.created)) {
         return NextResponse.json({ error: "Successful Club Manager payment evidence is incomplete" }, { status: 400 });
       }
-      const { error } = await adminSupabase().rpc("club_reconcile_stripe_legacy_payment_intent", {
-        p_provider_event_key: event.id, p_account_key: "madhouse_franchise", p_payment_intent_reference: object.id,
+      const { error } = await adminSupabase().rpc("club_reconcile_stripe_legacy_payment_intent_v2", {
+        p_provider_event_key: event.id, p_account_key: "madhouse_franchise", p_stripe_account_id: config.accountId, p_payment_intent_reference: object.id,
         p_charge_reference: chargeId, p_customer_reference: customerId, p_amount_minor: amountReceived,
         p_currency: currency, p_created_at: new Date(event.created * 1000).toISOString(),
         p_connect_application_id: object.application, p_application_fee_minor: object.application_fee_amount,

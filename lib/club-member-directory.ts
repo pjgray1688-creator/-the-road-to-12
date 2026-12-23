@@ -85,6 +85,16 @@ export function selectPrimaryClubMembership<T extends PrimaryMembershipCandidate
     || String(a.id ?? "").localeCompare(String(b.id ?? "")))[0];
 }
 
+/** Keep expired contracts addressable by authorised staff after access dates lapse. */
+export function selectMembershipForManagement<T extends PrimaryMembershipCandidate>(memberships: T[], now = new Date()): T | undefined {
+  return selectPrimaryClubMembership(memberships, now) ?? [...memberships]
+    .filter(item => ["active", "paused", "expired"].includes(item.status ?? "")
+      && Number.isFinite(Date.parse(item.startsAt)) && Date.parse(item.startsAt) <= now.getTime())
+    .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt)
+      || (Date.parse(b.endsAt ?? "9999-12-31") || 0) - (Date.parse(a.endsAt ?? "9999-12-31") || 0)
+      || String(a.id ?? "").localeCompare(String(b.id ?? "")))[0];
+}
+
 export function formatClubMemberDisplayName(value?: string) {
   // Presentation-only cleanup: preserve Unicode spelling and letter case.
   return value?.normalize("NFC").trim().replace(/\s+/g, " ") || "Member";

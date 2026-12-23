@@ -148,19 +148,24 @@ export async function POST(request: NextRequest) {
       const parsed = goCardlessJoinEvent(event);
       if (parsed) {
         stage = "join_request_reference_lookup";
-        const lookup = await admin.rpc("club_find_join_request_by_provider_reference", { p_provider_type: "gocardless", p_provider_reference: parsed.reference });
-        if (lookup.error) throw lookup.error;
-        if (lookup.data) {
-          if (account) {
-            stage = "join_request_account_lookup";
-            const { data: joinAccount, error: accountError } = await admin.from("club_membership_join_requests")
-              .select("gocardless_account_key").eq("id", lookup.data).eq("organisation_id", MADHOUSE_ORGANISATION_ID).maybeSingle();
-            if (accountError) throw accountError;
-            if (joinAccount?.gocardless_account_key !== account) continue;
-          }
+        const findReference = (column: "gocardless_redirect_flow_id" | "gocardless_mandate_id") => {
+          let query = admin.from("club_membership_join_requests").select("id")
+            .eq("organisation_id", MADHOUSE_ORGANISATION_ID).eq(column, parsed.reference);
+          if (account) query = query.eq("gocardless_account_key", account);
+          return query.maybeSingle();
+        };
+        const [flowMatch, mandateMatch] = await Promise.all([
+          findReference("gocardless_redirect_flow_id"), findReference("gocardless_mandate_id"),
+        ]);
+        if (flowMatch.error) throw flowMatch.error;
+        if (mandateMatch.error) throw mandateMatch.error;
+        const requestIds = [...new Set([flowMatch.data?.id, mandateMatch.data?.id].filter((id): id is string => Boolean(id)))];
+        if (requestIds.length > 1) throw new Error("GoCardless join reference matched multiple requests");
+        const joinRequestId = requestIds[0];
+        if (joinRequestId) {
           stage = "join_request_event_record";
           const { error } = await admin.rpc("club_record_join_provider_event", {
-            p_request_id: lookup.data, p_provider_type: "gocardless", p_provider_event_key: event.id, p_event_type: parsed.eventType,
+            p_request_id: joinRequestId, p_provider_type: "gocardless", p_provider_event_key: event.id, p_event_type: parsed.eventType,
             p_amount_minor: null, p_provider_reference: parsed.reference, p_occurred_at: parsed.occurredAt,
           });
           if (error) throw error;

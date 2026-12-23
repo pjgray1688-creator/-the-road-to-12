@@ -8,7 +8,7 @@ import { ClubMemberPersonalEmailVerification } from "@/components/club-member-pe
 import type { GraceExtensionContext } from "@/lib/club-payment-grace";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext, isClubStaffRole } from "@/lib/club-server-context";
-import { clubMembershipHasExpiredActiveDates, formatClubMemberDisplayName, selectPrimaryClubMembership } from "@/lib/club-member-directory";
+import { clubMembershipHasExpiredActiveDates, formatClubMemberDisplayName, selectMembershipForManagement } from "@/lib/club-member-directory";
 import { membershipPresentation } from "@/lib/club-membership-presentation";
 import { type EditableCustomerProfile } from "@/components/club-member-profile-editor";
 import { type MembershipManagementDetail } from "@/components/club-membership-manager";
@@ -41,7 +41,7 @@ export default async function ClubCustomerProfilePage({ params, searchParams }: 
   const customerMemberships = Array.isArray(membershipResult.data) ? membershipResult.data as Array<{ id: string; product_name: string; status: string; starts_at: string; ends_at?: string }> : [];
   const billingRows = Array.isArray(billingResult.data) ? billingResult.data as Array<{ id: string; amount_minor: number; currency: string; state: string; next_due_at: string; payment_method_family?: string; provider_type?: string; stripe_merchant_entity?: string | null; cash_channel?: string; frequency?: string; billing_anchor_day?: number; coverage_start_at?: string | null; coverage_end_at?: string | null }> : [];
   const memberships = customerMemberships.map(item => ({ id: item.id, productId: products.find(product => product.name === item.product_name)?.id ?? "", productName: item.product_name, status: item.status, startsAt: item.starts_at, ...(item.ends_at ? { endsAt: item.ends_at } : {}), source: "migration", holderUserIds: customer.userId ? [customer.userId] : [] }));
-  const current = selectPrimaryClubMembership(memberships);
+  const current = selectMembershipForManagement(memberships);
   const activeMembership = current?.status === "active" ? current : undefined;
   const canViewPaymentHistory = canTakePayments || canViewFinance;
   const membershipManagementResults = canManageMemberships && current

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { verifyInternalWorkerAuth } from "@/lib/internal-worker-auth";
-import { stripeMerchantRequest, verifyStripeMerchantAccount, type StripeMerchantEntity } from "@/lib/stripe-merchant";
+import { readStripeMerchantConfig, stripeMerchantRequest, verifyStripeMerchantAccount, type StripeMerchantEntity } from "@/lib/stripe-merchant";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -26,6 +26,7 @@ export async function GET(request: NextRequest) {
   try {
     for (const account of accounts) {
       await verifyStripeMerchantAccount(account);
+      const stripeAccountId = readStripeMerchantConfig(account).accountId;
       result.accounts.push(account);
       let cursor: string | null = null;
       do {
@@ -52,8 +53,9 @@ export async function GET(request: NextRequest) {
             result.excluded += 1; continue;
           }
           result.eligible += 1;
-          const { data, error } = await admin.rpc("club_reconcile_stripe_legacy_payment_intent", {
+          const { data, error } = await admin.rpc("club_reconcile_stripe_legacy_payment_intent_v2", {
             p_provider_event_key: `recovery:${account}:${intent.id}`, p_account_key: account,
+            p_stripe_account_id: stripeAccountId,
             p_payment_intent_reference: intent.id, p_charge_reference: charge, p_customer_reference: customer,
             p_amount_minor: intent.amount_received, p_currency: intent.currency.toUpperCase(),
             p_created_at: new Date(intent.created! * 1000).toISOString(), p_connect_application_id: app,

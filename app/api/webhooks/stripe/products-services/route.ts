@@ -165,8 +165,8 @@ export async function POST(request: NextRequest) {
       if (typeof object.id !== "string" || !customer || !charge || !received || currency !== "GBP" || !application || !fee) {
         return NextResponse.json({ error: "Successful legacy Stripe payment evidence is incomplete" }, { status: 400 });
       }
-      const { error } = await adminSupabase().rpc("club_reconcile_stripe_legacy_payment_intent", {
-        p_provider_event_key: event.id, p_account_key: "madhouse_products_services", p_payment_intent_reference: object.id,
+      const { error } = await adminSupabase().rpc("club_reconcile_stripe_legacy_payment_intent_v2", {
+        p_provider_event_key: event.id, p_account_key: "madhouse_products_services", p_stripe_account_id: config.accountId, p_payment_intent_reference: object.id,
         p_charge_reference: charge, p_customer_reference: customer, p_amount_minor: received, p_currency: currency,
         p_created_at: new Date(event.created * 1000).toISOString(), p_connect_application_id: application,
         p_application_fee_minor: fee,

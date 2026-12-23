@@ -7,7 +7,7 @@ import { AppShell, EmptyState, PageHeader, Surface } from "@/components/ui";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext, isClubStaffRole } from "@/lib/club-server-context";
 import { membershipPresentation } from "@/lib/club-membership-presentation";
-import { clubMembershipHasExpiredActiveDates, formatClubMemberDisplayName, selectPrimaryClubMembership } from "@/lib/club-member-directory";
+import { clubMembershipHasExpiredActiveDates, formatClubMemberDisplayName, selectMembershipForManagement } from "@/lib/club-member-directory";
 import type { GraceExtensionContext } from "@/lib/club-payment-grace";
 import { type EditableCustomerProfile } from "@/components/club-member-profile-editor";
 import { type MembershipManagementDetail } from "@/components/club-membership-manager";
@@ -55,7 +55,7 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
     ]);
     const customer = profile.customer;
     const canViewPaymentHistory = canTakeMembershipPayment || canViewFinance;
-    const current = selectPrimaryClubMembership(profile.memberships);
+    const current = selectMembershipForManagement(profile.memberships);
     const membershipDetailResults = customer && canManageMemberships
       ? await supabase.rpc("club_list_member_membership_management_details", { p_organisation_id: context.organisation.id, p_customer_id: customer.id })
       : { data: [], error: null };
