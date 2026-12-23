@@ -4,6 +4,7 @@ import { adminSupabase } from "@/lib/supabase-admin";
 import { verifyInternalWorkerAuth } from "@/lib/internal-worker-auth";
 import { readGoCardlessAccountConfig, retrieveGoCardlessPaymentPage, type GoCardlessAccountKey } from "@/lib/gocardless-account-reconciliation";
 import { retrieveGoCardlessCustomer, retrieveGoCardlessMandate } from "@/lib/gocardless-join-provider";
+import { checkpointPaymentPage, resolveMandateOwnedCustomer } from "@/lib/reconciliation-worker-progress";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -44,28 +45,31 @@ export async function GET(request: NextRequest) {
       finished = !page.hasMore;
       const mandateCache = new Map<string, string | null>();
       const customerCache = new Map<string, { email: string | null; name: string | null }>();
+      let pageFailed = false;
       for (const payment of page.records) {
         if (Date.now() - started > DEADLINE_MS) { metrics.remaining = true; nextCursor = cursor; finished = false; break; }
         metrics.scanned++;
         try {
-          if (!payment.id || !payment.customerId || !payment.mandateId || !payment.amountMinor || !payment.currency || !payment.chargeDate) { metrics.excluded++; continue; }
+          if (!payment.id || !payment.mandateId || !payment.amountMinor || !payment.currency || !payment.chargeDate) { metrics.excluded++; continue; }
           let mandateCustomer = mandateCache.get(payment.mandateId);
           if (mandateCustomer === undefined) {
             const mandate = await retrieveGoCardlessMandate(payment.mandateId, undefined, account);
             mandateCustomer = mandate.links?.customer ?? null;
             mandateCache.set(payment.mandateId, mandateCustomer);
           }
-          if (mandateCustomer !== payment.customerId) { metrics.unresolved++; continue; }
-          let customer = customerCache.get(payment.customerId);
+          const identity = resolveMandateOwnedCustomer(payment.customerId, mandateCustomer);
+          if (identity.conflict || !identity.customerId) { metrics.unresolved++; continue; }
+          const customerId = identity.customerId;
+          let customer = customerCache.get(customerId);
           if (!customer) {
-            const providerCustomer = await retrieveGoCardlessCustomer(payment.customerId, undefined, account);
-            if (providerCustomer.id !== payment.customerId) throw new Error("Provider customer reference mismatch");
+            const providerCustomer = await retrieveGoCardlessCustomer(customerId, undefined, account);
+            if (providerCustomer.id !== customerId) throw new Error("Provider customer reference mismatch");
             const name = [providerCustomer.given_name, providerCustomer.family_name].filter((part): part is string => Boolean(part?.trim())).join(" ");
             customer = { email: providerCustomer.email?.trim().toLowerCase() || null, name: name || null };
-            customerCache.set(payment.customerId, customer);
+            customerCache.set(customerId, customer);
           }
           const { data, error } = await admin.rpc("club_reconcile_gocardless_legacy_payment_v2", {
-            p_account_key: account, p_provider_payment_reference: payment.id, p_provider_customer_reference: payment.customerId,
+            p_account_key: account, p_provider_payment_reference: payment.id, p_provider_customer_reference: customerId,
             p_provider_mandate_reference: payment.mandateId, p_provider_status: payment.status, p_amount_minor: payment.amountMinor,
             p_currency: payment.currency, p_charge_date: payment.chargeDate,
             p_provider_updated_at: payment.updatedAt ?? payment.createdAt,
@@ -77,8 +81,9 @@ export async function GET(request: NextRequest) {
           else if (result?.allocated) metrics.allocated++;
           else if (result?.reason && reviewReasons.has(result.reason)) metrics.unresolved++;
           else metrics.excluded++;
-        } catch (error) { metrics.failed++; anyFailure = true; console.error("[gocardless-reconciliation] payment failed", { account, stage: "payment_reconcile", ...safeError(error) }); }
+        } catch (error) { metrics.failed++; pageFailed = true; anyFailure = true; console.error("[gocardless-reconciliation] payment failed", { account, stage: "payment_reconcile", ...safeError(error) }); }
       }
+      ({ cursor: nextCursor, complete: finished } = checkpointPaymentPage({ currentCursor: cursor, nextCursor, hasMore: page.hasMore, paymentFailed: pageFailed }));
       const { error } = await admin.rpc("club_finish_madhouse_reconciliation_page", { p_provider: "gocardless", p_account: account, p_token: token, p_next_cursor: nextCursor, p_page_complete: finished });
       if (error) { anyFailure = true; console.error("[gocardless-reconciliation] checkpoint failed", { account, stage: "checkpoint", ...safeError(error) }); }
       metrics.remaining ||= !finished;

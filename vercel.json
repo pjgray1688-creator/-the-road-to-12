@@ -5,7 +5,7 @@
     { "path": "/api/internal/health-retention-worker", "schedule": "30 6 * * *" },
     { "path": "/api/internal/active-sports-cycle-worker", "schedule": "0 11,12 * * 2" },
     { "path": "/api/internal/active-sports-stock-worker", "schedule": "0 7,8 * * 6" },
-    { "path": "/api/internal/stripe-legacy-payment-reconciliation", "schedule": "15 5 * * *" },
-    { "path": "/api/internal/gocardless-legacy-payment-reconciliation", "schedule": "30 5 * * *" }
+    { "path": "/api/internal/stripe-legacy-payment-reconciliation", "schedule": "*/15 * * * *" },
+    { "path": "/api/internal/gocardless-legacy-payment-reconciliation", "schedule": "7,22,37,52 * * * *" }
   ]
 }

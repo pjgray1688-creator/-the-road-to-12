@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { retrieveGoCardlessPaymentPage } from "../lib/gocardless-account-reconciliation";
+import { checkpointPaymentPage, resolveMandateOwnedCustomer } from "../lib/reconciliation-worker-progress";
 
 test("GoCardless recovery reads one bounded payment page and preserves account cursor", async () => {
   const env = process.env;
@@ -27,4 +28,17 @@ test("GoCardless recovery reads one bounded payment page and preserves account c
   } finally {
     keys.forEach((key, index) => { if (original[index] === undefined) delete env[key]; else env[key] = original[index]; });
   }
+});
+
+test("mandate fallback fills an absent customer and rejects contradictory provider links", () => {
+  assert.deepEqual(resolveMandateOwnedCustomer(null, "CU123"), { customerId: "CU123", conflict: false });
+  assert.deepEqual(resolveMandateOwnedCustomer("CU123", "CU123"), { customerId: "CU123", conflict: false });
+  assert.deepEqual(resolveMandateOwnedCustomer("CU999", "CU123"), { customerId: null, conflict: true });
+  assert.deepEqual(resolveMandateOwnedCustomer(null, null), { customerId: null, conflict: false });
+});
+
+test("failed provider RPC keeps the exact page cursor eligible for the next worker run", () => {
+  assert.deepEqual(checkpointPaymentPage({ currentCursor: "PM20", nextCursor: "PM40", hasMore: true, paymentFailed: true }), { cursor: "PM20", complete: false });
+  assert.deepEqual(checkpointPaymentPage({ currentCursor: "PM20", nextCursor: "PM40", hasMore: true, paymentFailed: false }), { cursor: "PM40", complete: false });
+  assert.deepEqual(checkpointPaymentPage({ currentCursor: "PM20", nextCursor: null, hasMore: false, paymentFailed: false }), { cursor: null, complete: true });
 });

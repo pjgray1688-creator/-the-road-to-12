@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { verifyInternalWorkerAuth } from "@/lib/internal-worker-auth";
 import { readStripeMerchantConfig, stripeMerchantRequest, verifyStripeMerchantAccount, type StripeMerchantEntity } from "@/lib/stripe-merchant";
+import { checkpointPaymentPage } from "@/lib/reconciliation-worker-progress";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -50,6 +51,7 @@ export async function GET(request: NextRequest) {
       const accepted = page.data;
       nextCursor = accepted.at(-1)?.id ?? cursor;
       finished = !page.has_more;
+      let pageFailed = false;
       for (const intent of accepted) {
         if (Date.now() - started > DEADLINE_MS) { metrics.remaining = true; nextCursor = cursor; finished = false; break; }
         metrics.scanned++;
@@ -72,8 +74,9 @@ export async function GET(request: NextRequest) {
           else if (result?.allocated) metrics.allocated++;
           else if (["no_verified_membership_match", "multiple_memberships_need_manager_match", "verified_contract_period_unavailable"].includes(result?.reason ?? "")) metrics.unresolved++;
           else metrics.excluded++;
-        } catch (error) { metrics.failed++; anyFailure = true; console.error("[stripe-reconciliation] payment failed", { account, stage: "payment_reconcile", ...safeError(error) }); }
+        } catch (error) { metrics.failed++; pageFailed = true; anyFailure = true; console.error("[stripe-reconciliation] payment failed", { account, stage: "payment_reconcile", ...safeError(error) }); }
       }
+      ({ cursor: nextCursor, complete: finished } = checkpointPaymentPage({ currentCursor: cursor, nextCursor, hasMore: page.has_more, paymentFailed: pageFailed }));
       const { error } = await admin.rpc("club_finish_madhouse_reconciliation_page", { p_provider: "stripe", p_account: account, p_token: token, p_next_cursor: nextCursor, p_page_complete: finished });
       if (error) { anyFailure = true; console.error("[stripe-reconciliation] checkpoint failed", { account, stage: "checkpoint", ...safeError(error) }); }
       metrics.remaining ||= !finished;
