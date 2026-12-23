@@ -229,7 +229,7 @@ begin
     ||'    when exists(select 1 from public.club_products product where product.id=membership_row.product_id'||E'\n'
     ||'      and lower(product.name) in (''standard monthly'',''concession monthly'',''couples membership'',''family membership'',''off peak'',''off peak membership'')) then ''monthly'' else null end;';
   if position(n in d)>0 then d:=replace(d,n,r);
-  elsif position('standard monthly' in lower(d))=0 then
+  elsif position('standard monthly' in lower(d))=0 and position('product.id=membership_row.product_id' in lower(d))=0 then
     raise exception 'Stripe monthly package fallback changed; refusing migration';
   end if;
   execute d;

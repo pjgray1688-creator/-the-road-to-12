@@ -519,6 +519,34 @@ export function readGoCardlessAccountConfig(account: GoCardlessAccountKey, env: 
 
 type ProviderRecord = Record<string, unknown>;
 type ProviderPage = { customers?: ProviderRecord[]; mandates?: ProviderRecord[]; subscriptions?: ProviderRecord[]; payments?: ProviderRecord[]; meta?: { cursors?: { after?: string | null } } };
+
+/** Bounded payment-only page for the scheduled recovery worker. It avoids
+ * downloading the complete customer, mandate, subscription and payment ledger
+ * on every invocation. */
+export async function retrieveGoCardlessPaymentPage(account: GoCardlessAccountKey, input: { after?: string | null; createdAfter: string; limit?: number }, fetcher: typeof fetch = fetch) {
+  const config = readGoCardlessAccountConfig(account);
+  const query = new URLSearchParams({ limit: String(Math.min(100, Math.max(1, input.limit ?? 25))), "created_at[gte]": input.createdAfter });
+  if (input.after) query.set("after", input.after);
+  const response = await fetcher(`${config.baseUrl}/payments?${query}`, {
+    headers: { Authorization: `Bearer ${config.token}`, Accept: "application/json", "GoCardless-Version": "2015-07-06" },
+    cache: "no-store", signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new GoCardlessRequestError("payments retrieval failed", response.status);
+  const body = await response.json() as ProviderPage;
+  if (!Array.isArray(body.payments)) throw new Error("Invalid GoCardless payments response");
+  const records = body.payments.map(row => {
+    const links = row.links && typeof row.links === "object" ? row.links as Record<string, unknown> : {};
+    return {
+      id: recordId(row.id) ?? "", status: typeof row.status === "string" ? row.status : "unknown",
+      customerId: linkId(links.customer), mandateId: linkId(links.mandate),
+      amountMinor: safeAmount(row.amount), currency: typeof row.currency === "string" ? row.currency.toUpperCase() : null,
+      chargeDate: typeof row.charge_date === "string" ? row.charge_date : null,
+      createdAt: typeof row.created_at === "string" ? row.created_at : null,
+      updatedAt: typeof row.updated_at === "string" ? row.updated_at : null,
+    };
+  });
+  return { records, next: body.meta?.cursors?.after ?? null, hasMore: Boolean(body.meta?.cursors?.after && records.length) };
+}
 type ResourceType = "customers" | "mandates" | "subscriptions" | "payments";
 const resourceTypes: ResourceType[] = ["customers", "mandates", "subscriptions", "payments"];
 

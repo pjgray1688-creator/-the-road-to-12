@@ -8,6 +8,7 @@ export type GoCardlessRedirectFlow = {
 };
 
 export type GoCardlessMandate = { id: string; status: "pending_submission" | "submitted" | "active" | "failed" | "cancelled" | "expired" | "consumed" | "replaced"; links?: { customer?: string } };
+export type GoCardlessCustomer = { id: string; email?: string | null; given_name?: string | null; family_name?: string | null };
 
 export type GoCardlessPayment = {
   id: string;
@@ -85,6 +86,11 @@ export async function completeGoCardlessRedirectFlow(id: string, sessionToken: s
 export async function retrieveGoCardlessMandate(id: string, fetcher?: typeof fetch, account?: GoCardlessAccountKey) {
   const value = await request<{ mandates: GoCardlessMandate }>(`/mandates/${encodeURIComponent(id)}`, {}, fetcher, account);
   return value.mandates;
+}
+
+export async function retrieveGoCardlessCustomer(id: string, fetcher?: typeof fetch, account?: GoCardlessAccountKey) {
+  const value = await request<{ customers: GoCardlessCustomer }>(`/customers/${encodeURIComponent(id)}`, {}, fetcher, account);
+  return value.customers;
 }
 
 export async function cancelGoCardlessMandate(id: string, fetcher?: typeof fetch, account?: GoCardlessAccountKey) {
