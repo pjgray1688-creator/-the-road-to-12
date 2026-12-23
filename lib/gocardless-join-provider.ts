@@ -7,7 +7,7 @@ export type GoCardlessRedirectFlow = {
   links?: { mandate?: string; customer?: string; customer_bank_account?: string };
 };
 
-export type GoCardlessMandate = { id: string; status: "pending_submission" | "submitted" | "active" | "failed" | "cancelled" | "expired" | "consumed" | "replaced" };
+export type GoCardlessMandate = { id: string; status: "pending_submission" | "submitted" | "active" | "failed" | "cancelled" | "expired" | "consumed" | "replaced"; links?: { customer?: string } };
 
 export type GoCardlessPayment = {
   id: string;

@@ -5,6 +5,7 @@ import { goCardlessMandateEvent, goCardlessPaymentEvent, isGoCardlessPaymentRefe
 import { identifyGoCardlessWebhookAccount } from "@/lib/gocardless-account-webhooks";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { MADHOUSE_ORGANISATION_ID } from "@/lib/stripe-live-test";
+import { retrieveGoCardlessMandate } from "@/lib/gocardless-join-provider";
 
 export const runtime = "nodejs";
 
@@ -124,23 +125,29 @@ export async function POST(request: NextRequest) {
         // synthetic IDs such as index_ID_123. Record the observation above,
         // then acknowledge them without looking up or reconciling a payment.
         if (!isGoCardlessPaymentReference(payment.reference)) continue;
-        if (account) {
-          stage = "payment_account_reference_lookup";
-          if (!(await accountOwnsPayment(admin, account, payment.reference))) continue;
+        const ownedByR12 = account ? await accountOwnsPayment(admin, account, payment.reference) : false;
+        if (ownedByR12) {
+          stage = "payment_lifecycle_reconciliation";
+          const { error } = await admin.rpc("club_reconcile_gocardless_collection_event", {
+            p_provider_event_key: event.id, p_provider_payment_id: payment.reference, p_provider_status: payment.status,
+            p_occurred_at: payment.occurredAt, p_failure_reason: payment.failureReason, p_retry_expected: payment.retryExpected,
+          });
+          if (error) throw error;
         }
-        stage = "payment_lifecycle_reconciliation";
-        const { error } = await admin.rpc("club_reconcile_gocardless_collection_event", {
-          p_provider_event_key: event.id, p_provider_payment_id: payment.reference, p_provider_status: payment.status,
-          p_occurred_at: payment.occurredAt, p_failure_reason: payment.failureReason, p_retry_expected: payment.retryExpected,
-        });
-        if (error) throw error;
-        // Legacy Club Manager payments stay externally collected. This only
-        // applies verified coverage to an already imported, exact payment row;
-        // an unimported payment is picked up by the existing history importer.
-        const { error: coverageError } = await admin.rpc("club_reconcile_gocardless_legacy_membership_webhook", {
-          p_provider_event_key: event.id,
-        });
-        if (coverageError) throw coverageError;
+        // An account-signed payment can be a Club Manager legacy payment
+        // without an R12 obligation. Reconcile it through the shared financial
+        // ledger path in either case; this never creates a provider resource.
+        if (account) {
+          const mandateReference = event.links?.mandate;
+          if (!mandateReference || !event.links?.customer) continue;
+          const mandate = await retrieveGoCardlessMandate(mandateReference, undefined, account);
+          if (mandate.id !== mandateReference) throw new Error("GoCardless mandate retrieval did not match the signed event");
+          const { error: coverageError } = await admin.rpc("club_reconcile_gocardless_legacy_payment_v2", {
+            p_provider_event_key: event.id,
+            p_mandate_customer_reference: mandate.links?.customer ?? null,
+          });
+          if (coverageError) throw coverageError;
+        }
         continue;
       }
       const mandate = goCardlessMandateEvent(event);
