@@ -405,7 +405,8 @@ begin
       and not exists(select 1 from public.club_membership_shared_contracts contract where contract.organisation_id=current.organisation_id
         and contract.membership_id=current.membership_id and contract.imported and contract.provider_reconciliation_state='pending')
       and (p_organisation_id<>'fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid
-        or public.club_madhouse_has_verified_previous_period_payment(p_organisation_id,current.membership_id,current.arrangement_id,current.next_due_at))) into grace_eligible;$q$;
+        or public.club_madhouse_has_verified_previous_period_payment(p_organisation_id,current.membership_id,current.arrangement_id,current.next_due_at))) into grace_eligible;
+  if p_organisation_id<>'fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid then grace_until:=null; grace_eligible:=false; end if;$q$;
   if position(replacement in definition)=0 then
     if position(original in definition)=0 then raise exception 'Projection grace lookup changed; refusing unsafe access patch'; end if;
     definition:=replace(definition,original,replacement);
@@ -429,9 +430,21 @@ begin
     definition:=replace(definition,original,replacement);
   end if;
   original:='(candidate.id is null or not exists(select 1 from public.club_membership_payment_access_suspensions s where s.organisation_id=p_organisation_id and s.membership_id=candidate.id and s.active))) desc,';
-  replacement:='(candidate.id is null or (not exists(select 1 from public.club_membership_payment_access_suspensions s where s.organisation_id=p_organisation_id and s.membership_id=candidate.id and s.active) and (p_organisation_id<>''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid or not exists(select 1 from public.club_membership_billing_obligations overdue where overdue.organisation_id=p_organisation_id and overdue.membership_id=candidate.id and overdue.state=''overdue'')))) desc,';
+  replacement:='(candidate.id is null or (not exists(select 1 from public.club_membership_payment_access_suspensions s where s.organisation_id=p_organisation_id and s.membership_id=candidate.id and s.active) and (p_organisation_id<>''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid or not exists(select 1 from public.club_membership_billing_obligations overdue where overdue.organisation_id=p_organisation_id and overdue.membership_id=candidate.id and overdue.state=''overdue''))))) desc,';
   if position(replacement in definition)=0 then
     if position(original in definition)=0 then raise exception 'Projection membership priority changed; refusing unsafe access patch'; end if;
+    definition:=replace(definition,original,replacement);
+  end if;
+  original:='if selected.source=''active_staff'' then state:=''active''; why:=''active_staff''; allowed:=true;';
+  replacement:='if selected.source=''active_staff'' then grace_until:=null; grace_eligible:=false; state:=''active''; why:=''active_staff''; allowed:=true;';
+  if position(replacement in definition)=0 then
+    if position(original in definition)=0 then raise exception 'Staff candidate override changed; refusing unsafe grace cleanup'; end if;
+    definition:=replace(definition,original,replacement);
+  end if;
+  original:=E'if is_active_staff then\n      allowed:=true; state:=''active''; why:=''active_staff'';';
+  replacement:=E'if is_active_staff then\n      grace_until:=null; grace_eligible:=false; allowed:=true; state:=''active''; why:=''active_staff'';';
+  if position(replacement in definition)=0 then
+    if position(original in definition)=0 then raise exception 'Staff fallback override changed; refusing unsafe grace cleanup'; end if;
     definition:=replace(definition,original,replacement);
   end if;
   original:='elsif selected.ends_at is not null and selected.ends_at<=now() then state:=''expired''; why:=''membership_expired'';';
@@ -457,6 +470,9 @@ begin
   select pg_get_functiondef('public.club_refresh_customer_access_projection(uuid,uuid)'::regprocedure) into definition;
   if position('grace_eligible' in definition)=0 or position('club_madhouse_has_verified_previous_period_payment' in definition)=0
     or position('staff_locations' in definition)=0 or position('is_active_staff' in definition)=0
+    or position('selected.source=''active_staff'' then grace_until:=null; grace_eligible:=false;' in definition)=0
+    or position('grace_until:=null; grace_eligible:=false; allowed:=true; state:=''active''; why:=''active_staff'';' in definition)=0
+    or position('if p_organisation_id<>''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid then grace_until:=null; grace_eligible:=false; end if;' in definition)=0
     or position('selected.source=''active_staff''' in definition)=0
     or position('club_membership_shared_contracts' in definition)=0 then
     raise exception 'Grace access proof or staff/shared-membership projection preservation failed';

@@ -11,10 +11,11 @@ begin
     or to_regclass('public.club_madhouse_member_activation_invitations') is null
     or to_regprocedure('public.club_madhouse_member_activation_candidate_state(uuid)') is null
     or to_regprocedure('public.club_preview_madhouse_member_activation_invitations(uuid)') is null
+    or to_regprocedure('public.club_preview_madhouse_member_activation_invitations_acceptance_(uuid)') is null
     or to_regprocedure('public.club_queue_madhouse_member_activation_invitations(uuid,jsonb)') is null then
     raise exception 'Madhouse account-link invitation prerequisites are missing';
   end if;
-  select pg_get_functiondef('public.club_preview_madhouse_member_activation_invitations(uuid)'::regprocedure) into definition;
+  select pg_get_functiondef('public.club_preview_madhouse_member_activation_invitations_acceptance_(uuid)'::regprocedure) into definition;
   if position('hc.customer_id is not null' in definition)=0
     or position('sc.customer_id is not null' in definition)=0
     or position('ic.row_count' in definition)=0
@@ -48,7 +49,7 @@ $candidate_classifier$;
 do $preview_classifier$
 declare definition text; needle text; replacement text;
 begin
-  select pg_get_functiondef('public.club_preview_madhouse_member_activation_invitations(uuid)'::regprocedure) into definition;
+  select pg_get_functiondef('public.club_preview_madhouse_member_activation_invitations_acceptance_(uuid)'::regprocedure) into definition;
 
   needle:=$q$select lower(btrim(coalesce(c.email,''))) email,count(*)::integer row_count
     from public.club_customers c where c.organisation_id=p_organisation_id$q$;
@@ -101,10 +102,11 @@ end;
 $preview_classifier$;
 
 do $postflight$
-declare candidate_definition text; preview_definition text; queue_definition text;
+declare candidate_definition text; preview_definition text; queue_definition text; wrapper_definition text;
 begin
   select pg_get_functiondef('public.club_madhouse_member_activation_candidate_state(uuid)'::regprocedure) into candidate_definition;
-  select pg_get_functiondef('public.club_preview_madhouse_member_activation_invitations(uuid)'::regprocedure) into preview_definition;
+  select pg_get_functiondef('public.club_preview_madhouse_member_activation_invitations_acceptance_(uuid)'::regprocedure) into preview_definition;
+  select pg_get_functiondef('public.club_preview_madhouse_member_activation_invitations(uuid)'::regprocedure) into wrapper_definition;
   select pg_get_functiondef('public.club_queue_madhouse_member_activation_invitations(uuid,jsonb)'::regprocedure) into queue_definition;
   if position('count(distinct other.id)' in candidate_definition)=0
     or position('club_imported_member_email_is_ambiguous' in candidate_definition)>0
@@ -118,6 +120,7 @@ begin
     raise exception 'Invitation preview still depends on household/import evidence';
   end if;
   if position('club_madhouse_member_activation_candidate_state(v_customer.id)' in queue_definition)=0
+    or position('club_preview_madhouse_member_activation_invitations_acceptance_' in wrapper_definition)=0
     or has_function_privilege('anon','public.club_queue_madhouse_member_activation_invitations(uuid,jsonb)','execute') then
     raise exception 'Invitation queue revalidation or access protection changed';
   end if;

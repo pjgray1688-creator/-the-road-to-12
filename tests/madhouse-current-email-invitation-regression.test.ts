@@ -40,4 +40,7 @@ test("forward-migration rewrite guards match the installed classifier source tex
   assert.ok(applied.includes(candidateNeedle));
   assert.equal(previewNeedles.length, 5);
   for (const needle of previewNeedles) assert.ok(previewApplied.includes(needle), `preview patch needle is not present: ${needle.slice(0, 70)}`);
+  assert.match(migration, /club_preview_madhouse_member_activation_invitations_acceptance_\(uuid\)/);
+  assert.match(migration, /pg_get_functiondef\('public\.club_preview_madhouse_member_activation_invitations_acceptance_\(uuid\)'::regprocedure\) into preview_definition/);
+  assert.match(migration, /pg_get_functiondef\('public\.club_preview_madhouse_member_activation_invitations\(uuid\)'::regprocedure\) into wrapper_definition/);
 });
