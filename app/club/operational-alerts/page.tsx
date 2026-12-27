@@ -36,7 +36,7 @@ export default async function ClubOperationalAlertsPage({ searchParams }: { sear
       const grace = row.grace_category === "within_grace" ? "Within seven-day grace" : row.grace_category === "grace_expired" ? "Grace expired" : row.grace_category === "not_eligible" ? "Not eligible for grace" : row.grace_category === "review_required" ? "Payment evidence under review" : null;
       const details = alert === "arrears"
         ? [row.product_name, row.venue_name, amount ? `Outstanding ${amount}` : null, `Due ${dateLabel(row.next_due_at)}`, grace, row.grace_expires_at ? `Grace expires ${dateLabel(row.grace_expires_at)}` : "No grace expiry", row.access_status]
-        : [row.product_name, row.venue_name, row.created_at ? `Joined ${dateLabel(row.created_at)}` : null];
+        : [row.product_name, row.venue_name ?? "Home venue not assigned", row.created_at ? `Joined ${dateLabel(row.created_at)}` : null];
       return <article key={`${row.membership_id ?? "row"}:${row.customer_id ?? index}`}><div><strong>{row.display_name ?? "Member record"}</strong><small>{details.filter(Boolean).join(" · ")}</small></div><Link className="secondary" href={href}>Open member profile</Link></article>;
     })}</div> : <EmptyState title={alert === "arrears" ? "No open payment arrears" : "No new memberships"}>There are no records in this list.</EmptyState>}
   </Surface></AppShell>;

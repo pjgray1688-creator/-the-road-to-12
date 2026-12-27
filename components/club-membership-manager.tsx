@@ -170,7 +170,7 @@ export function ClubMembershipManager({ organisationId, customerId, detail, prod
       <label>Reason for change<textarea name="reason" value={editDraft.reason} onChange={event => setEditDraft(value => ({ ...value, reason: event.target.value }))} required minLength={8} maxLength={500} /></label>
       <div className={styles.actions}><button className="primary" disabled={pending} type="submit">{pending ? "Saving…" : "Save membership"}</button><button className="secondary" type="button" disabled={pending} onClick={() => setEditing(false)}>Cancel</button></div>
     </form> : null}
-    {detail.shared_contract ? <ClubMembershipHousehold organisationId={organisationId} membershipId={detail.id} holders={household} canManage={canManageHousehold} /> : null}
+    {membershipSupportsAdditionalPerson(configuredProduct?.name ?? detail.product_name) ? <ClubMembershipHousehold organisationId={organisationId} membershipId={detail.id} holders={household} canManage={canManageHousehold} /> : null}
     {detail.shared_contract && configuredProduct?.name.toLowerCase().includes("family") && canManageFamilyPricing ? <details className={styles.paymentHistory}><summary>Negotiated Family terms</summary><ClubFamilyContractTerms organisationId={organisationId} membershipId={detail.id} currentAmountMinor={familyTerms?.amountMinor} currentFrequency={familyTerms?.frequency} currentState={familyTerms?.state} paidThroughDate={familyTerms?.paidThroughDate ?? (detail.ends_at ? membershipPaidThroughDateInput(detail.ends_at) : undefined)} /></details> : null}
     <div className={styles.membershipSummary} aria-label="Membership and payment summary">
       <div><span>Membership</span><strong>{detail.product_name} · {detail.status}</strong></div>

@@ -49,7 +49,7 @@ export default async function ClubCustomerProfilePage({ params, searchParams }: 
     : [];
   const currentDetailData = membershipManagementResults[0]?.data;
   const currentMembershipIsShared = currentDetailData && typeof currentDetailData === "object"
-    && (currentDetailData as { shared_contract?: unknown }).shared_contract === true;
+    && ((currentDetailData as { shared_contract?: unknown }).shared_contract === true || ["Couples Membership", "Family Membership"].includes(String((currentDetailData as { product_name?: unknown }).product_name)));
   const [availableReceiptsResult, staffNotesResult, auditActivityResult] = canManageMemberships
     ? await Promise.all([
       supabase.rpc("club_list_available_manual_membership_payment_receipts", { p_organisation_id: context.organisation.id }),
@@ -76,7 +76,7 @@ export default async function ClubCustomerProfilePage({ params, searchParams }: 
   const membershipManagement = new Map(current && currentDetailData && typeof currentDetailData === "object" ? [[current.id, currentDetailData as MembershipManagementDetail] as const] : []);
   const familyContracts = Object.fromEntries([...membershipManagement].flatMap(([membershipId, detail]) => detail.shared_contract ? [[membershipId, { amountMinor: detail.billing_arrangement?.amount_minor, frequency: detail.billing_arrangement?.frequency, state: detail.billing_arrangement?.state, paidThroughDate: membershipPaidThroughDateInput(detail.ends_at) || undefined }]] : []));
   const editableProfile = profileResult.data && typeof profileResult.data === "object" ? profileResult.data as EditableCustomerProfile : undefined;
-  const householdByMembership = new Map(current ? [[current.id, Array.isArray(householdResult.data) ? householdResult.data as Array<{ customerId: string; displayName?: string; billingContact?: boolean; coverageRole?: "adult" | "child" | "other" }> : []] as const] : []);
+  const householdByMembership = new Map(current ? [[current.id, Array.isArray(householdResult.data) ? householdResult.data as Array<{ customerId: string; displayName?: string; billingContact?: boolean; coverageRole?: "adult" | "child" | "other"; accountLinked?: boolean; accessAllowed?: boolean | null; accessState?: string | null }> : []] as const] : []);
   const safety = safetyResult.data && typeof safetyResult.data === "object" ? safetyResult.data as { ageState?: string; inductionState?: string; inductionRequired?: boolean; membershipEligible?: boolean; blocked?: boolean; reason?: string | null; twentyFourHourEligible?: boolean; inductionBooking?: { id?: string; startsAt?: string; locationId?: string } | null } : undefined;
   const goCardlessTransactions = Array.isArray(goCardlessTransactionsResult.data)
     ? goCardlessTransactionsResult.data as Array<{ id: string; amount_minor: number; currency: string; status: string; charge_date: string | null; created_at: string | null; account_key: string; reference: string; reconciliation_state: string }>

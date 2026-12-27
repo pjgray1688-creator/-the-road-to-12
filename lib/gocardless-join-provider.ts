@@ -16,7 +16,7 @@ export type GoCardlessPayment = {
   currency: string;
   status: string;
   charge_date?: string;
-  links?: { mandate?: string };
+  links?: { mandate?: string; customer?: string };
 };
 
 export class GoCardlessRequestError extends Error {
@@ -86,6 +86,13 @@ export async function completeGoCardlessRedirectFlow(id: string, sessionToken: s
 export async function retrieveGoCardlessMandate(id: string, fetcher?: typeof fetch, account?: GoCardlessAccountKey) {
   const value = await request<{ mandates: GoCardlessMandate }>(`/mandates/${encodeURIComponent(id)}`, {}, fetcher, account);
   return value.mandates;
+}
+
+export async function retrieveGoCardlessPayment(id: string, fetcher?: typeof fetch, account?: GoCardlessAccountKey) {
+  if (!/^PM[A-Za-z0-9]+$/.test(id)) throw new Error("A verified GoCardless payment reference is required");
+  const value = await request<{ payments: GoCardlessPayment }>(`/payments/${encodeURIComponent(id)}`, {}, fetcher, account);
+  if (value.payments.id !== id) throw new Error("GoCardless payment retrieval did not match the event");
+  return value.payments;
 }
 
 export async function retrieveGoCardlessCustomer(id: string, fetcher?: typeof fetch, account?: GoCardlessAccountKey) {

@@ -4,6 +4,8 @@ import test from "node:test";
 
 const migration = readFileSync(new URL("../supabase/migrations/2027-04-16-madhouse-activation-email-identity-scope.sql", import.meta.url), "utf8");
 const applied = readFileSync(new URL("../supabase/migrations/2027-02-12-madhouse-member-self-service-activation-invitations.sql", import.meta.url), "utf8");
+const claimCorrection = readFileSync(new URL("../supabase/migrations/2027-04-21-madhouse-self-service-shared-identity-claims.sql", import.meta.url), "utf8");
+const latestClaimPreview = readFileSync(new URL("../supabase/migrations/2026-12-31-recognise-linked-members-without-membership.sql", import.meta.url), "utf8");
 
 test("shared-email invitation eligibility uses distinct normalized current customer identities", () => {
   const candidate = migration.slice(migration.indexOf("do $candidate_classifier$"), migration.indexOf("$candidate_classifier$;"));
@@ -21,6 +23,22 @@ test("existing Auth ownership conflicts and safe invitation revalidation remain 
   assert.match(migration, /invite_status='exception' and eligibility='eligible' then 'eligible'/);
   assert.match(migration, /or invite_status='exception'/);
   assert.match(migration, /has_function_privilege\('anon','public\.club_queue_madhouse_member_activation_invitations/);
+});
+
+test("Member Area preview, verified self-claim, and invitation redemption all allow shared-contract members safely", () => {
+  assert.match(claimCorrection, /club_preview_existing_member_claim\(uuid\)/);
+  assert.match(claimCorrection, /or \(public\.club_imported_member_email_is_ambiguous\(p_organisation_id,c\.id,v_email\)[\s\S]*lower\(org\.slug\)='madhouse-gym'\)/);
+  assert.match(claimCorrection, /and not exists\(select 1 from public\.club_organisations org where org\.id=p_organisation_id and lower\(org\.slug\)='madhouse-gym'\)/);
+  assert.match(claimCorrection, /status in \('queued','sent','exception'\)/);
+  assert.match(claimCorrection, /elsif position\('club_imported_member_email_is_ambiguous' in definition\)>0 then[\s\S]*Member claim preview identity check changed/);
+  assert.doesNotMatch(latestClaimPreview, /club_imported_member_email_is_ambiguous/);
+  assert.match(claimCorrection, /pg_get_functiondef\('public\.club_redeem_madhouse_member_activation_invitation\(uuid,text\)'::regprocedure\)/);
+  assert.match(claimCorrection, /perform public\.club_claim_existing_member\(i\.organisation_id,c\.id\)/);
+  assert.match(claimCorrection, /i\.token_hash is distinct from lower\(p_token_hash\)/);
+  assert.match(claimCorrection, /id<>c\.id/);
+  assert.match(claimCorrection, /has_function_privilege\('authenticated','public\.club_preview_existing_member_claim\(uuid\)','execute'\)/);
+  assert.match(claimCorrection, /has_function_privilege\('anon','public\.club_claim_existing_member\(uuid,uuid\)','execute'\)/);
+  assert.doesNotMatch(claimCorrection, /update public\.club_membership_holders|update public\.club_membership_billing_arrangements|update public\.club_membership_shared_contracts/);
 });
 
 test("shared memberships, billing ownership, PINs, and invitation redemption are not mutated", () => {

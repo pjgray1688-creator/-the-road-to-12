@@ -16,6 +16,7 @@ import { madhouseCustomerEmailAvailable } from "@/lib/notification-provider";
 import { encryptReadinessAnswers, healthAnswerEncryptionReady, validReadinessAnswers } from "@/lib/madhouse-health-screening";
 import { readinessGuidance, readinessNeedsAdvice } from "@/lib/madhouse-health-screening-content";
 import type { ReadinessAnswers } from "@/lib/madhouse-health-screening-content";
+import { validateSecondCouplesApplicant } from "@/lib/madhouse-joining-safety";
 
 export type JoiningActionResult = { ok: true; requestId: string; status: string; paymentState: string; productName: string; amountMinor: number; upfrontAmountMinor: number; checkoutKind: string; billing: string; durationDays?: number } | { ok: false; error: string; existingMember?: boolean };
 export type JoinDetails = {
@@ -27,6 +28,7 @@ export type JoinDetails = {
   membershipTermsSha256?: string;
   privacyNoticeUrl?: string;
   healthDeclarationVersionId?: string; healthDeclarationAccepted?: boolean;
+  secondMember?: { firstName: string; lastName: string; email: string; phone: string; termsAccepted: boolean; screeningVersionId: string; declarationVersionId: string; screeningCompleted: boolean; screeningAnswers: Record<string, "yes" | "no" | "unsure">; adviceAcknowledged: boolean };
   screeningVersionId?: string; declarationVersionId?: string; screeningAnswers?: ReadinessAnswers;
   storeHealthAnswers?: boolean; explicitHealthDataConsent?: boolean; screeningRequiresAdvice?: boolean; healthAdviceAcknowledged?: boolean;
   paymentMethod: "card" | "direct_debit" | "card_and_direct_debit" | "staff_manual"; idempotencyKey: string;
@@ -174,6 +176,25 @@ export async function startClubJoiningAction(input: JoinDetails): Promise<Joinin
     }
     const result = (data ?? {}) as Record<string, Record<string, unknown>>;
     const request = result.request ?? {}; const product = result.product ?? {};
+    if (publicMadhouseAgreement && /couples/i.test(String(product.name ?? ""))) {
+      const second = input.secondMember;
+      if (!second || !second.termsAccepted || !second.screeningCompleted || !second.screeningVersionId || !second.declarationVersionId) {
+        return { ok: false, error: "The second member must complete their own details, agreement acceptance and health screening before payment." };
+      }
+      const applicantError = validateSecondCouplesApplicant({ firstName: second.firstName, lastName: second.lastName, email: second.email,
+        payerEmail: input.email, phone: second.phone, termsAccepted: second.termsAccepted, answers: second.screeningAnswers,
+        adviceAcknowledged: second.adviceAcknowledged });
+      if (applicantError) return { ok: false, error: applicantError };
+      const { error: secondError } = await supabase.rpc("club_save_madhouse_join_coparticipant", {
+        p_join_request_id: String(request.id), p_first_name: second.firstName, p_last_name: second.lastName,
+        p_email: second.email, p_phone: second.phone, p_terms_version: publicMadhouseAgreement.version,
+        p_terms_sha256: publicMadhouseAgreement.contentSha256, p_privacy_notice_url: readMadhousePrivacyNoticeUrl(),
+        p_screening_version_id: second.screeningVersionId, p_declaration_version_id: second.declarationVersionId,
+        p_consent_attested: second.termsAccepted, p_screening_completed: second.screeningCompleted,
+        p_screening_answers: second.screeningAnswers, p_advice_acknowledged: second.adviceAcknowledged,
+      });
+      if (secondError) return { ok: false, error: secondError.code === "23505" ? "The second member’s identity is already attached to another customer. Contact Madhouse before paying." : "The second member’s details could not be saved securely. No payment was started." };
+    }
     if (publicMadhouseAgreement) {
       const agreementSha256 = createHash("sha256").update(publicMadhouseAgreement.content, "utf8").digest("hex");
       if (agreementSha256 !== publicMadhouseAgreement.contentSha256) return { ok: false, error: "The current membership agreement changed. Refresh the page and review it again." };

@@ -62,7 +62,7 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
     const currentDetailIsShared = Array.isArray(membershipDetailResults.data)
       && membershipDetailResults.data.some(item => item && typeof item === "object" && "id" in item
         && String((item as { id: unknown }).id) === current?.id
-        && (item as { shared_contract?: unknown }).shared_contract === true);
+        && ((item as { shared_contract?: unknown }).shared_contract === true || ["Couples Membership", "Family Membership"].includes(String((item as { product_name?: unknown }).product_name))));
     const [availableReceiptsResult, staffNotesResult, auditActivityResult] = customer && canManageMemberships
       ? await Promise.all([
         supabase.rpc("club_list_available_manual_membership_payment_receipts", { p_organisation_id: context.organisation.id }),
@@ -97,7 +97,7 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
     const hasExpiredActiveMembership = profile.memberships.some(item => clubMembershipHasExpiredActiveDates(item.status, item.startsAt, item.endsAt));
     const currentPresentation = current ? membershipPresentation(current.productName, products.some(product => product.id === current.productId && product.isLifetime)) : undefined;
     const safety = safetyResult.data && typeof safetyResult.data === "object" ? safetyResult.data as { ageState?: string; inductionState?: string; inductionRequired?: boolean; twentyFourHourEligible?: boolean; membershipEligible?: boolean; inductionBooking?: { id?: string; startsAt?: string; locationId?: string } | null } : undefined;
-    const household = Array.isArray(householdResult.data) ? householdResult.data as Array<{ customerId: string; displayName?: string; billingContact?: boolean; coverageRole?: "adult" | "child" | "other" }> : [];
+    const household = Array.isArray(householdResult.data) ? householdResult.data as Array<{ customerId: string; displayName?: string; billingContact?: boolean; coverageRole?: "adult" | "child" | "other"; accountLinked?: boolean; accessAllowed?: boolean | null; accessState?: string | null }> : [];
     const billingRows = Array.isArray(billingResult.data) ? billingResult.data as BillingRow[] : [];
     const goCardlessTransactions = Array.isArray(goCardlessResult.data) ? goCardlessResult.data as Array<{ id: string; amount_minor: number; currency: string; status: string; charge_date: string | null; account_key: string; reference: string; reconciliation_state: string }> : [];
     const stripeTransactions = Array.isArray(stripeResult.data) ? stripeResult.data as Array<{ id: string; amount_minor: number; currency: string; provider_status: string; event_kind: string | null; provider_account_key: string; provider_transaction_reference: string; provider_created_at: string | null; reconciliation_state: string }> : [];

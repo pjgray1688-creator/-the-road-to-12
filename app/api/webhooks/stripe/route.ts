@@ -9,6 +9,7 @@ import { existingMemberStripeEventPayload, existingMemberStripeSetupStatusEvent 
 import { retrieveExistingMemberStripePaymentMethod } from "@/lib/stripe-join-provider";
 import { isExternallyManagedStripePayment } from "@/lib/stripe-external-origin";
 import { nudgeNotificationWorker } from "@/lib/notification-nudge";
+import { queueMadhouseCoupleInvitation } from "@/lib/madhouse-couple-invitation";
 
 export const runtime = "nodejs";
 
@@ -198,6 +199,7 @@ export async function POST(request: NextRequest) {
       p_request_id: parsed.requestId,
     });
     if (fulfilmentError) throw fulfilmentError;
+    await queueMadhouseCoupleInvitation(parsed.requestId);
     const { error: financeError } = await admin.rpc("club_record_stripe_join_financial_event", {
       p_request_id: parsed.requestId,
       p_provider_event_key: event.id,

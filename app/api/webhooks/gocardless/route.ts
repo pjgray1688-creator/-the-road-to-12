@@ -5,7 +5,9 @@ import { goCardlessMandateEvent, goCardlessPaymentEvent, isGoCardlessPaymentRefe
 import { identifyGoCardlessWebhookAccount } from "@/lib/gocardless-account-webhooks";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { MADHOUSE_ORGANISATION_ID } from "@/lib/stripe-live-test";
-import { retrieveGoCardlessMandate } from "@/lib/gocardless-join-provider";
+import { retrieveGoCardlessMandate, retrieveGoCardlessPayment } from "@/lib/gocardless-join-provider";
+import { queueMadhouseCoupleInvitation } from "@/lib/madhouse-couple-invitation";
+import { verifiedGoCardlessRetryDate } from "@/lib/madhouse-joining-safety";
 
 export const runtime = "nodejs";
 
@@ -139,7 +141,7 @@ export async function POST(request: NextRequest) {
         // ledger path in either case; this never creates a provider resource.
         if (account) {
           const mandateReference = event.links?.mandate;
-          if (!mandateReference || !event.links?.customer) continue;
+          if (!mandateReference) continue;
           const mandate = await retrieveGoCardlessMandate(mandateReference, undefined, account);
           if (mandate.id !== mandateReference) throw new Error("GoCardless mandate retrieval did not match the signed event");
           const { error: coverageError } = await admin.rpc("club_reconcile_gocardless_legacy_payment_v2", {
@@ -147,6 +149,25 @@ export async function POST(request: NextRequest) {
             p_mandate_customer_reference: mandate.links?.customer ?? null,
           });
           if (coverageError) throw coverageError;
+          if (account && payment.status === "retry_scheduled") {
+            stage = "verified_retry_schedule_lookup";
+            const currentPayment = await retrieveGoCardlessPayment(payment.reference, undefined, account);
+            const currentMandateId = currentPayment.links?.mandate;
+            if (!currentMandateId) throw new Error("Verified GoCardless retry date is unavailable");
+            const retryMandate = await retrieveGoCardlessMandate(currentMandateId, undefined, account);
+            if (!verifiedGoCardlessRetryDate({
+              eventRetryScheduled: true, paymentId: payment.reference, currentPaymentId: currentPayment.id,
+              mandateId: currentMandateId, currentMandateId: retryMandate.id, mandateStatus: retryMandate.status,
+              chargeDate: currentPayment.charge_date,
+            })) {
+              throw new Error("Verified GoCardless retry date is unavailable");
+            }
+            const { error: retryError } = await admin.rpc("club_record_madhouse_gocardless_retry_schedule", {
+              p_provider_event_key: event.id, p_payment_reference: payment.reference, p_account_key: account,
+              p_mandate_reference: currentMandateId, p_scheduled_charge_date: currentPayment.charge_date,
+            });
+            if (retryError) throw retryError;
+          }
         }
         continue;
       }
@@ -176,6 +197,7 @@ export async function POST(request: NextRequest) {
             p_amount_minor: null, p_provider_reference: parsed.reference, p_occurred_at: parsed.occurredAt,
           });
           if (error) throw error;
+          await queueMadhouseCoupleInvitation(joinRequestId);
         }
       }
       if (account) {
@@ -187,6 +209,12 @@ export async function POST(request: NextRequest) {
         p_provider_event_key: event.id, p_mandate_id: mandate.reference, p_provider_status: mandate.status, p_occurred_at: mandate.occurredAt,
       });
       if (recurring.error) throw recurring.error;
+      if (account && mandate.status !== "active") {
+        const { error: retryGraceError } = await admin.rpc("club_revoke_madhouse_gocardless_retry_grace", {
+          p_account_key: account, p_mandate_reference: mandate.reference,
+        });
+        if (retryGraceError) throw retryGraceError;
+      }
     }
     return new NextResponse(null, { status: 204 });
   } catch (error) {

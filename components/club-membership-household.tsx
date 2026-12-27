@@ -2,10 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { searchMembershipHouseholdCandidatesAction, setMembershipHouseholdMemberAction, updateMembershipHouseholdRoleAction } from "@/app/club/members/actions";
 
 export type HouseholdPerson = { id: string; displayName: string; email?: string; memberReference?: string; dateOfBirth?: string };
-export type HouseholdHolder = { customerId: string; displayName: string; billingContact: boolean; coverageRole?: "adult" | "child" | "other"; email?: string; memberReference?: string; dateOfBirth?: string };
+export type HouseholdHolder = { customerId: string; displayName: string; billingContact: boolean; coverageRole?: "adult" | "child" | "other"; email?: string; memberReference?: string; dateOfBirth?: string; accountLinked?: boolean; accessAllowed?: boolean | null; accessState?: string | null };
 
 function likelyRole(dateOfBirth?: string): "adult" | "child" | "other" {
   if (!dateOfBirth) return "other";
@@ -92,7 +93,7 @@ export function ClubMembershipHousehold({ organisationId, membershipId, holders,
   return <section className="membership-household" aria-label="Household membership">
     <div className="membership-household-heading"><strong>Household members</strong><span>{holders.length} covered</span></div>
     {holders.map(holder => <div className="membership-household-person" key={holder.customerId}>
-      <div className="membership-household-person-facts"><strong>{holder.displayName}</strong><small>{holder.billingContact ? "Responsible payer" : "Covered member"}{holder.email ? ` · ${holder.email}` : " · No email on record"}{holder.dateOfBirth ? ` · DOB ${new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${holder.dateOfBirth.slice(0, 10)}T12:00:00Z`))}` : " · DOB not recorded"}{holder.memberReference ? ` · Member ${holder.memberReference}` : ""}</small></div>
+      <div className="membership-household-person-facts"><strong><Link href={`/club/members/customer/${encodeURIComponent(holder.customerId)}?org=${encodeURIComponent(organisationId)}`}>{holder.displayName}</Link></strong><small>{holder.billingContact ? "Responsible payer" : "Covered member"}{holder.email ? ` · ${holder.email}` : " · No email on record"}</small><small>{holder.accountLinked ? "R12 account linked" : "R12 account not linked"} · {holder.accessAllowed == null ? "Access status unavailable" : holder.accessAllowed ? "Access eligible" : `Access ${holder.accessState ?? "not eligible"}`}</small></div>
       {canManage ? <label className="membership-household-role">Classification<select value={roleDraft[holder.customerId] ?? holder.coverageRole ?? "other"} onChange={event => setRoleDraft(value => ({ ...value, [holder.customerId]: event.target.value as "adult" | "child" | "other" }))}><option value="adult">Adult</option><option value="child">Junior</option><option value="other">Needs review</option></select></label> : <span>{holder.coverageRole === "child" ? "Junior" : holder.coverageRole === "adult" ? "Adult" : "Needs review"}</span>}
       {canManage && roleDraft[holder.customerId] && roleDraft[holder.customerId] !== holder.coverageRole ? <button type="button" className="secondary" disabled={pending} onClick={() => updateRole(holder)}>Save classification</button> : null}
       {canManage ? <button type="button" className="secondary" disabled={pending || holder.billingContact || holders.length <= 1} title={holder.billingContact ? "The responsible payer cannot be removed before billing ownership is changed" : undefined} onClick={() => change(holder.customerId, "remove")}>Remove from household</button> : null}
