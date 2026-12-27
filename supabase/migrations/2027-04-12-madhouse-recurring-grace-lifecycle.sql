@@ -48,9 +48,10 @@ create or replace function public.club_madhouse_has_verified_previous_period_pay
       and transaction.organisation_id=allocation.organisation_id
     where allocation.organisation_id=p_organisation_id and allocation.membership_id=p_membership_id
       and allocation.reversed_at is null and allocation.coverage_end_at between p_due_at-interval '1 day' and p_due_at+interval '1 day'
-      and transaction.event_kind='payment' and not coalesce(transaction.r12_duplicate,false)
-      and ((transaction.provider_type='stripe' and transaction.provider_status='succeeded')
-        or (transaction.provider_type='gocardless' and transaction.provider_status='paid_out'))
+      and not coalesce(transaction.r12_duplicate,false)
+      and ((transaction.provider_type='stripe' and transaction.event_kind='payment' and transaction.provider_status='succeeded')
+        or (transaction.provider_type='gocardless' and transaction.provider_status='paid_out'
+          and transaction.provider_transaction_reference like 'PM%' and transaction.amount_minor>0))
   );
 $$;
 alter function public.club_madhouse_has_verified_previous_period_payment(uuid,uuid,uuid,timestamptz) owner to postgres;
@@ -78,9 +79,9 @@ language sql stable security definer set search_path=pg_catalog,public as $$
       and paid.organisation_id=allocation.organisation_id
     where allocation.organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid
       and allocation.reversed_at is null and not coalesce(paid.r12_duplicate,false)
-      and paid.event_kind='payment'
-      and ((paid.provider_type='stripe' and paid.provider_status='succeeded')
-        or (paid.provider_type='gocardless' and paid.provider_status='paid_out'))
+      and ((paid.provider_type='stripe' and paid.event_kind='payment' and paid.provider_status='succeeded')
+        or (paid.provider_type='gocardless' and paid.provider_status='paid_out'
+          and paid.provider_transaction_reference like 'PM%' and paid.amount_minor>0))
     order by allocation.organisation_id,allocation.membership_id,allocation.coverage_end_at desc,allocation.allocated_at desc
   ), eligible as (
     select latest.*,membership.product_id
@@ -122,10 +123,10 @@ language sql stable security definer set search_path=pg_catalog,public as $$
       and (transaction.membership_id is null or transaction.membership_id=eligible.membership_id)
       and transaction.amount_minor=eligible.amount_minor and transaction.currency=eligible.currency
       and not coalesce(transaction.r12_duplicate,false)
-      and transaction.event_kind in ('payment','failed_attempt')
-      and ((transaction.provider_type='stripe' and transaction.provider_status in
+      and ((transaction.provider_type='stripe' and transaction.event_kind in ('payment','failed_attempt') and transaction.provider_status in
             ('processing','requires_action','requires_payment_method','requires_confirmation','failed','payment_failed'))
-        or (transaction.provider_type='gocardless' and transaction.provider_status in
+        or (transaction.provider_type='gocardless' and transaction.provider_transaction_reference like 'PM%'
+          and transaction.amount_minor>0 and transaction.provider_status in
             ('created','pending_customer_approval','pending_submission','submitted','confirmed','failed','resubmission_requested','retry_scheduled')))
       and greatest(coalesce(transaction.charge_date::timestamp at time zone 'Europe/London','-infinity'::timestamptz),
           coalesce(transaction.provider_status_updated_at,transaction.provider_created_at,transaction.imported_at,'-infinity'::timestamptz))
@@ -168,7 +169,7 @@ grant execute on function public.club_madhouse_legacy_due_evidence(timestamptz) 
 
 create or replace function public.club_evaluate_madhouse_recurring_grace(p_as_of timestamptz default now())
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
-declare org_id uuid; a public.club_membership_billing_arrangements%rowtype; o public.club_membership_billing_obligations%rowtype;
+declare org_id uuid; o public.club_membership_billing_obligations%rowtype; refresh_customer_id uuid;
   base_expiry timestamptz; extension_expiry timestamptz; source_reference text; payment_time timestamptz;
   prior_paid boolean; review_pending boolean; made integer:=0; entered_grace integer:=0; suspended integer:=0; recovered integer:=0;
 begin
@@ -188,7 +189,7 @@ begin
   join public.club_memberships m on m.id=a.membership_id and m.organisation_id=a.organisation_id
   join public.club_products p on p.id=m.product_id and p.organisation_id=m.organisation_id
   where a.organisation_id=org_id and a.state='active' and a.collection_control='external'
-    and a.collection_status='blocked' and a.frequency='monthly' and p.billing='recurring'
+    and a.collection_status='blocked' and a.frequency='monthly' and p.kind='membership' and p.billing='recurring' and not p.is_lifetime
     and coalesce(p.duration_days,0) not in (1,7)
     and not exists(select 1 from public.club_membership_billing_obligations existing
       where existing.arrangement_id=a.id and existing.organisation_id=a.organisation_id and existing.next_due_at=a.next_due_at)
@@ -236,14 +237,16 @@ begin
     join public.club_products product on product.id=membership.product_id and product.organisation_id=membership.organisation_id
     where obligation.organisation_id=org_id and (arrangement.state='active' or obligation.arrangement_id is null) and obligation.frequency='monthly'
       and obligation.state not in ('paid','recovered','cancelled','waived')
-      and product.billing='recurring' and coalesce(product.duration_days,0) not in (1,7)
+      and product.kind='membership' and product.billing='recurring' and not product.is_lifetime and coalesce(product.duration_days,0) not in (1,7)
       and exists(select 1 from public.club_membership_legacy_payment_allocations allocation
         join public.club_provider_financial_transactions transaction on transaction.id=allocation.provider_transaction_id and transaction.organisation_id=allocation.organisation_id
         where allocation.organisation_id=obligation.organisation_id and allocation.membership_id=obligation.membership_id and allocation.reversed_at is null
           and allocation.coverage_start_at<=obligation.next_due_at+interval '1 day' and allocation.coverage_end_at>obligation.next_due_at
-          and allocation.amount_minor=obligation.amount_minor and allocation.currency=obligation.currency and transaction.event_kind='payment'
+          and allocation.amount_minor=obligation.amount_minor and allocation.currency=obligation.currency
           and not coalesce(transaction.r12_duplicate,false)
-          and ((transaction.provider_type='stripe' and transaction.provider_status='succeeded') or (transaction.provider_type='gocardless' and transaction.provider_status='paid_out')))
+          and ((transaction.provider_type='stripe' and transaction.event_kind='payment' and transaction.provider_status='succeeded')
+            or (transaction.provider_type='gocardless' and transaction.provider_status='paid_out'
+              and transaction.provider_transaction_reference like 'PM%' and transaction.amount_minor>0)))
     order by obligation.next_due_at,obligation.id for update of obligation loop
     select transaction.provider_transaction_reference,coalesce(transaction.provider_status_updated_at,o.created_at)
       into source_reference,payment_time
@@ -252,9 +255,10 @@ begin
       and allocation.organisation_id=transaction.organisation_id and allocation.membership_id=o.membership_id
       and allocation.reversed_at is null and allocation.coverage_start_at<=o.next_due_at+interval '1 day'
       and allocation.coverage_end_at>o.next_due_at and allocation.amount_minor=o.amount_minor and allocation.currency=o.currency
-    where transaction.organisation_id=org_id and transaction.event_kind='payment' and not coalesce(transaction.r12_duplicate,false)
-      and ((transaction.provider_type='stripe' and transaction.provider_status='succeeded')
-        or (transaction.provider_type='gocardless' and transaction.provider_status='paid_out'))
+    where transaction.organisation_id=org_id and not coalesce(transaction.r12_duplicate,false)
+      and ((transaction.provider_type='stripe' and transaction.event_kind='payment' and transaction.provider_status='succeeded')
+        or (transaction.provider_type='gocardless' and transaction.provider_status='paid_out'
+          and transaction.provider_transaction_reference like 'PM%' and transaction.amount_minor>0))
     order by allocation.allocated_at desc limit 1;
     insert into public.club_membership_billing_payments(organisation_id,obligation_id,amount_minor,currency,provider_reference,provider_event_key,occurred_at)
     values(org_id,o.id,o.amount_minor,o.currency,source_reference,'legacy-allocation:'||o.id::text,payment_time)
@@ -269,14 +273,13 @@ begin
     join public.club_memberships membership on membership.id=obligation.membership_id and membership.organisation_id=obligation.organisation_id
     join public.club_products product on product.id=membership.product_id and product.organisation_id=membership.organisation_id
     where obligation.organisation_id=org_id and (arrangement.state='active' or obligation.arrangement_id is null) and obligation.frequency='monthly'
-      and obligation.payment_method_family in ('recurring_card','direct_debit')
-      and product.billing='recurring' and coalesce(product.duration_days,0) not in (1,7)
+      and obligation.payment_method_family in ('recurring_card','direct_debit','cash')
+      and product.kind='membership' and product.billing='recurring' and not product.is_lifetime and coalesce(product.duration_days,0) not in (1,7)
       and obligation.next_due_at<=p_as_of and obligation.state not in ('paid','recovered','cancelled','waived')
       and not exists(select 1 from public.club_membership_shared_contracts contract
         where contract.organisation_id=obligation.organisation_id and contract.membership_id=obligation.membership_id
           and contract.imported and contract.provider_reconciliation_state='pending')
     order by obligation.next_due_at,obligation.id for update of obligation loop
-    select * into a from public.club_membership_billing_arrangements where id=o.arrangement_id and organisation_id=org_id;
     prior_paid:=public.club_madhouse_has_verified_previous_period_payment(org_id,o.membership_id,o.arrangement_id,o.next_due_at);
     select exists(select 1 from public.club_membership_legacy_payment_coverage_review review
       join public.club_provider_financial_transactions review_transaction on review_transaction.id=review.provider_transaction_id
@@ -343,6 +346,25 @@ begin
   where suspension.organisation_id=org_id and suspension.obligation_id=obligation.id
     and obligation.organisation_id=org_id and obligation.state in ('paid','recovered') and suspension.active;
   get diagnostics recovered=row_count;
+  for refresh_customer_id in
+    select distinct linked.customer_id from (
+      select customer.id as customer_id
+      from public.club_membership_billing_obligations obligation
+      join public.club_membership_holders holder on holder.organisation_id=obligation.organisation_id
+        and holder.membership_id=obligation.membership_id
+      join public.club_customers customer on customer.organisation_id=holder.organisation_id
+        and (customer.id=holder.customer_id or (customer.user_id is not null and customer.user_id=holder.user_id))
+      where obligation.organisation_id=org_id and obligation.state in ('grace','overdue','paid','recovered')
+      union
+      select contract.responsible_payer_customer_id from public.club_membership_billing_obligations obligation
+      join public.club_membership_shared_contracts contract on contract.organisation_id=obligation.organisation_id
+        and contract.membership_id=obligation.membership_id
+      where obligation.organisation_id=org_id and obligation.state in ('grace','overdue','paid','recovered')
+        and contract.responsible_payer_customer_id is not null
+    ) linked
+  loop
+    perform public.club_refresh_customer_access_projection(org_id,refresh_customer_id);
+  end loop;
   return jsonb_build_object('organisation_id',org_id,'evaluated_at',p_as_of,'obligations_materialized',made,
     'grace_active_or_refreshed',entered_grace,'suspended',suspended,'suspensions_cleared',recovered);
 end $$;
@@ -363,22 +385,23 @@ begin
     definition:=overlay(definition placing E'  grace_until timestamptz; grace_eligible boolean:=false;\n' from begin_position+1 for 0);
   end if;
   original:='select o.state into grace from public.club_membership_billing_obligations o where o.organisation_id=p_organisation_id and o.membership_id=selected.id order by o.next_due_at desc limit 1;';
-  replacement:=$q$select o.state,greatest(o.grace_expires_at,coalesce((select max(extension.new_grace_expires_at) from public.club_membership_payment_grace_extensions extension
+  replacement:=$q$select o.state,case when o.state in ('grace','overdue') then greatest(o.grace_expires_at,coalesce((select max(extension.new_grace_expires_at) from public.club_membership_payment_grace_extensions extension
       left join public.club_membership_payment_grace_extension_closures closure on closure.extension_id=extension.id
-      where extension.organisation_id=o.organisation_id and extension.obligation_id=o.id and closure.extension_id is null),o.grace_expires_at)) into grace,grace_until
+      where extension.organisation_id=o.organisation_id and extension.obligation_id=o.id and closure.extension_id is null),o.grace_expires_at)) else null end into grace,grace_until
     from public.club_membership_billing_obligations o where o.organisation_id=p_organisation_id and o.membership_id=selected.id order by o.next_due_at desc limit 1;
   select exists(select 1 from public.club_membership_billing_obligations current
     join public.club_memberships membership on membership.id=current.membership_id and membership.organisation_id=current.organisation_id
     join public.club_products product on product.id=membership.product_id and product.organisation_id=membership.organisation_id
-    where current.organisation_id=p_organisation_id and current.membership_id=selected.id and current.state='grace'
+    where current.organisation_id=p_organisation_id and current.membership_id=selected.id
+      and (current.state='grace' or (p_organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid and current.state='overdue'))
       and greatest(current.grace_expires_at,coalesce((select max(extension.new_grace_expires_at) from public.club_membership_payment_grace_extensions extension
         left join public.club_membership_payment_grace_extension_closures closure on closure.extension_id=extension.id
         where extension.organisation_id=current.organisation_id and extension.obligation_id=current.id and closure.extension_id is null),current.grace_expires_at))>now()
       and ((p_organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid and current.arrangement_id is null)
         or exists(select 1 from public.club_membership_billing_arrangements arrangement
           where arrangement.id=current.arrangement_id and arrangement.organisation_id=current.organisation_id and arrangement.state='active'))
-      and current.frequency='monthly' and current.payment_method_family in ('recurring_card','direct_debit')
-      and product.billing='recurring' and coalesce(product.duration_days,0) not in (1,7)
+      and current.frequency='monthly' and current.payment_method_family in ('recurring_card','direct_debit','cash')
+      and product.kind='membership' and product.billing='recurring' and not product.is_lifetime and coalesce(product.duration_days,0) not in (1,7)
       and not exists(select 1 from public.club_membership_shared_contracts contract where contract.organisation_id=current.organisation_id
         and contract.membership_id=current.membership_id and contract.imported and contract.provider_reconciliation_state='pending')
       and (p_organisation_id<>'fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid
@@ -388,25 +411,37 @@ begin
     definition:=replace(definition,original,replacement);
   end if;
   original:='select exists(select 1 from public.club_membership_payment_access_suspensions s join public.club_membership_billing_policies bp on bp.organisation_id=s.organisation_id and bp.access_suspension_enabled where s.organisation_id=p_organisation_id and s.membership_id=selected.id and s.active) into suspended;';
-  replacement:='select exists(select 1 from public.club_membership_payment_access_suspensions s join public.club_membership_billing_policies bp on bp.organisation_id=s.organisation_id and bp.access_suspension_enabled where s.organisation_id=p_organisation_id and s.membership_id=selected.id and s.active) or (p_organisation_id=''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid and exists(select 1 from public.club_membership_billing_obligations overdue join public.club_membership_billing_policies bp on bp.organisation_id=overdue.organisation_id and bp.access_suspension_enabled where overdue.organisation_id=p_organisation_id and overdue.membership_id=selected.id and overdue.state=''overdue'')) into suspended;';
+  replacement:=$q$select (
+    exists(select 1 from public.club_membership_payment_access_suspensions s join public.club_membership_billing_policies bp on bp.organisation_id=s.organisation_id and bp.access_suspension_enabled where s.organisation_id=p_organisation_id and s.membership_id=selected.id and s.active)
+    or (p_organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid and exists(select 1 from public.club_membership_billing_obligations overdue join public.club_membership_billing_policies bp on bp.organisation_id=overdue.organisation_id and bp.access_suspension_enabled where overdue.organisation_id=p_organisation_id and overdue.membership_id=selected.id and overdue.state='overdue'))
+  ) and not (p_organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid and exists(
+    select 1 from public.club_membership_billing_obligations current
+    join public.club_memberships membership on membership.id=current.membership_id and membership.organisation_id=current.organisation_id
+    join public.club_products product on product.id=membership.product_id and product.organisation_id=membership.organisation_id
+    where current.organisation_id=p_organisation_id and current.membership_id=selected.id and current.state in ('grace','overdue')
+      and greatest(current.grace_expires_at,coalesce((select max(extension.new_grace_expires_at) from public.club_membership_payment_grace_extensions extension
+        left join public.club_membership_payment_grace_extension_closures closure on closure.extension_id=extension.id
+        where extension.organisation_id=current.organisation_id and extension.obligation_id=current.id and closure.extension_id is null),current.grace_expires_at))>now()
+      and public.club_madhouse_has_verified_previous_period_payment(p_organisation_id,current.membership_id,current.arrangement_id,current.next_due_at)
+  )) into suspended;$q$;
   if position(replacement in definition)=0 then
     if position(original in definition)=0 then raise exception 'Projection suspension lookup changed; refusing unsafe access patch'; end if;
     definition:=replace(definition,original,replacement);
   end if;
-  original:='(candidate.id is null or not exists(select 1 from public.club_membership_payment_access_suspensions s where s.organisation_id=p_organisation_id and s.membership_id=candidate.id and s.active)) desc,';
+  original:='(candidate.id is null or not exists(select 1 from public.club_membership_payment_access_suspensions s where s.organisation_id=p_organisation_id and s.membership_id=candidate.id and s.active))) desc,';
   replacement:='(candidate.id is null or (not exists(select 1 from public.club_membership_payment_access_suspensions s where s.organisation_id=p_organisation_id and s.membership_id=candidate.id and s.active) and (p_organisation_id<>''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid or not exists(select 1 from public.club_membership_billing_obligations overdue where overdue.organisation_id=p_organisation_id and overdue.membership_id=candidate.id and overdue.state=''overdue'')))) desc,';
   if position(replacement in definition)=0 then
     if position(original in definition)=0 then raise exception 'Projection membership priority changed; refusing unsafe access patch'; end if;
     definition:=replace(definition,original,replacement);
   end if;
   original:='elsif selected.ends_at is not null and selected.ends_at<=now() then state:=''expired''; why:=''membership_expired'';';
-  replacement:='elsif selected.ends_at is not null and selected.ends_at<=now() and not grace_eligible then state:=''expired''; why:=''membership_expired'';';
+  replacement:='elsif (grace_until is not null and grace_until<=now()) or (selected.ends_at is not null and selected.ends_at<=now() and not grace_eligible) then state:=''expired''; why:=''membership_expired'';';
   if position(replacement in definition)=0 then
     if position(original in definition)=0 then raise exception 'Projection expiry branch changed; refusing unsafe access patch'; end if;
     definition:=replace(definition,original,replacement);
   end if;
   original:='values(p_organisation_id,p_customer_id,selected.id,allowed,state,why,selected.starts_at,selected.ends_at,grace,selected.scope,coalesce(selected.location_ids,''{}''),selected.source,now())';
-  replacement:='values(p_organisation_id,p_customer_id,selected.id,allowed,state,why,selected.starts_at,case when grace_eligible and selected.ends_at is not null then greatest(selected.ends_at,grace_until) else selected.ends_at end,grace,selected.scope,coalesce(selected.location_ids,''{}''),selected.source,now())';
+  replacement:='values(p_organisation_id,p_customer_id,selected.id,allowed,state,why,selected.starts_at,coalesce(grace_until,selected.ends_at),grace,selected.scope,coalesce(selected.location_ids,''{}''),selected.source,now())';
   if position(replacement in definition)=0 then
     if position(original in definition)=0 then raise exception 'Projection validity write changed; refusing unsafe access patch'; end if;
     definition:=replace(definition,original,replacement);
@@ -416,19 +451,29 @@ end;
 $projection_patch$;
 
 do $postflight$
-declare definition text; org_id uuid;
+declare definition text; evaluator_definition text; org_id uuid; method_name text; baseline timestamptz:=timestamptz '2026-12-27 12:00:00+00';
 begin
   select id into strict org_id from public.club_organisations where slug='madhouse-gym';
   select pg_get_functiondef('public.club_refresh_customer_access_projection(uuid,uuid)'::regprocedure) into definition;
   if position('grace_eligible' in definition)=0 or position('club_madhouse_has_verified_previous_period_payment' in definition)=0
-    or position('staff_locations' in definition)=0 or position('is_active_staff' in definition)=0 then
-    raise exception 'Grace access proof was not installed';
+    or position('staff_locations' in definition)=0 or position('is_active_staff' in definition)=0
+    or position('selected.source=''active_staff''' in definition)=0
+    or position('club_membership_shared_contracts' in definition)=0 then
+    raise exception 'Grace access proof or staff/shared-membership projection preservation failed';
+  end if;
+  select pg_get_functiondef('public.club_evaluate_madhouse_recurring_grace(timestamptz)'::regprocedure) into evaluator_definition;
+  if position('legacy-allocation:' in evaluator_definition)=0 or position('club_refresh_customer_access_projection' in evaluator_definition)=0
+    or position('product.kind=''membership''' in evaluator_definition)=0 or position('duration_days' in evaluator_definition)=0 then
+    raise exception 'Legacy recovery, access refresh, or pass exclusion postflight failed';
   end if;
   if has_function_privilege('anon','public.club_evaluate_madhouse_recurring_grace(timestamptz)','execute') then
     raise exception 'Service-only grace evaluator is exposed publicly';
   end if;
-  if public.club_membership_grace_expires_at(org_id,'recurring_card',timestamptz '2026-12-27 12:00:00+00')
-    is distinct from timestamptz '2027-01-03 12:00:00+00' then raise exception 'Madhouse grace duration is not seven calendar days'; end if;
+  foreach method_name in array array['recurring_card','direct_debit','cash'] loop
+    if public.club_membership_grace_expires_at(org_id,method_name,baseline) is distinct from baseline+interval '7 days' then
+      raise exception 'Madhouse seven-day grace policy failed for %',method_name;
+    end if;
+  end loop;
 end;
 $postflight$;
 commit;
