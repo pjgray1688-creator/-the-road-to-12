@@ -44,11 +44,12 @@ const reason: Record<string, string> = {
 const ageLabel: Record<string, string> = { adult: "18 or over", under_18: "Under 18", under_16: "Under 16", missing_date_of_birth: "Date of birth missing", date_of_birth_conflict: "Date of birth conflict" };
 const inductionLabel: Record<string, string> = { not_required: "Not required", complete: "Complete", due: "Due within grace", booked: "Booked", overdue: "Overdue" };
 
-export function ClubAccessConsole({ organisationId, locations, customers, initialLocationId }: {
+export function ClubAccessConsole({ organisationId, locations, customers, initialLocationId, showAgeEligibility = true }: {
   organisationId: string;
   locations: Array<{ id: string; name: string; active: boolean }>;
   customers: Array<{ id: string; displayName: string; email?: string; phone?: string }>;
   initialLocationId?: string;
+  showAgeEligibility?: boolean;
 }) {
   const active = locations.filter((location) => location.active);
   const [locationId, setLocationId] = useState(active.find(location => location.id === initialLocationId)?.id ?? active[0]?.id ?? "");
@@ -86,7 +87,7 @@ export function ClubAccessConsole({ organisationId, locations, customers, initia
       <h3>{decision.allowed ? "ALLOW" : "DENY"}</h3>
       <strong>{decision.member?.displayName ?? "Unknown credential"}</strong>
       <p>{reason[decision.reason ?? ""] ?? "Access unavailable"}</p>
-      {decision.ageState ? <small>Age status: {ageLabel[decision.ageState] ?? "Review required"} · 24-hour access: {decision.twentyFourHourEligible ? "Eligible" : "Not eligible"}</small> : null}
+      {showAgeEligibility && decision.ageState ? <small>Age status: {ageLabel[decision.ageState] ?? "Review required"} · 24-hour access: {decision.twentyFourHourEligible ? "Eligible" : "Not eligible"}</small> : null}
       {decision.inductionRequired ? <small>Induction: {inductionLabel[decision.inductionState ?? ""] ?? "Review required"}</small> : null}
       {decision.membership ? <small>{decision.accessState?.replaceAll("_", " ")}{decision.membership.endsAt ? ` · Ends ${new Date(decision.membership.endsAt).toLocaleDateString("en-GB")}` : ""}{decision.membership.source === "legacy_import" ? " · Migrated membership" : ""}</small> : null}
       {decision.allowed ? <small>{decision.attendanceRecorded ? "Arrival recorded" : "Repeat scan recorded without a duplicate arrival"} · {decision.locationMode === "DOOR_CONTROLLED" && decision.unlockPermitted ? "Door unlock permitted" : "Check-in only — no automated unlock"}</small> : null}

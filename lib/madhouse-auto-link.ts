@@ -6,7 +6,15 @@ type AuthIdentity = { email_confirmed_at?: string | null };
 
 /** Preserve invitation redemption/audit before the Member Area redirect. */
 export function memberLinkReturnTo(next: string, state: unknown) {
+  const joiningDestination = () => {
+    try {
+      const destination = new URL(next, "https://app.r12.live");
+      return destination.origin === "https://app.r12.live"
+        && (destination.pathname === "/join" || destination.pathname.startsWith("/join/"));
+    } catch { return false; }
+  };
   if (state === "link_failed") {
+    if (joiningDestination()) return next;
     try {
       const destination = new URL(next, "https://app.r12.live");
       if (destination.origin === "https://app.r12.live" && destination.pathname === "/member-hub/activate") return next;
@@ -14,6 +22,7 @@ export function memberLinkReturnTo(next: string, state: unknown) {
     return "/member-hub?membershipLinkIssue=1";
   }
   if (state !== "linked") return next;
+  if (joiningDestination()) return next;
   try {
     const destination = new URL(next, "https://app.r12.live");
     if (destination.origin === "https://app.r12.live" && destination.pathname === "/member-hub/activate") return next;

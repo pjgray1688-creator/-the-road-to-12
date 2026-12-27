@@ -4,17 +4,14 @@ Gym-entry PINs accepted by the gateway are exactly six numeric digits. The
 R12 access decision remains authoritative; existing QR credentials use their
 separate opaque-token format. Shared Club station sign-in PINs are unrelated.
 
-R12 now has a direct authenticated verification endpoint at
-`GET /api/club/access/akuvox/{R12_DEVICE_UUID}?pin={PINCode}`. It uses the
-registered device secret in HTTP Basic authentication, calls the existing
-authoritative `club_device_access_decision` RPC and returns only Akuvox's
-`isvalid` response. The existing local HTTPS gateway remains a separate
-fallback path and is not required for normal online verification.
-
-The direct endpoint emits no-store responses and does not log request data.
-Because the A02 protocol places `{PINCode}` in the request URL, do not
-commission it until installed-firmware HTTPS/certificate validation and
-Vercel request-log query redaction are confirmed.
+Use the local HTTPS gateway as the A02S's normal verification destination.
+Do not configure the direct Vercel `GET /api/club/access/akuvox/...` route
+with permanent member PINs: the PIN is part of the URL, and platform request
+logs may retain query parameters. The gateway accepts that device-local GET,
+keeps request logging disabled, and forwards the credential to R12 in an
+authenticated HTTPS POST JSON body. The shared R12 decision RPC remains the
+online authority. If R12/network is unreachable, the gateway uses only its
+encrypted, previously authorized cache, capped at 24 hours.
 
 ## Trust boundaries
 
@@ -22,10 +19,13 @@ Vercel request-log query redaction are confirmed.
   that logs query strings. Akuvox sends its PIN in a URL query parameter, so
   URL/access logging must remain disabled on the gateway, reverse proxy,
   firewall and monitoring path.
-- HTTPS is mandatory. The gateway refuses to start without a certificate and
-  private key. Do not turn off TLS certificate verification on the keypad.
-  Akuvox's published examples show HTTP URLs; HTTPS support and certificate
-  validation on the installed A02S/firmware must be confirmed before use.
+- HTTPS is mandatory on both hops. The gateway refuses to start without a
+  certificate and private key and uses normal Node TLS verification upstream.
+  Do not turn off TLS certificate verification on the keypad. Before changing
+  the A02S, confirm it accepts the gateway certificate chain, hostname and
+  protocol on the installed firmware. If it cannot validate a trusted HTTPS
+  certificate, stop and keep the existing access mode; do not downgrade to
+  HTTP or install a certificate-validation bypass.
 - Configure exact keypad source IPv4 addresses at the gateway and firewall,
   plus the configured device ID and Basic Authorization credentials. The
   exact source-IP check is an additional control, not a substitute for TLS or
@@ -55,7 +55,7 @@ never commit a populated env file:
 | Variable | Purpose |
 | --- | --- |
 | `AKUVOX_TLS_CERT_FILE` / `AKUVOX_TLS_KEY_FILE` | TLS server certificate/key; certificate must be trusted by the keypad |
-| `AKUVOX_BASIC_USERNAME` / `AKUVOX_BASIC_PASSWORD` | Unique high-entropy Basic credentials configured on the keypad |
+| `AKUVOX_BASIC_USERNAME` / `AKUVOX_BASIC_PASSWORD` | Existing protected local-gateway Basic credentials configured on the keypad; reuse, do not rotate or print them |
 | `AKUVOX_ALLOWED_SOURCE_IPS` | Comma-separated exact static keypad IPv4 addresses |
 | `AKUVOX_DEVICE_ID` | Exact hardware identifier emitted by the keypad as `{DeviceID}`; pinned in gateway configuration |
 | `R12_DEVICE_ID` | UUID of the pre-registered Rotherham row in `club_access_devices` |
@@ -64,14 +64,12 @@ never commit a populated env file:
 
 The Akuvox hardware identifier and R12 device UUID are separate values. Set
 `AKUVOX_DEVICE_ID` to the exact identifier the installed keypad sends in
-`{DeviceID}` (confirm it with the installer/device configuration), and set
-`R12_DEVICE_ID` to the UUID returned by R12 provisioning. The gateway accepts
-only an exact match to its configured hardware identifier and always forwards
-the separately configured R12 UUID; the request cannot select an R12 device.
-The Club Locations page provisions this exact Rotherham row for an active Madhouse
-owner/gym admin, initially disabled. It returns the 32-byte random device
-secret once; the database stores only its SHA-256 digest. The secret is not
-recoverable after closing the one-time display. The keyring/service-role
+`{DeviceID}` (read the existing device configuration), and `R12_DEVICE_ID` to
+the existing Rotherham registration UUID. The gateway accepts only an exact
+match to its configured hardware identifier and forwards only that configured
+R12 UUID. Reuse the current device secret from the protected gateway host; the
+database stores only its SHA-256 digest and cannot return it. Do not provision
+or rotate a device to recover a missing secret. The keyring/service-role
 credential must never be installed on the keypad or gateway.
 
 ## Run and configure
@@ -82,14 +80,43 @@ Use a supported maintained Node.js LTS runtime. Start with:
 npx tsx gateway/akuvox-a02/gateway.ts
 ```
 
-For unattended operation, install it as a system service on an always-on
-on-premises host: start automatically at boot, restart automatically after
-failure, run as a dedicated unprivileged account, and monitor process/host
-health without request logging. Protect the environment file and TLS key with
-owner-only filesystem permissions. The host, switch and router must stay
-powered and network-connected while the gym is unattended; a UPS is
-recommended for the gateway/network equipment. Do not run this in a staff
-browser, temporary laptop session, or an internet-facing Vercel Function.
+For unattended operation, run this on an always-on dedicated on-premises
+gateway (small fanless PC or supported single-board computer), not the staff
+laptop. Start it as a system service at boot, restart after failure, run as a
+dedicated unprivileged account, and monitor process/host health without
+request logging. Protect the environment file and TLS key with owner-only
+permissions. Reserve a static LAN address for the gateway; allow inbound
+TCP/8443 only from keypad `192.168.1.161`; allow outbound TCP/443 only to
+`app.r12.live`. Do not create a router/WAN port forward. Keep the gateway,
+switch and router powered; a UPS is recommended.
+
+### A02S commissioning values and route
+
+The last confirmed firmware, `101.30.11.21`, is above Akuvox's documented
+A01/A02 remote-verification minimum `101.30.10.128`. That confirms feature
+availability, not HTTPS certificate acceptance on this particular unit.
+Akuvox documents one HTTP command/URL field for customized third-party
+verification and does not document a secondary verification URL or automatic
+endpoint failover. Alternate DNS servers are DNS resolver fallback, not
+verification-server failover. Keep one stable gateway address and rely on its
+online R12 POST plus its bounded offline cache. A gateway host/power failure
+still denies access; UPS and service restart reduce that risk.
+
+After reserving an unused gateway LAN address and assigning its DNS name,
+configure **Access Control → Relay → Third Party Integration** for customized
+PIN remote verification, with the existing local Basic authorization values
+and this URL template (substitute the gateway's real reserved hostname):
+
+```text
+https://<rotherham-gateway-lan-name>:8443/akuvox/a02/pin?pin={PINCode}&deviceId={DeviceID}&time={Time}
+```
+
+Configure `{DeviceID}` exactly as the existing keypad reports it and as
+`AKUVOX_DEVICE_ID`; it is not the R12 device UUID. Keep the keypad at
+`192.168.1.161` and router `192.168.1.1`. Do not assume an address for the
+gateway: first check DHCP reservations and confirm a free address with the
+site network administrator. Never place a PIN, password or device secret in
+the URL template itself.
 
 ### Owner/admin provisioning procedure
 
@@ -102,21 +129,20 @@ browser, temporary laptop session, or an internet-facing Vercel Function.
 3. Sign in to Club as an active Madhouse owner or gym admin. Open Management →
    Venues & Settings (`/club/locations`) for the Madhouse organisation.
 4. In **Akuvox gateway**, verify the displayed venue is Rotherham and inspect
-   its current access mode. Choose **Register disabled gateway**. Record its
-   returned UUID as `R12_DEVICE_ID`. Separately obtain the exact `{DeviceID}`
-   value emitted by the physical keypad and configure that as `AKUVOX_DEVICE_ID`.
-   These values need not match; do not guess or derive one from the other.
-5. Copy the generated gateway secret immediately into the gateway host's
-   protected environment. It is displayed once. The database holds only its
-   digest; if the response is lost, resubmit the same form while it remains
-   open to rotate the still-disabled record's secret. Never send the secret to
+   the existing registration without submitting any register/rotate action.
+   Reuse its existing UUID as `R12_DEVICE_ID`. Separately read the keypad's
+   existing `{DeviceID}` value as `AKUVOX_DEVICE_ID`; do not guess or derive
+   one from the other.
+5. Reuse the existing R12 device secret already held by the protected gateway
+   configuration. It cannot be recovered from the database digest. If the
+   existing secret is unavailable, stop and request an approved recovery plan;
+   do not provision, rotate or generate credentials. Never send the secret to
    the installer or enter it into the keypad.
-6. Keep the database device status disabled until the gateway is installed,
-   TLS/network checks pass, and a controlled test is ready. An owner/admin can
-   enable it for decision testing only while Rotherham is explicitly
-   `CHECKIN_ONLY`; the secure RPC rejects activation in `DOOR_CONTROLLED` mode.
-   In Check-in only mode R12 returns `unlockPermitted: false`, so the gateway
-   responds deny to the keypad even for an otherwise eligible member.
+6. Leave the database device status and physical access mode unchanged. Do
+   not configure the Vercel GET URL. With the current disabled/check-in-only
+   state, R12 must deny unlocks; use this only to verify denial and safe
+   transport without operating the relay. Any status or mode change requires
+   separate approval.
 7. After separate physical commissioning and approval, an owner/admin may use
    the existing `club_set_location_access_mode(organisation_id, location_id,
    'DOOR_CONTROLLED')` RPC to change the existing venue setting. No code in
@@ -139,6 +165,35 @@ that a detected physical closure can relock before the Hold Delay expires.
 The installer must verify relay mode, door sensor, relock behaviour, output
 polarity and the maglock connection. No website timer can hold or release the
 physical lock.
+
+### On-site verification checklist (no relay operation)
+
+1. Read back firmware, network address and current access mode; confirm the
+   saved URL before any change.
+2. On the gateway, check the certificate chain, matching DNS hostname, TLS
+   handshake and system clock. On A02S, confirm HTTPS loads with verification
+   enabled. If certificate validation details cannot be established, stop.
+3. Start the gateway service and confirm only its startup health line appears;
+   confirm request/access logging is disabled in the service manager, host,
+   reverse proxy (none should be installed), firewall and monitoring agent.
+4. While the device remains disabled or the venue remains `CHECKIN_ONLY`, send
+   a deliberately invalid six-digit PIN from the keypad. Expect deny. Confirm
+   logs contain no PIN, URL query, Authorization header, R12 POST body or
+   response credential.
+5. If an owner-approved decision test is authorised, use one existing staff
+   member's own credential on the protected LAN and confirm the gateway sends
+   an HTTPS POST to R12. With `CHECKIN_ONLY`, expect deny and verify no relay
+   operation. Never copy the PIN into Vercel, a browser address bar, tickets
+   or logs.
+6. Isolate gateway outbound internet only. An uncached PIN must deny. A
+   previously online-authorized PIN may be accepted only within its original
+   membership dates and access hours and for at most 24 hours after last
+   online authorization. Verify the cache is encrypted and mode `0600`, then
+   restore networking and confirm online decisions resume. Do not test with a
+   real unlock.
+7. Restore saved settings and confirm physical access mode and relay state are
+   unchanged. Written approval and an installer-led relay test are required
+   before production activation.
 
 ## Network and power failure behaviour
 

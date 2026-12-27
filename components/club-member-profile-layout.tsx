@@ -65,7 +65,9 @@ export function ClubMemberProfileLayout({ organisationId, organisationSlug, memb
 }) {
   const access = safetyUnavailable ? "unavailable" : profile.access?.state ?? "unavailable";
   const benefits = uniqueMemberEntitlements(profile.entitlements);
-  const accessAge = ({ under_18: "Under 18 · no 24-hour access", under_16: "Under 16 · restricted access", missing_date_of_birth: "Date of birth needs review", date_of_birth_conflict: "Date of birth conflict · review required" } as Record<string, string>)[safety?.ageState ?? ""];
+  const accessAge = organisationSlug === "glow-zone"
+    ? ({ under_18: "Under 18 · no 24-hour access", under_16: "Under 16 · restricted access", missing_date_of_birth: "Date of birth needs review", date_of_birth_conflict: "Date of birth conflict · review required" } as Record<string, string>)[safety?.ageState ?? ""]
+    : undefined;
   const inductionStatus = safety?.inductionRequired ? (safety.inductionState === "complete" ? "Complete" : safety.inductionState === "overdue" ? "Overdue" : safety.inductionState === "due" ? "Due · within grace" : safety.inductionState === "booked" ? "Booked" : "Required") : "Not required";
   const currentDetail = current ? membershipDetails.get(current.id) : undefined;
   const timelineEntries: MemberTimelineEntry[] = auditActivity
@@ -102,7 +104,7 @@ export function ClubMemberProfileLayout({ organisationId, organisationSlug, memb
       </dl>
       <div className={styles.access}>
         <div><span className="eyebrow">CURRENT ACCESS</span><strong data-state={access}>{safetyUnavailable ? "Eligibility not verified" : access === "active" ? "Access active" : access === "needs_attention" ? "Needs attention" : "Unavailable"}</strong>{safetyUnavailable ? <small>Access safety checks could not be loaded.</small> : profile.access?.reason ? <small>{accessReason(profile.access.reason)}</small> : null}</div>
-        <div className={styles.accessFacts}>{safetyUnavailable ? <span>Age and induction eligibility could not be checked</span> : null}{accessAge ? <span>{accessAge}</span> : null}{(safety?.ageState === "missing_date_of_birth" || safety?.ageState === "date_of_birth_conflict") && editableProfile ? <span><Link href="#member-profile-details">Review date of birth in Edit details</Link></span> : null}{safety?.inductionRequired ? <span>Induction · {inductionStatus}</span> : null}{safety?.twentyFourHourEligible === false ? <span>24-hour access · not eligible or needs review</span> : null}{profile.access?.policy === "locations" ? <span>{locationsSummary || "Selected locations"}</span> : null}</div>
+        <div className={styles.accessFacts}>{safetyUnavailable ? <span>{organisationSlug === "glow-zone" ? "Age and induction eligibility" : "Induction eligibility"} could not be checked</span> : null}{accessAge ? <span>{accessAge}</span> : null}{organisationSlug === "glow-zone" && (safety?.ageState === "missing_date_of_birth" || safety?.ageState === "date_of_birth_conflict") && editableProfile ? <span><Link href="#member-profile-details">Review date of birth in Edit details</Link></span> : null}{safety?.inductionRequired ? <span>Induction · {inductionStatus}</span> : null}{safety?.twentyFourHourEligible === false ? <span>24-hour access · not eligible or needs review</span> : null}{profile.access?.policy === "locations" ? <span>{locationsSummary || "Selected locations"}</span> : null}</div>
       </div>
       {customerId && canViewAccessCredentials ? <ClubMemberAccessCredentials organisationId={organisationId} customerId={customerId} /> : null}
       {benefits.length ? <div className={styles.benefits}><span className="eyebrow">OTHER BENEFITS</span><div>{benefits.map(item => <span key={item.id}>{entitlementLabel(item.entitlementKey)}{item.allowance ? ` · ${item.allowance.quantity} per ${item.allowance.period}` : ""}{item.discount ? ` · ${item.discount.percent}% discount` : ""}</span>)}</div></div> : null}

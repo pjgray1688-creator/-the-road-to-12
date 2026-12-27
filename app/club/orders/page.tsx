@@ -9,13 +9,13 @@ import { serverSupabase } from "@/lib/supabase-server";
 import { adminSupabase } from "@/lib/supabase-admin";
 
 export const dynamic="force-dynamic";
-export default async function ClubManagementOrdersPage({searchParams}:{searchParams?:Promise<{org?:string;member?:string;customer?:string}>}){
+export default async function ClubManagementOrdersPage({searchParams}:{searchParams?:Promise<{org?:string;member?:string;customer?:string;location?:string}>}){
   const client=await serverSupabase();const {data:{user}}=await client.auth.getUser();if(!user)redirect("/account?app=club&mode=signIn");
   const params=await searchParams;const context=await resolveClubOrganisationContext(client,user.id,params?.org);
   if(!context||!(await context.repository.hasCapability(context.organisation.id,user.id,"finance.manage")))return <AppShell className="module-page club-page"><PageHeader title="Orders &amp; external payments"/><EmptyState title="Management access required">Customer order management is limited to authorised finance managers.</EmptyState><AppNav/></AppShell>;
   const [locationsResult,ordersResult,accountsResult]=await Promise.all([
     context.repository.listLocations(context.organisation.id),
-    client.rpc("club_management_list_orders_secure",{p_organisation_id:context.organisation.id,p_search:null,p_status:null,p_location_id:null,p_limit:100}),
+    client.rpc("club_management_list_orders_secure",{p_organisation_id:context.organisation.id,p_search:null,p_status:null,p_location_id:params?.location??null,p_limit:250}),
     client.rpc("club_management_list_payment_accounts_secure",{p_organisation_id:context.organisation.id}),
   ]);
   const {data:attemptRows}=await adminSupabase().from("club_payment_attempts").select("order_id")

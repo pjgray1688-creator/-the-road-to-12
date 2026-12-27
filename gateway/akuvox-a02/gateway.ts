@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isIPv4, type AddressInfo } from "node:net";
 import { akuvoxA02Response } from "../../lib/akuvox-a02-response";
+import { AkuvoxOfflineAuthorizationCache, type OfflineAccessPolicy } from "./offline-cache";
 
 const UPSTREAM = "https://app.r12.live/api/club/access/decision";
 const DENY = JSON.stringify({ isvalid: false });
@@ -28,12 +29,14 @@ type Config = {
   rateLimit?: number;
   tlsCertificate?: Buffer;
   tlsPrivateKey?: Buffer;
+  offlineCache?: AkuvoxOfflineAuthorizationCache;
 };
 
 type DecisionPayload = {
   allowed?: unknown;
   decision?: unknown;
   unlockPermitted?: unknown;
+  offlineAuthorization?: OfflineAccessPolicy;
 };
 
 function secureEqual(left: string, right: string): boolean {
@@ -126,12 +129,23 @@ export function createAkuvoxA02Handler(config: Config) {
         cache: "no-store",
         signal: abort.signal,
       });
-      if (!response.ok) return { status: 200, body: DENY };
+      if (!response.ok) {
+        if (response.status >= 500 && config.offlineCache?.authorize(pinFingerprint, instant)) {
+          recentPins.set(pinFingerprint, instant + 10_000);
+          return { status: 200, body: akuvoxA02Response({ allowed: true, decision: "allow", unlockPermitted: true }) };
+        }
+        config.offlineCache?.forget(pinFingerprint);
+        return { status: 200, body: DENY };
+      }
       const decision = await response.json() as DecisionPayload;
       const isvalid = decision.allowed === true
         && decision.decision === "allow"
         && decision.unlockPermitted === true;
-      if (isvalid) recentPins.set(pinFingerprint, instant + 10_000);
+      if (isvalid) {
+        recentPins.set(pinFingerprint, instant + 10_000);
+        if (decision.offlineAuthorization) config.offlineCache?.remember(pinFingerprint, decision.offlineAuthorization, instant);
+        else config.offlineCache?.forget(pinFingerprint);
+      } else config.offlineCache?.forget(pinFingerprint);
       return {
         status: 200,
         body: akuvoxA02Response({
@@ -141,6 +155,10 @@ export function createAkuvoxA02Handler(config: Config) {
         }),
       };
     } catch {
+      if (config.offlineCache?.authorize(pinFingerprint, instant)) {
+        recentPins.set(pinFingerprint, instant + 10_000);
+        return { status: 200, body: akuvoxA02Response({ allowed: true, decision: "allow", unlockPermitted: true }) };
+      }
       // Do not log the incoming URL, PIN, Authorization value, or upstream
       // request. The keypad receives a deterministic deny on any failure.
       return { status: 200, body: DENY };
@@ -181,6 +199,9 @@ function loadConfig(): Config {
     basicUsername: username,
     basicPassword: password,
     allowedIps,
+    offlineCache: process.env.AKUVOX_OFFLINE_CACHE_FILE?.trim()
+      ? new AkuvoxOfflineAuthorizationCache(process.env.AKUVOX_OFFLINE_CACHE_FILE.trim(), required("R12_DEVICE_ID"), deviceSecret)
+      : undefined,
     // Read key/cert at startup so bad/missing TLS material fails closed.
     tlsCertificate: readFileSync(certPath),
     tlsPrivateKey: readFileSync(keyPath),

@@ -46,6 +46,8 @@ test("a newly linked account lands in Member Area with one brief confirmation wh
   assert.equal(memberLinkReturnTo("/member-hub", "already_linked"), "/member-hub");
   const activationReturn = "/member-hub/activate?invitation=d7d19286-9eec-4bb5-b7bf-1df5df2ebc09#token=" + "a".repeat(64);
   assert.equal(memberLinkReturnTo(activationReturn, "linked"), activationReturn);
+  assert.equal(memberLinkReturnTo("/join/madhouse-gym?stage=payment", "linked"), "/join/madhouse-gym?stage=payment");
+  assert.equal(memberLinkReturnTo("/join/madhouse-gym?stage=payment", "link_failed"), "/join/madhouse-gym?stage=payment");
   assert.match(readFileSync(`${root}/components/member-activation-claim.tsx`, "utf8"), /window\.location\.replace\("\/member-hub\?membershipLinked=1"\)/);
   assert.match(readFileSync(`${root}/components/member-hub.tsx`, "utf8"), /MemberLinkedNotice/);
 });
