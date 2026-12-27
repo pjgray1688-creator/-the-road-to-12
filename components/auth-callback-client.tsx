@@ -6,12 +6,13 @@ import { AuthBrand } from "@/components/auth-brand";
 import { authReturnUrlWithoutCredentials, exchangeAuthCodeSession } from "@/lib/auth-url-session";
 import { authRedirectSupabase } from "@/lib/supabase-browser";
 import { autoLinkVerifiedMadhouseMember, memberLinkReturnTo } from "@/lib/madhouse-auto-link";
-import { authAccountHref, authApps, nativeContinuationUrl, type AuthApp } from "@/lib/auth-app";
+import { authAccountHref, authAppDisplayName, nativeContinuationUrl, type AuthApp } from "@/lib/auth-app";
 
 type CallbackUser = { id: string; email_confirmed_at?: string | null; user_metadata?: Record<string, unknown> | null };
 type CallbackResult = { ok: boolean; user: CallbackUser | null; client: ReturnType<typeof authRedirectSupabase> | null };
 
 export function AuthCallbackClient({ app, next, oauth = false, providerError }: { app: AuthApp; next: string; oauth?: boolean; providerError?: string }) {
+  const displayName = authAppDisplayName(app, next);
   const [message, setMessage] = useState(providerError ?? (oauth ? "Signing you in securely…" : "Verifying your email securely…"));
   const [verified, setVerified] = useState(false);
   const exchangeAttemptRef = useRef<Promise<CallbackResult> | null>(null);
@@ -84,11 +85,11 @@ export function AuthCallbackClient({ app, next, oauth = false, providerError }: 
       setVerified(true);
       setMessage(membershipLinkState === "link_failed"
         ? "Your R12 account is verified, but we couldn’t confirm the Madhouse membership link. Continue to the Member Area to retry; if your membership is still missing, contact Madhouse support."
-        : `Your email is verified. Continue to ${authApps[app].name}.`);
+        : `Your email is verified. Continue to ${displayName}.`);
       redirectTimer = window.setTimeout(() => window.location.replace(destination), 900);
     });
     return () => { active = false; if (redirectTimer) window.clearTimeout(redirectTimer); };
   }, [app, next, oauth, providerError]);
 
-  return <main className={`legal-page account-page auth-page verification-page auth-product-page auth-product-page-${app}`}><AuthBrand app={app} /><h1>{verified ? oauth ? "You're signed in" : "Email verified" : oauth ? "Signing you in" : "Verifying your email"}</h1><p className="verification-copy" role="status">{message}</p>{verified ? <><Link className="primary" href={next}>Continue on the web</Link><a className="secondary" href={nativeContinuationUrl(app)}>Open {authApps[app].name}</a></> : <Link className="verification-back" href={authAccountHref(app, "signIn", next)}>Continue to sign in</Link>}</main>;
+  return <main className={`legal-page account-page auth-page verification-page auth-product-page auth-product-page-${app}`}><AuthBrand app={app} label={displayName} /><h1>{verified ? oauth ? "You're signed in" : "Email verified" : oauth ? "Signing you in" : "Verifying your email"}</h1><p className="verification-copy" role="status">{message}</p>{verified ? <><Link className="primary" href={next}>Continue on the web</Link><a className="secondary" href={nativeContinuationUrl(app)}>Open {displayName}</a></> : <Link className="verification-back" href={authAccountHref(app, "signIn", next)}>Continue to sign in</Link>}</main>;
 }

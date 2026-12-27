@@ -50,6 +50,11 @@ export function authAccountHref(app: AuthApp, mode: "signIn" | "signUp" | "forgo
   return `/account?${params.toString()}`;
 }
 
+export function authAppDisplayName(app: AuthApp, next: string) {
+  const memberDestination = next === "/member-hub" || next.startsWith("/member-hub/") || next === "/join" || next.startsWith("/join/");
+  return app === "club" && memberDestination ? "R12 Member" : authApps[app].name;
+}
+
 export function nativeContinuationUrl(app: AuthApp) {
   const destination = authApps[app].defaultReturnTo;
   return `${authApps[app].nativeScheme}://${destination.replace(/^\//, "")}`;

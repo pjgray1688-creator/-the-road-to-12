@@ -90,6 +90,19 @@ test("welcome preview reports missing terms clearly and failsafe validation reje
   assert.match(worker, /renderNotification\(\{ templateKey: row\.template_key, payload \}\)/);
 });
 
+test("temporary key-box instructions are included only for Rotherham new-member welcomes", () => {
+  const common = { name: "Alex", productName: "Standard", checkoutKind: "monthly_recurring", amountMinor: 2700, currency: "GBP" };
+  const rotherham = renderNotification({ templateKey: "madhouse_join_welcome", payload: { ...common, venueName: "Rotherham", temporaryKeyboxCode: "123456" } });
+  assert.match(rotherham.text, /new electronic door system is not yet operational/);
+  assert.match(rotherham.text, /Rotherham, use the key box code: 123456/);
+  assert.match(rotherham.text, /lighting instructions, message the Madhouse Gym Facebook page; messages go directly to Keenan/);
+  assert.match(rotherham.html, /key box code: 123456/);
+
+  const carlton = renderNotification({ templateKey: "madhouse_join_welcome", payload: { ...common, venueName: "Carlton", temporaryKeyboxCode: "123456" } });
+  assert.doesNotMatch(carlton.text, /123456|key box code/);
+  assert.doesNotMatch(carlton.html, /123456|key box code/);
+});
+
 test("pass email venue scope comes from active locations in the purchased product's persisted entitlements", () => {
   const migration = readFileSync("supabase/migrations/2026-12-14-madhouse-pass-confirmation-venues.sql", "utf8");
   const manifest = readFileSync("supabase/deployment/2026-12-13-consolidated-production-release-manifest.md", "utf8");

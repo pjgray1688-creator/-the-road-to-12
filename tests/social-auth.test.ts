@@ -2,6 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { authProviderCallbackUrl, nativeAuthCallbackUrl } from "../lib/auth-return";
+import { authAppDisplayName } from "../lib/auth-app";
+
+test("public member joining uses R12 Member auth branding without changing Club administration branding", () => {
+  assert.equal(authAppDisplayName("club", "/join/madhouse"), "R12 Member");
+  assert.equal(authAppDisplayName("club", "/member-hub"), "R12 Member");
+  assert.equal(authAppDisplayName("club", "/club"), "R12 Club");
+});
 
 test("provider callbacks preserve validated app destinations on web and native", () => {
   assert.equal(authProviderCallbackUrl("https://app.r12.live", "training", "/onboarding"), "https://app.r12.live/auth/callback?app=training&next=%2Fonboarding&oauth=1");

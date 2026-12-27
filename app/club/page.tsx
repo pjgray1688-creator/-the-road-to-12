@@ -20,6 +20,7 @@ import type { ClubClassBooking, ClubClassSession, ClubServiceTransaction } from 
 import { listLinkedInstructorIdentities, resolveInstructorName } from "@/lib/club-instructor-name";
 import { displayClassTitle } from "@/lib/club-class-presentation";
 import { MADHOUSE_PRODUCTION_ORGANISATION_ID } from "@/lib/madhouse-catalogue";
+import { liveAlerts } from "@/lib/club-live-alerts";
 
 const roleLabel = (role: string) => role.replace(/_/g, " ").replace(/\b\w/g, letter => letter.toUpperCase());
 
@@ -101,22 +102,25 @@ export default async function ClubPage({ searchParams }: { searchParams?: Promis
     const priceMatchCount = Array.isArray(priceMatchRows.data) ? priceMatchRows.data.length : 0;
     const stockActionRows = systemAdministrator ? await supabase.rpc("club_list_active_sports_stock_actions", { p_organisation_id: context.organisation.id, p_include_resolved: false }) : { data: [] as unknown[], error: null };
     const stockActionCount = !stockActionRows.error && Array.isArray(stockActionRows.data) ? stockActionRows.data.length : 0;
-    const operations = !operationsResult.error && operationsResult.data && typeof operationsResult.data === "object" ? operationsResult.data as Record<string, unknown> : {};
+    const operations = !operationsResult.error && operationsResult.data && typeof operationsResult.data === "object"
+      ? liveAlerts(operationsResult.data as Record<string, unknown>)
+      : {} as Record<string, unknown>;
     const operationRows = (key: string) => Array.isArray(operations[key]) ? operations[key] as Array<Record<string, unknown>> : [];
     const operationAttention: Array<{ label: string; detail: string; href: string; people?: Array<{ name: string; href: string }> }> = [];
     const memberHref = (row: Record<string, unknown>) => typeof row.customer_id === "string" ? `/club/members/customer/${encodeURIComponent(row.customer_id)}?org=${encodeURIComponent(context.organisation.id)}` : `/club/members?org=${encodeURIComponent(context.organisation.id)}`;
     const operationPeople = (rows: Array<Record<string, unknown>>) => [...new Map(rows.filter(row => typeof row.customer_id === "string").map(row => [String(row.customer_id), { name: typeof row.display_name === "string" ? row.display_name : "Member", href: memberHref(row) }])).values()].slice(0, 3);
     if (context.navigation.members && operationsResult.error) operationAttention.push({ label: "Member operations summary unavailable", detail: "Open the members directory", href: `/club/members?org=${encodeURIComponent(context.organisation.id)}` });
     for (const [key, label] of [
-      ["recent_arrears", "Confirmed arrears in the last seven days"],
-      ["failed_payments", "Unresolved failed membership payments"],
+      ["in_grace", "Members in their seven-day payment grace period"],
+      ["grace_expired", "Expired grace periods with payment still outstanding"],
+      ["payment_review", "Payment exceptions needing review"],
       ["expired_cards", "Expired recurring cards"],
       ["expired_direct_debits", "Direct Debit mandates needing attention"],
     ] as const) {
       const rows = operationRows(key);
       if (rows.length) operationAttention.push({ label: `${rows.length} ${label.toLocaleLowerCase("en-GB")}`, detail: "Review affected member records", href: `/club/operational-alerts?org=${encodeURIComponent(context.organisation.id)}&alert=${key}`, people: operationPeople(rows) });
     }
-    for (const [key, label] of [["expired_memberships", "Recently expired recurring memberships without current coverage"], ["expired_passes", "Recently expired day and week passes"], ["new_customers", "Newly registered members"], ["unlinked_current_members", "Current members without an R12 account"]] as const) {
+    for (const [key, label] of [["new_customers", "New members registered in the last seven days"]] as const) {
       const rows = operationRows(key);
       if (rows.length) operationAttention.push({ label: `${rows.length} ${label.toLocaleLowerCase("en-GB")}`, detail: "Review the complete filtered list", href: `/club/operational-alerts?org=${encodeURIComponent(context.organisation.id)}&alert=${key}`, people: operationPeople(rows) });
     }

@@ -10,6 +10,7 @@ import { verifyInternalWorkerAuth } from "@/lib/internal-worker-auth";
 import { renderMadhouseApparelEmail } from "@/lib/madhouse-apparel-email";
 import { deriveMemberInvitationToken, maskInvitationEmail, validInvitationSecret, verifyMemberInvitationToken, memberInvitationUrl } from "@/lib/madhouse-member-invitation-token";
 import { isMadhouseAcceptanceRecipient, madhouseInvitationDeliveryMode } from "@/lib/madhouse-acceptance";
+import { MADHOUSE_PRODUCTION_ORGANISATION_ID } from "@/lib/madhouse-catalogue";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -181,6 +182,24 @@ export async function GET(request: NextRequest) {
           maskedEmail: maskInvitationEmail(recipientEmail),
           activationUrl: memberInvitationUrl(notificationConfig().appBaseUrl, invitationId, token),
         };
+      }
+      if (row.template_key === "madhouse_join_welcome" && process.env.MADHOUSE_TEMP_KEYBOX_CODE?.trim()) {
+        const { data: intent, error: intentError } = await client.from("club_member_notification_intents")
+          .select("organisation_id,join_request_id").eq("id", row.id)
+          .eq("organisation_id", MADHOUSE_PRODUCTION_ORGANISATION_ID).maybeSingle();
+        if (!intentError && typeof intent?.join_request_id === "string") {
+          const { data: joinRequest, error: joinError } = await client.from("club_membership_join_requests")
+            .select("location_id").eq("id", intent.join_request_id)
+            .eq("organisation_id", MADHOUSE_PRODUCTION_ORGANISATION_ID).maybeSingle();
+          if (!joinError && typeof joinRequest?.location_id === "string") {
+            const { data: venue, error: venueError } = await client.from("club_locations")
+              .select("name").eq("id", joinRequest.location_id)
+              .eq("organisation_id", MADHOUSE_PRODUCTION_ORGANISATION_ID).maybeSingle();
+            if (!venueError && typeof venue?.name === "string" && venue.name.trim().toLocaleLowerCase("en-GB") === "rotherham") {
+              payload = { ...payload, venueName: venue.name, temporaryKeyboxCode: process.env.MADHOUSE_TEMP_KEYBOX_CODE };
+            }
+          }
+        }
       }
       const rendered = renderNotification({ templateKey: row.template_key, payload });
       const result = await deliverNotification({ id: row.id, recipientEmail: row.target_email, sender: rendered.sender, senderName: rendered.senderName, senderAddress: rendered.senderAddress, subject: rendered.subject, text: rendered.text, html: rendered.html, replyTo: rendered.replyTo, ...(attachments ? { attachments } : {}) });
