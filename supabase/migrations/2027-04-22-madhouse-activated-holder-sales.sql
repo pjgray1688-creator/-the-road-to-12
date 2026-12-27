@@ -70,25 +70,55 @@ declare definition text; needle text; replacement text;
 begin
   select pg_get_functiondef('public.club_activate_verified_stripe_join(uuid)'::regprocedure) into definition;
   needle:='update public.club_membership_join_requests set membership_id=m.id,status=''active'',payment_state=''confirmed'',paid_through_at=coalesce(v_end,v_next),completed_at=coalesce(completed_at,now()),last_activity_at=now(),updated_at=now() where id=r.id returning * into r;';
-  replacement:=needle||' update public.club_customers set status=''member'',updated_at=now() where id=r.customer_id and organisation_id=r.organisation_id;';
+  replacement:=needle||$q$ if r.organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid and r.payment_state='confirmed'
+    and exists(select 1 from public.club_memberships membership join public.club_products product
+      on product.id=membership.product_id and product.organisation_id=membership.organisation_id
+      where membership.id=r.membership_id and membership.organisation_id=r.organisation_id and membership.status='active'
+        and membership.source in ('purchase','member_join') and membership.assignment_idempotency_key='join:'||r.id
+        and membership.import_batch_id is null and membership.import_row_id is null
+        and membership.acceptance_test is not true and product.kind='membership'
+        and lower(product.name) not like '%pass%' and coalesce(product.duration_days,0) not in (1,7)) then
+      update public.club_customers set status='member',updated_at=now() where id=r.customer_id and organisation_id=r.organisation_id;
+    end if;$q$;
   if position(replacement in definition)=0 then if position(needle in definition)=0 then raise exception 'Stripe join activation completion changed'; end if; definition:=replace(definition,needle,replacement); end if;
   execute definition;
   select pg_get_functiondef('public.club_record_join_provider_event(uuid,text,text,text,integer,text,timestamptz)'::regprocedure) into definition;
   needle:='update public.club_membership_join_requests set membership_id=m.id,status=''active'',payment_state=''confirmed'',paid_through_at=v_end,completed_at=now(),last_activity_at=now(),updated_at=now() where id=r.id returning * into r;';
-  replacement:=needle||' update public.club_customers set status=''member'',updated_at=now() where id=r.customer_id and organisation_id=r.organisation_id;';
+  replacement:=needle||$q$ if r.organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid and r.payment_state='confirmed'
+    and exists(select 1 from public.club_memberships membership join public.club_products product
+      on product.id=membership.product_id and product.organisation_id=membership.organisation_id
+      where membership.id=r.membership_id and membership.organisation_id=r.organisation_id and membership.status='active'
+        and membership.source in ('purchase','member_join') and membership.assignment_idempotency_key='join:'||r.id
+        and membership.import_batch_id is null and membership.import_row_id is null
+        and membership.acceptance_test is not true and product.kind='membership'
+        and lower(product.name) not like '%pass%' and coalesce(product.duration_days,0) not in (1,7)) then
+      update public.club_customers set status='member',updated_at=now() where id=r.customer_id and organisation_id=r.organisation_id;
+    end if;$q$;
   if position(replacement in definition)=0 then if position(needle in definition)=0 then raise exception 'Direct Debit join activation completion changed'; end if; definition:=replace(definition,needle,replacement); end if;
   execute definition;
 end;
 $activation_patch$;
 
 do $postflight$
-declare definition text;
+declare definition text; stripe_definition text; gocardless_definition text;
 begin
   select pg_get_functiondef('public.club_list_madhouse_recent_membership_sales(uuid,uuid,integer)'::regprocedure) into definition;
+  select pg_get_functiondef('public.club_activate_verified_stripe_join(uuid)'::regprocedure) into stripe_definition;
+  select pg_get_functiondef('public.club_record_join_provider_event(uuid,text,text,text,integer,text,timestamptz)'::regprocedure) into gocardless_definition;
   if position('holder_customer.display_name' in definition)=0 or position('p_location_id is null' in definition)=0
     or position('payer.acceptance_test is not true' in definition)=0
     or position('club_location_authorized' in definition)=0
     or position('assignment_idempotency_key=''join:''||j.id' in definition)=0
+    or position('product.kind=''membership''' in definition)=0
+    or position('duration_days,0) not in (1,7)' in definition)=0
+    or position('membership.import_batch_id is null' in definition)=0
+    or position('r.organisation_id=''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid' in stripe_definition)=0
+    or position('r.organisation_id=''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid' in gocardless_definition)=0
+    or position('membership.status=''active''' in stripe_definition)=0
+    or position('product.kind=''membership''' in stripe_definition)=0
+    or position('product.kind=''membership''' in gocardless_definition)=0
+    or position('product.name) not like ''%pass%''' in stripe_definition)=0
+    or position('product.name) not like ''%pass%''' in gocardless_definition)=0
     or not has_function_privilege('authenticated','public.club_list_madhouse_recent_membership_sales(uuid,uuid,integer)','execute') then
     raise exception 'Activated-holder sales postflight failed';
   end if;

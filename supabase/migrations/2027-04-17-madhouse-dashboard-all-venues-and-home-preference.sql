@@ -26,8 +26,11 @@ begin
   needle:=$q$and ((coalesce(j.location_id,c.preferred_location_id,staff_scope.preferred_location_id) is null and public.club_has_active_role(p_organisation_id,array['owner','gym_admin']))
         or (coalesce(j.location_id,c.preferred_location_id,staff_scope.preferred_location_id) is not null
           and public.club_location_authorized(p_organisation_id,coalesce(j.location_id,c.preferred_location_id,staff_scope.preferred_location_id))))$q$;
-  replacement:=$q$and (p_location_id is null or (coalesce(j.location_id,c.preferred_location_id,staff_scope.preferred_location_id) is not null
-        and public.club_location_authorized(p_organisation_id,coalesce(j.location_id,c.preferred_location_id,staff_scope.preferred_location_id))))$q$;
+  replacement:=$q$and (p_location_id is null or coalesce(j.location_id,c.preferred_location_id,staff_scope.preferred_location_id)=p_location_id)
+      and ((coalesce(j.location_id,c.preferred_location_id,staff_scope.preferred_location_id) is null
+          and public.club_has_active_role(p_organisation_id,array['owner','gym_admin']))
+        or (coalesce(j.location_id,c.preferred_location_id,staff_scope.preferred_location_id) is not null
+          and public.club_location_authorized(p_organisation_id,coalesce(j.location_id,c.preferred_location_id,staff_scope.preferred_location_id))))$q$;
   if position(replacement in definition)=0 then
     if position(needle in definition)=0 then raise exception 'Membership sales venue filter changed'; end if;
     definition:=replace(definition,needle,replacement);
@@ -61,7 +64,9 @@ declare sales_definition text; join_definition text;
 begin
   select pg_get_functiondef('public.club_list_madhouse_recent_membership_sales(uuid,uuid,integer)'::regprocedure) into sales_definition;
   select pg_get_functiondef('public.club_start_membership_joining_optional_home_location(uuid,uuid,uuid,text,text,text,text,date,text,text,text,text,text,text,boolean,boolean,boolean,text,text)'::regprocedure) into join_definition;
-  if position('p_location_id is null or (coalesce(j.location_id,c.preferred_location_id,staff_scope.preferred_location_id) is not null' in sales_definition)=0
+  if position('p_location_id is null or coalesce(j.location_id,c.preferred_location_id,staff_scope.preferred_location_id)=p_location_id' in sales_definition)=0
+    or position('club_has_active_role(p_organisation_id,array[''owner'',''gym_admin''])' in sales_definition)=0
+    or position('club_location_authorized(p_organisation_id,coalesce(j.location_id,c.preferred_location_id,staff_scope.preferred_location_id))' in sales_definition)=0
     or position('preferred_location_id=p_home_location_id' in join_definition)=0
     or position('c.acceptance_test is not true' in sales_definition)=0
     or not has_function_privilege('authenticated','public.club_list_madhouse_recent_membership_sales(uuid,uuid,integer)','execute') then

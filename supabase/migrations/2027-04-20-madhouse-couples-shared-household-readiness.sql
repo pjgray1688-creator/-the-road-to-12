@@ -6,7 +6,10 @@ do $preflight$
 begin
   if to_regclass('public.club_membership_shared_contracts') is null
     or to_regclass('public.club_membership_product_rules') is null
-    or to_regprocedure('public.club_get_membership_household(uuid,uuid)') is null then
+    or to_regprocedure('public.club_get_membership_household(uuid,uuid)') is null
+    or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_arrangements' and column_name='amount_minor')
+    or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_arrangements' and column_name='currency')
+    or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_arrangements' and column_name='frequency') then
     raise exception 'Shared membership profile prerequisites are missing';
   end if;
 end;
@@ -20,11 +23,12 @@ insert into public.club_membership_shared_contracts(
 )
 select m.id,m.organisation_id,'couple',payer.id,
   coalesce((arrangement.coverage_paid_through_at at time zone 'Europe/London')::date-1,(arrangement.initial_paid_through_at at time zone 'Europe/London')::date-1),
-  product.price_minor,product.currency,'monthly','active',payer.user_id,now(),false,'not_required'
+  arrangement.amount_minor,arrangement.currency,arrangement.frequency,'active',payer.user_id,now(),false,'not_required'
 from public.club_memberships m
 join public.club_products product on product.id=m.product_id and product.organisation_id=m.organisation_id and product.name='Couples Membership'
 join public.club_membership_product_rules rule on rule.product_id=product.id and rule.organisation_id=m.organisation_id and rule.shared_membership and rule.maximum_holders=2
 join public.club_membership_billing_arrangements arrangement on arrangement.organisation_id=m.organisation_id and arrangement.membership_id=m.id and arrangement.state='active'
+  and arrangement.amount_minor>0 and arrangement.currency ~ '^[A-Z]{3}$'
 join public.club_customers payer on payer.organisation_id=m.organisation_id
   and (payer.id=arrangement.customer_id or (arrangement.customer_id is null and arrangement.user_id is not null and payer.user_id=arrangement.user_id))
 where m.organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid and m.status='active'
@@ -43,7 +47,8 @@ begin
     raise exception 'This membership does not permit shared holders' using errcode='42501';
   end if;
   return coalesce((select jsonb_agg(jsonb_build_object(
-    'customerId',c.id,'displayName',c.display_name,'coverageRole',coalesce(h.coverage_role,'other'),
+    'customerId',c.id,'displayName',c.display_name,'email',c.email,'dateOfBirth',c.date_of_birth,'memberReference',refs.member_reference,
+    'coverageRole',coalesce(h.coverage_role,'other'),
     'billingContact',c.id=contract.responsible_payer_customer_id or exists(
       select 1 from public.club_membership_billing_arrangements a where a.organisation_id=p_organisation_id and a.membership_id=p_membership_id
         and (a.customer_id=c.id or (a.user_id is not null and a.user_id=c.user_id))),
@@ -51,8 +56,11 @@ begin
   ) order by c.display_name,c.id)
     from public.club_membership_holders h
     join public.club_customers c on c.organisation_id=h.organisation_id and (c.id=h.customer_id or (c.user_id is not null and c.user_id=h.user_id))
+    left join lateral (select min(i.source_member_reference) member_reference from public.club_member_import_identities i
+      where i.organisation_id=c.organisation_id and i.customer_id=c.id) refs on true
     left join public.club_membership_shared_contracts contract on contract.organisation_id=h.organisation_id and contract.membership_id=h.membership_id
     left join public.club_member_access_projection projection on projection.organisation_id=c.organisation_id and projection.customer_id=c.id
+      and projection.membership_id=h.membership_id
     where h.organisation_id=p_organisation_id and h.membership_id=p_membership_id),'[]'::jsonb);
 end $$;
 revoke all on function public.club_get_membership_household(uuid,uuid) from public,anon;
@@ -62,6 +70,9 @@ do $postflight$
 begin
   if position('accountLinked' in pg_get_functiondef('public.club_get_membership_household(uuid,uuid)'::regprocedure))=0
     or position('accessAllowed' in pg_get_functiondef('public.club_get_membership_household(uuid,uuid)'::regprocedure))=0
+    or position('dateOfBirth' in pg_get_functiondef('public.club_get_membership_household(uuid,uuid)'::regprocedure))=0
+    or position('memberReference' in pg_get_functiondef('public.club_get_membership_household(uuid,uuid)'::regprocedure))=0
+    or position('projection.membership_id=h.membership_id' in pg_get_functiondef('public.club_get_membership_household(uuid,uuid)'::regprocedure))=0
     or has_function_privilege('anon','public.club_get_membership_household(uuid,uuid)','execute') then
     raise exception 'Shared membership profile postflight failed';
   end if;

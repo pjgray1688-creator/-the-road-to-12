@@ -144,24 +144,33 @@ begin
     raise exception 'GoCardless mandate revocation evidence is invalid' using errcode='22023'; end if;
   select id into strict org_id from public.club_organisations where id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid and slug='madhouse-gym';
   update public.club_madhouse_gocardless_retry_evidence evidence set revoked_at=coalesce(revoked_at,now())
-    from public.club_membership_billing_obligations obligation
-    join public.club_membership_billing_arrangements arrangement on arrangement.id=obligation.arrangement_id and arrangement.organisation_id=obligation.organisation_id
-    where evidence.obligation_id=obligation.id and evidence.organisation_id=org_id and arrangement.organisation_id=org_id
-      and arrangement.provider_type='gocardless' and arrangement.provider_account_key=p_account_key
-      and arrangement.provider_subscription_reference=p_mandate_reference;
-  update public.club_membership_billing_obligations obligation set provider_retry_until=null,provider_retry_expected=false,updated_at=now()
-    from public.club_membership_billing_arrangements arrangement
-    where arrangement.id=obligation.arrangement_id and arrangement.organisation_id=obligation.organisation_id
-      and obligation.organisation_id=org_id and arrangement.provider_type='gocardless'
-      and arrangement.provider_account_key=p_account_key and arrangement.provider_subscription_reference=p_mandate_reference
-      and obligation.provider_retry_until is not null;
+    where evidence.organisation_id=org_id and evidence.provider_account_key=p_account_key
+      and evidence.provider_mandate_reference=p_mandate_reference and evidence.revoked_at is null;
+  update public.club_membership_billing_obligations obligation
+    set provider_retry_until=(select max(evidence.settlement_deadline) from public.club_madhouse_gocardless_retry_evidence evidence
+          where evidence.organisation_id=org_id and evidence.obligation_id=obligation.id and evidence.revoked_at is null),
+        provider_retry_expected=exists(select 1 from public.club_madhouse_gocardless_retry_evidence evidence
+          where evidence.organisation_id=org_id and evidence.obligation_id=obligation.id and evidence.revoked_at is null),
+        updated_at=now()
+    where obligation.organisation_id=org_id and obligation.provider_retry_until is not null
+      and (exists(select 1 from public.club_madhouse_gocardless_retry_evidence evidence
+          where evidence.organisation_id=org_id and evidence.obligation_id=obligation.id
+            and evidence.provider_account_key=p_account_key and evidence.provider_mandate_reference=p_mandate_reference)
+        or exists(select 1 from public.club_membership_billing_arrangements arrangement
+          where arrangement.id=obligation.arrangement_id and arrangement.organisation_id=obligation.organisation_id
+            and arrangement.provider_type='gocardless' and arrangement.provider_account_key=p_account_key
+            and arrangement.provider_subscription_reference=p_mandate_reference));
   get diagnostics updated_count=ROW_COUNT;
   for person in select distinct customer.id from public.club_membership_holders holder join public.club_customers customer
       on customer.organisation_id=org_id and (customer.id=holder.customer_id or (customer.user_id is not null and customer.user_id=holder.user_id))
       join public.club_membership_billing_obligations obligation on obligation.membership_id=holder.membership_id and obligation.organisation_id=holder.organisation_id
-      join public.club_membership_billing_arrangements arrangement on arrangement.id=obligation.arrangement_id and arrangement.organisation_id=obligation.organisation_id
-      where holder.organisation_id=org_id and arrangement.provider_type='gocardless' and arrangement.provider_account_key=p_account_key
-        and arrangement.provider_subscription_reference=p_mandate_reference loop
+      where holder.organisation_id=org_id and (exists(select 1 from public.club_madhouse_gocardless_retry_evidence evidence
+          where evidence.organisation_id=org_id and evidence.obligation_id=obligation.id
+            and evidence.provider_account_key=p_account_key and evidence.provider_mandate_reference=p_mandate_reference)
+        or exists(select 1 from public.club_membership_billing_arrangements arrangement
+          where arrangement.id=obligation.arrangement_id and arrangement.organisation_id=obligation.organisation_id
+            and arrangement.provider_type='gocardless' and arrangement.provider_account_key=p_account_key
+            and arrangement.provider_subscription_reference=p_mandate_reference)) loop
     perform public.club_refresh_customer_access_projection(org_id,person.id);
   end loop;
   return jsonb_build_object('revoked',true,'updated_obligations',updated_count);
@@ -171,11 +180,16 @@ revoke all on function public.club_revoke_madhouse_gocardless_retry_grace(text,t
 grant execute on function public.club_revoke_madhouse_gocardless_retry_grace(text,text) to service_role;
 
 do $postflight$
-declare projection_definition text; evaluator_definition text;
+declare projection_definition text; evaluator_definition text; revoke_definition text;
 begin
   select pg_get_functiondef('public.club_refresh_customer_access_projection(uuid,uuid)'::regprocedure) into projection_definition;
   select pg_get_functiondef('public.club_evaluate_madhouse_recurring_grace(timestamptz)'::regprocedure) into evaluator_definition;
+  select pg_get_functiondef('public.club_revoke_madhouse_gocardless_retry_grace(text,text)'::regprocedure) into revoke_definition;
   if position('provider_retry_until' in projection_definition)=0 or position('provider_retry_until' in evaluator_definition)=0
+    or position('evidence.provider_mandate_reference=p_mandate_reference' in revoke_definition)=0
+    or position('obligation.arrangement_id' in revoke_definition)=0
+    or position('provider_retry_expected=exists' in revoke_definition)=0
+    or position('evidence.revoked_at is null' in revoke_definition)=0
     or has_function_privilege('authenticated','public.club_record_madhouse_gocardless_retry_schedule(text,text,text,text,date)','execute')
     or has_function_privilege('anon','public.club_record_madhouse_gocardless_retry_schedule(text,text,text,text,date)','execute') then
     raise exception 'GoCardless retry grace permissions or projection failed';

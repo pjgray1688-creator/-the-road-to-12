@@ -101,6 +101,8 @@ begin
       from public.club_memberships m join public.club_product_entitlements e on e.organisation_id=m.organisation_id and e.product_id=m.product_id
       where m.id=p_membership_id and not exists(select 1 from public.club_entitlement_grants g where g.organisation_id=r.organisation_id and g.membership_id=m.id and g.user_id=c.user_id and g.entitlement_key=e.entitlement_key);
   end if;
+  update public.club_customers set status='member',updated_at=now()
+    where id=c.id and organisation_id=r.organisation_id and status='customer';
   update public.club_madhouse_join_coparticipants set customer_id=c.id,state='holder_created',review_reason=null,updated_at=now() where join_request_id=r.id;
   insert into public.club_membership_shared_contracts(membership_id,organisation_id,arrangement_kind,responsible_payer_customer_id,
     paid_through_date,agreed_amount_minor,currency,frequency,billing_state,terms_set_by,terms_set_at,imported,provider_reconciliation_state)
@@ -122,16 +124,47 @@ declare d text; needle text; replacement text;
 begin
   select pg_get_functiondef('public.club_activate_verified_stripe_join(uuid)'::regprocedure) into d;
   needle:='update public.club_membership_join_requests set membership_id=m.id,status=''active'',payment_state=''confirmed'',paid_through_at=coalesce(v_end,v_next),completed_at=coalesce(completed_at,now()),last_activity_at=now(),updated_at=now() where id=r.id returning * into r;';
-  replacement:='perform public.club_madhouse_materialize_join_coparticipant(r.id,m.id); '||needle;
+  replacement:=needle||$q$ if r.organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid
+    and exists(select 1 from public.club_products product join public.club_membership_product_rules rule
+      on rule.organisation_id=product.organisation_id and rule.product_id=product.id and rule.shared_membership and rule.maximum_holders=2
+      where product.organisation_id=r.organisation_id and product.id=r.product_id and product.kind='membership'
+        and product.name='Couples Membership' and coalesce(product.duration_days,0) not in (1,7)) then
+      perform public.club_madhouse_materialize_join_coparticipant(r.id,m.id);
+    end if;$q$;
   if position(replacement in d)=0 then if position(needle in d)=0 then raise exception 'Stripe join completion changed'; end if; d:=replace(d,needle,replacement); end if;
   execute d;
   select pg_get_functiondef('public.club_record_join_provider_event(uuid,text,text,text,integer,text,timestamptz)'::regprocedure) into d;
   needle:='update public.club_membership_join_requests set membership_id=m.id,status=''active'',payment_state=''confirmed'',paid_through_at=v_end,completed_at=now(),last_activity_at=now(),updated_at=now() where id=r.id returning * into r;';
-  replacement:='perform public.club_madhouse_materialize_join_coparticipant(r.id,m.id); '||needle;
+  replacement:=needle||$q$ if r.organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid
+    and exists(select 1 from public.club_products product join public.club_membership_product_rules rule
+      on rule.organisation_id=product.organisation_id and rule.product_id=product.id and rule.shared_membership and rule.maximum_holders=2
+      where product.organisation_id=r.organisation_id and product.id=r.product_id and product.kind='membership'
+        and product.name='Couples Membership' and coalesce(product.duration_days,0) not in (1,7)) then
+      perform public.club_madhouse_materialize_join_coparticipant(r.id,m.id);
+    end if;$q$;
   if position(replacement in d)=0 then if position(needle in d)=0 then raise exception 'Direct Debit join completion changed'; end if; d:=replace(d,needle,replacement); end if;
   execute d;
 end;
 $activation_patch$;
+
+do $activation_postflight$
+declare stripe_definition text; gocardless_definition text; stripe_update integer; stripe_materialize integer; gc_update integer; gc_materialize integer;
+begin
+  select pg_get_functiondef('public.club_activate_verified_stripe_join(uuid)'::regprocedure) into stripe_definition;
+  select pg_get_functiondef('public.club_record_join_provider_event(uuid,text,text,text,integer,text,timestamptz)'::regprocedure) into gocardless_definition;
+  stripe_update:=position('paid_through_at=coalesce(v_end,v_next)' in stripe_definition);
+  stripe_materialize:=position('perform public.club_madhouse_materialize_join_coparticipant(r.id,m.id)' in stripe_definition);
+  gc_update:=position('paid_through_at=v_end' in gocardless_definition);
+  gc_materialize:=position('perform public.club_madhouse_materialize_join_coparticipant(r.id,m.id)' in gocardless_definition);
+  if stripe_update=0 or stripe_materialize<=stripe_update or gc_update=0 or gc_materialize<=gc_update
+    or position('r.organisation_id=''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid' in stripe_definition)=0
+    or position('product.name=''Couples Membership''' in stripe_definition)=0
+    or position('r.organisation_id=''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid' in gocardless_definition)=0
+    or position('product.name=''Couples Membership''' in gocardless_definition)=0 then
+    raise exception 'Paid Couples holder activation is not gated after confirmed membership activation';
+  end if;
+end;
+$activation_postflight$;
 
 create or replace function public.club_get_madhouse_join_coparticipant_invitation_target(p_request_id uuid)
 returns jsonb language plpgsql stable security definer set search_path=pg_catalog,public as $$
