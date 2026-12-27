@@ -109,9 +109,9 @@ begin
     or position('payer.acceptance_test is not true' in definition)=0
     or position('club_location_authorized' in definition)=0
     or position('assignment_idempotency_key=''join:''||j.id' in definition)=0
-    or position('product.kind=''membership''' in definition)=0
+    or position('p.kind=''membership''' in definition)=0
     or position('duration_days,0) not in (1,7)' in definition)=0
-    or position('membership.import_batch_id is null' in definition)=0
+    or position('m.import_batch_id is null' in definition)=0
     or position('r.organisation_id=''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid' in stripe_definition)=0
     or position('r.organisation_id=''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid' in gocardless_definition)=0
     or position('membership.status=''active''' in stripe_definition)=0

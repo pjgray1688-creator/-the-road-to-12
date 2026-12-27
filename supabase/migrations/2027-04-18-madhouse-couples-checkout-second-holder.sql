@@ -107,7 +107,7 @@ begin
   insert into public.club_membership_shared_contracts(membership_id,organisation_id,arrangement_kind,responsible_payer_customer_id,
     paid_through_date,agreed_amount_minor,currency,frequency,billing_state,terms_set_by,terms_set_at,imported,provider_reconciliation_state)
   select m.id,r.organisation_id,'couple',r.customer_id,coalesce((arrangement.coverage_paid_through_at at time zone 'Europe/London')::date-1,(arrangement.initial_paid_through_at at time zone 'Europe/London')::date-1,(arrangement.next_due_at at time zone 'Europe/London')::date-1,r.paid_through_at::date-1,m.ends_at::date-1),
-    product.price_minor,product.currency,'monthly','active',r.user_id,now(),false,'not_required'
+    coalesce(arrangement.amount_minor,product.price_minor),coalesce(arrangement.currency,product.currency),coalesce(arrangement.frequency,'monthly'),'active',r.user_id,now(),false,'not_required'
   from public.club_memberships m join public.club_products product on product.id=m.product_id and product.organisation_id=m.organisation_id
   left join public.club_membership_billing_arrangements arrangement on arrangement.organisation_id=m.organisation_id and arrangement.membership_id=m.id
   where m.id=p_membership_id and m.organisation_id=r.organisation_id and product.name='Couples Membership'
