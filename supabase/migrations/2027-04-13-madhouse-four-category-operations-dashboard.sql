@@ -30,17 +30,29 @@ begin
   from (
     select o.id as obligation_id,o.membership_id,c.id as customer_id,c.display_name,p.name as membership_type,
       l.name as venue_name,o.amount_minor,o.currency,o.next_due_at,
-      coalesce(o.grace_expires_at,public.club_membership_grace_expires_at(p_organisation_id,o.payment_method_family,o.next_due_at)) as grace_expires_at,
+      greatest(coalesce(o.grace_expires_at,public.club_membership_grace_expires_at(p_organisation_id,o.payment_method_family,o.next_due_at)),
+        coalesce((select max(extension.new_grace_expires_at) from public.club_membership_payment_grace_extensions extension
+          left join public.club_membership_payment_grace_extension_closures closure on closure.extension_id=extension.id
+          where extension.organisation_id=o.organisation_id and extension.obligation_id=o.id and closure.extension_id is null),
+          coalesce(o.grace_expires_at,public.club_membership_grace_expires_at(p_organisation_id,o.payment_method_family,o.next_due_at)))) as grace_expires_at,
       o.state,
       exists(select 1 from public.club_membership_payment_access_suspensions suspension
         where suspension.organisation_id=o.organisation_id and suspension.obligation_id=o.id and suspension.active) as access_suspended,
       case when prior.review_pending and not prior.paid then 'review_required'
-        when prior.paid and now()<coalesce(o.grace_expires_at,public.club_membership_grace_expires_at(p_organisation_id,o.payment_method_family,o.next_due_at)) then 'within_grace'
+        when prior.paid and now()<greatest(coalesce(o.grace_expires_at,public.club_membership_grace_expires_at(p_organisation_id,o.payment_method_family,o.next_due_at)),
+          coalesce((select max(extension.new_grace_expires_at) from public.club_membership_payment_grace_extensions extension
+            left join public.club_membership_payment_grace_extension_closures closure on closure.extension_id=extension.id
+            where extension.organisation_id=o.organisation_id and extension.obligation_id=o.id and closure.extension_id is null),
+            coalesce(o.grace_expires_at,public.club_membership_grace_expires_at(p_organisation_id,o.payment_method_family,o.next_due_at)))) then 'within_grace'
         when prior.paid then 'grace_expired' else 'not_eligible' end as grace_category,
       case when exists(select 1 from public.club_membership_payment_access_suspensions suspension
         where suspension.organisation_id=o.organisation_id and suspension.obligation_id=o.id and suspension.active) then 'suspended'
         when prior.review_pending and not prior.paid then 'Payment evidence under review; access was not changed by this evaluation'
-        when prior.paid and now()<coalesce(o.grace_expires_at,public.club_membership_grace_expires_at(p_organisation_id,o.payment_method_family,o.next_due_at)) then 'access active during grace'
+        when prior.paid and now()<greatest(coalesce(o.grace_expires_at,public.club_membership_grace_expires_at(p_organisation_id,o.payment_method_family,o.next_due_at)),
+          coalesce((select max(extension.new_grace_expires_at) from public.club_membership_payment_grace_extensions extension
+            left join public.club_membership_payment_grace_extension_closures closure on closure.extension_id=extension.id
+            where extension.organisation_id=o.organisation_id and extension.obligation_id=o.id and closure.extension_id is null),
+            coalesce(o.grace_expires_at,public.club_membership_grace_expires_at(p_organisation_id,o.payment_method_family,o.next_due_at)))) then 'access active during grace'
         else 'access suspended or not eligible' end as access_status
     from public.club_membership_billing_obligations o
     join public.club_membership_billing_arrangements a on a.id=o.arrangement_id and a.organisation_id=o.organisation_id
@@ -71,6 +83,46 @@ begin
       and not exists(select 1 from public.club_membership_shared_contracts contract
         where contract.organisation_id=o.organisation_id and contract.membership_id=o.membership_id
           and contract.imported and contract.provider_reconciliation_state='pending')
+    union all
+    -- Legacy Club Manager collections have no R12 billing obligation. Build
+    -- this read-only drill-down from verified allocation boundaries and a
+    -- corroborating current failed/pending provider transaction. This keeps
+    -- the category meaningful before the scheduled evaluator materializes its
+    -- idempotent ledger row, and sends cross-provider ambiguity to review.
+    select null::uuid as obligation_id,evidence.membership_id,c.id as customer_id,c.display_name,p.name as membership_type,
+      l.name as venue_name,evidence.amount_minor,evidence.currency,evidence.due_at as next_due_at,
+      grace.effective_expiry as grace_expires_at,
+      case when evidence.provider_count<>1 or evidence.candidate_count<>1 then 'review_required'
+        when evidence.provider_status in ('created','pending_customer_approval','pending_submission','submitted','confirmed','processing','requires_action','requires_confirmation') then 'payment_pending'
+        when now()<grace.effective_expiry then 'grace' else 'overdue' end as state,
+      exists(select 1 from public.club_membership_payment_access_suspensions suspension
+        where suspension.organisation_id=p_organisation_id and suspension.membership_id=evidence.membership_id and suspension.active)
+        as access_suspended,
+      case when evidence.provider_count<>1 or evidence.candidate_count<>1 then 'review_required'
+        when now()<grace.effective_expiry then 'within_grace' else 'grace_expired' end as grace_category,
+      case when evidence.provider_count<>1 or evidence.candidate_count<>1 then 'Ambiguous payment evidence; access was not changed'
+        when exists(select 1 from public.club_membership_payment_access_suspensions suspension
+          where suspension.organisation_id=p_organisation_id and suspension.membership_id=evidence.membership_id and suspension.active) then 'suspended'
+        when now()<grace.effective_expiry then 'access active during grace' else 'access suspended or not eligible' end as access_status
+    from public.club_madhouse_legacy_due_evidence(now()) evidence
+    join public.club_memberships m on m.id=evidence.membership_id and m.organisation_id=p_organisation_id
+    join public.club_products p on p.id=m.product_id and p.organisation_id=m.organisation_id
+    join public.club_customers c on c.id=evidence.customer_id and c.organisation_id=p_organisation_id and c.acceptance_test is not true
+    left join public.club_locations l on l.id=coalesce(c.preferred_location_id,(select staff.preferred_location_id from public.club_members staff
+      where staff.organisation_id=c.organisation_id and staff.user_id=c.user_id limit 1)) and l.organisation_id=p_organisation_id
+    cross join lateral (select greatest(public.club_membership_grace_expires_at(p_organisation_id,evidence.payment_method_family,evidence.due_at),
+      coalesce((select max(extension.new_grace_expires_at) from public.club_membership_payment_grace_extensions extension
+        join public.club_membership_billing_obligations legacy_obligation on legacy_obligation.id=extension.obligation_id
+          and legacy_obligation.organisation_id=extension.organisation_id and legacy_obligation.membership_id=evidence.membership_id
+          and legacy_obligation.arrangement_id is null and legacy_obligation.next_due_at=evidence.due_at
+        left join public.club_membership_payment_grace_extension_closures closure on closure.extension_id=extension.id
+        where extension.organisation_id=p_organisation_id and closure.extension_id is null),
+        public.club_membership_grace_expires_at(p_organisation_id,evidence.payment_method_family,evidence.due_at))) as effective_expiry) grace
+    where p_organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid and m.acceptance_test is not true
+      and p.billing='recurring' and coalesce(p.duration_days,0) not in (1,7)
+      and (p_location_id is null or coalesce(c.preferred_location_id,l.id,p_location_id)=p_location_id)
+      and ((l.id is null and public.club_has_active_role(p_organisation_id,array['owner','gym_admin']))
+        or (l.id is not null and public.club_location_authorized(p_organisation_id,l.id)))
   ) rows;
   return result;
 end $$;
