@@ -44,7 +44,7 @@ begin
     or not exists(select 1 from public.club_madhouse_health_screening_versions where id=p_screening_version_id and organisation_id=r.organisation_id and status='published' and approved_at is not null)
     or not exists(select 1 from public.club_join_health_declaration_versions where id=p_declaration_version_id and organisation_id=r.organisation_id and status='published' and approved_at is not null) then
     raise exception 'Current agreement or health documents are unavailable' using errcode='22023'; end if;
-  if jsonb_typeof(p_screening_answers)<>'object'
+  if jsonb_typeof(p_screening_answers) is distinct from 'object'
     or (select count(*) from jsonb_object_keys(p_screening_answers))<>(select jsonb_array_length(questions) from public.club_madhouse_health_screening_versions where id=p_screening_version_id and organisation_id=r.organisation_id)
     or exists(select 1 from jsonb_array_elements((select questions from public.club_madhouse_health_screening_versions where id=p_screening_version_id and organisation_id=r.organisation_id)) question
       where coalesce(p_screening_answers->>(question->>'key'),'') not in ('yes','no','unsure'))
@@ -107,9 +107,9 @@ begin
   insert into public.club_membership_shared_contracts(membership_id,organisation_id,arrangement_kind,responsible_payer_customer_id,
     paid_through_date,agreed_amount_minor,currency,frequency,billing_state,terms_set_by,terms_set_at,imported,provider_reconciliation_state)
   select m.id,r.organisation_id,'couple',r.customer_id,coalesce((arrangement.coverage_paid_through_at at time zone 'Europe/London')::date-1,(arrangement.initial_paid_through_at at time zone 'Europe/London')::date-1,(arrangement.next_due_at at time zone 'Europe/London')::date-1,r.paid_through_at::date-1,m.ends_at::date-1),
-    coalesce(arrangement.amount_minor,product.price_minor),coalesce(arrangement.currency,product.currency),coalesce(arrangement.frequency,'monthly'),'active',r.user_id,now(),false,'not_required'
+    arrangement.amount_minor,arrangement.currency,arrangement.frequency,'active',r.user_id,now(),false,'not_required'
   from public.club_memberships m join public.club_products product on product.id=m.product_id and product.organisation_id=m.organisation_id
-  left join public.club_membership_billing_arrangements arrangement on arrangement.organisation_id=m.organisation_id and arrangement.membership_id=m.id
+  join public.club_membership_billing_arrangements arrangement on arrangement.organisation_id=m.organisation_id and arrangement.membership_id=m.id and arrangement.state='active'
   where m.id=p_membership_id and m.organisation_id=r.organisation_id and product.name='Couples Membership'
   on conflict(membership_id) do nothing;
   perform public.club_refresh_customer_access_projection(r.organisation_id,c.id);
