@@ -37,7 +37,9 @@ test("expired membership date uses inclusive paid-through date and count/list sh
  assert.match(manifest,/supabase\/migrations\/2026-12-21-madhouse-expired-coverage-alerts\.sql/);
  assert.match(migration,/not has_function_privilege\('authenticated','public\.club_get_madhouse_operations_dashboard/);
  assert.match(migration,/has_function_privilege\('anon','public\.club_get_madhouse_operations_dashboard/);
- assert.match(page,/\[\["expired_memberships"[\s\S]*\["expired_passes"/);
+ assert.doesNotMatch(page,/\["expired_(?:memberships|passes)"/,"the overview must not surface generic expired contract/pass lists");
+ assert.match(page,/club_list_madhouse_recent_membership_sales/);
+ assert.match(page,/orders need attention/);
 });
 test("overview remains responsive and retains six upcoming sessions and shift actions",()=>{
  const css=read("../components/club-desktop-overview.module.css"), page=read("../app/club/page.tsx");

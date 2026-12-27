@@ -1,15 +1,20 @@
-# Akuvox A02/A02S R12 PIN gateway (commissioning preparation)
+# Akuvox A02/A02S R12 PIN verification
 
 Gym-entry PINs accepted by the gateway are exactly six numeric digits. The
 R12 access decision remains authoritative; existing QR credentials use their
 separate opaque-token format. Shared Club station sign-in PINs are unrelated.
 
-This gateway is an on-premises HTTPS bridge. It does not decide membership
-eligibility and does not store member PINs. It forwards the member's existing
-PIN to R12's authenticated device decision endpoint. A positive result is
-returned only when R12 explicitly says `allowed`, `decision: allow`, and
-`unlockPermitted: true`. Any invalid request or upstream failure returns the
-documented deny JSON.
+R12 now has a direct authenticated verification endpoint at
+`GET /api/club/access/akuvox/{R12_DEVICE_UUID}?pin={PINCode}`. It uses the
+registered device secret in HTTP Basic authentication, calls the existing
+authoritative `club_device_access_decision` RPC and returns only Akuvox's
+`isvalid` response. The existing local HTTPS gateway remains a separate
+fallback path and is not required for normal online verification.
+
+The direct endpoint emits no-store responses and does not log request data.
+Because the A02 protocol places `{PINCode}` in the request URL, do not
+commission it until installed-firmware HTTPS/certificate validation and
+Vercel request-log query redaction are confirmed.
 
 ## Trust boundaries
 

@@ -92,9 +92,11 @@ export default async function ClubPage({ searchParams }: { searchParams?: Promis
       glowCarlton ? supabase.rpc("club_location_authorized", { p_organisation_id: context.organisation.id, p_location_id: glowCarlton.id }) : Promise.resolve({ data: false, error: null }),
     ]);
     const canOpenGlowZone = Boolean(!glowCapability.error && glowCapability.data === true && glowCarlton && !glowLocationAccess.error && glowLocationAccess.data === true);
-    const [shelfResult, operationsResult] = await Promise.all([
+    const [shelfResult, operationsResult, orderRows, salesResult] = await Promise.all([
       supabase.rpc("club_list_collection_shelf_checks", { p_organisation_id: context.organisation.id }),
       context.navigation.members ? supabase.rpc("club_get_madhouse_operations_dashboard", { p_organisation_id: context.organisation.id }) : Promise.resolve({ data: null, error: null }),
+      context.navigation.cashTill || context.navigation.finance ? context.repository.listOrders(context.organisation.id).catch(() => []) : Promise.resolve([]),
+      context.navigation.members ? supabase.rpc("club_list_madhouse_recent_membership_sales", { p_organisation_id: context.organisation.id, p_limit: 8 }) : Promise.resolve({ data: [], error: null }),
     ]);
     const shelfAttention = !shelfResult.error && Array.isArray(shelfResult.data) ? shelfResult.data.length : 0;
     const priceMatchRows = systemAdministrator ? await supabase.rpc("club_list_price_match_requests", { p_organisation_id: context.organisation.id, p_status: "pending" }) : { data: [] as unknown[], error: null };
@@ -124,6 +126,10 @@ export default async function ClubPage({ searchParams }: { searchParams?: Promis
       const rows = operationRows(key);
       if (rows.length) operationAttention.push({ label: `${rows.length} ${label.toLocaleLowerCase("en-GB")}`, detail: "Review the complete filtered list", href: `/club/operational-alerts?org=${encodeURIComponent(context.organisation.id)}&alert=${key}`, people: operationPeople(rows) });
     }
+    const actionableOrders = orderRows.filter(order => ["pending_payment", "awaiting_cash_verification", "cash_disputed"].includes(String(order.status)));
+    if (actionableOrders.length) operationAttention.push({ label: `${actionableOrders.length} orders need attention`, detail: "Review unpaid orders and cash payment exceptions", href: `/club/orders?org=${encodeURIComponent(context.organisation.id)}` });
+    const recentSales = !salesResult.error && Array.isArray(salesResult.data) ? salesResult.data as Array<{ created_at?: string }> : [];
+    if (recentSales.length) operationAttention.push({ label: `${recentSales.length} new membership sales in the last seven days`, detail: "Review recent paid membership starts", href: `/club/operational-alerts?org=${encodeURIComponent(context.organisation.id)}&alert=new_memberships` });
     if (systemAdministrator && priceMatchError) operationAttention.push({ label: "Price match requests could not be loaded", detail: "Retry the review queue and check your connection or access if it continues.", href: `/club/price-matches?org=${encodeURIComponent(context.organisation.id)}` });
     else if (systemAdministrator && priceMatchCount > 0) operationAttention.push({ label: `${priceMatchCount} pending price match ${priceMatchCount === 1 ? "request" : "requests"}`, detail: "Review customer requests and record a decision", href: `/club/price-matches?org=${encodeURIComponent(context.organisation.id)}` });
     const now = Date.now();
