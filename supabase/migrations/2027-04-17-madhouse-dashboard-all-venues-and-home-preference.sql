@@ -43,16 +43,10 @@ do $home_preference$
 declare definition text; needle text; replacement text;
 begin
   select pg_get_functiondef('public.club_start_membership_joining_optional_home_location(uuid,uuid,uuid,text,text,text,text,date,text,text,text,text,text,text,boolean,boolean,boolean,text,text)'::regprocedure) into definition;
-  needle:='v_location:=p_home_location_id;';
-  replacement:='v_location:=p_home_location_id; if exists(select 1 from public.club_organisations where id=p_organisation_id and slug=''madhouse-gym'') then update public.club_customers set preferred_location_id=p_home_location_id,updated_at=now() where organisation_id=p_organisation_id and user_id=auth.uid(); end if;';
+  needle:='select * into r from public.club_membership_join_requests where id=request_id for update;';
+  replacement:=needle||' if v_is_madhouse then update public.club_customers set preferred_location_id=p_home_location_id,updated_at=now() where id=r.customer_id and organisation_id=p_organisation_id and user_id=auth.uid(); end if;';
   if position(replacement in definition)=0 then
-    if position(needle in definition)=0 then raise exception 'Join home-location assignment changed'; end if;
-    definition:=replace(definition,needle,replacement);
-  end if;
-  needle:='update public.club_members set preferred_location_id=null where organisation_id=p_organisation_id and user_id=auth.uid();';
-  replacement:=needle||' update public.club_customers set preferred_location_id=null,updated_at=now() where organisation_id=p_organisation_id and user_id=auth.uid();';
-  if position(replacement in definition)=0 then
-    if position(needle in definition)=0 then raise exception 'Join no-preference handling changed'; end if;
+    if position(needle in definition)=0 then raise exception 'Join customer assignment changed'; end if;
     definition:=replace(definition,needle,replacement);
   end if;
   execute definition;
