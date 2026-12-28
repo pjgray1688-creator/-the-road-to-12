@@ -31,8 +31,7 @@ revoke all on public.club_madhouse_management_payment_exceptions from public,ano
 
 create or replace function public.club_madhouse_management_exception_until(p_membership_id uuid)
 returns timestamptz language sql stable security definer set search_path=pg_catalog,public as $$
- select case when exception.hard_access_deadline>now()
-   and membership.status='active' and membership.ended_at is null and membership.end_requested_at is null
+ select case when membership.status='active' and membership.ended_at is null and membership.end_requested_at is null
    and not exists(select 1 from public.club_membership_legacy_payment_allocations allocation
      join public.club_provider_financial_transactions payment on payment.id=allocation.provider_transaction_id
        and payment.organisation_id=allocation.organisation_id
@@ -159,8 +158,8 @@ do $patch$
 declare definition text; needle text; replacement text;
 begin
  select pg_get_functiondef('public.club_refresh_customer_access_projection(uuid,uuid)'::regprocedure) into definition;
- needle:='if p_organisation_id<>''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid then grace_until:=null; grace_eligible:=false; end if;';
- replacement:=needle||E'\n  if p_organisation_id=''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid then\n    grace_until:=greatest(grace_until,public.club_madhouse_management_exception_until(selected.id));\n    if public.club_madhouse_management_exception_until(selected.id)>now() then grace_eligible:=true; end if;\n  end if;';
+ needle:=E'    if p_organisation_id<>''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid then\n      grace_until:=null; grace_eligible:=false;\n    end if;';
+ replacement:=needle||E'\n    if p_organisation_id=''fa44592a-1593-4ad3-a621-63a4a4bcbceb''::uuid\n      and public.club_madhouse_management_exception_until(selected.id) is not null then\n      -- A recorded exception is a hard cap; later retries or ordinary grace\n      -- must never extend this management deadline.\n      grace_until:=public.club_madhouse_management_exception_until(selected.id);\n      grace_eligible:=grace_until>now();\n    end if;';
  if position(replacement in definition)=0 then
    if position(needle in definition)=0 then raise exception 'Madhouse grace projection anchor changed'; end if;
    definition:=replace(definition,needle,replacement);
@@ -168,7 +167,7 @@ begin
  end if;
  select pg_get_functiondef('public.club_refresh_customer_access_projection(uuid,uuid)'::regprocedure) into definition;
  needle:='  )) into suspended;';
- replacement:='  )) and public.club_madhouse_management_exception_until(selected.id) is null into suspended;';
+ replacement:='  )) and (public.club_madhouse_management_exception_until(selected.id) is null or public.club_madhouse_management_exception_until(selected.id)<=now()) into suspended;';
  if position(replacement in definition)=0 then
    if position(needle in definition)=0 then raise exception 'Madhouse exception suspension anchor changed'; end if;
    definition:=replace(definition,needle,replacement);

@@ -162,11 +162,29 @@ export async function POST(request: NextRequest) {
             })) {
               throw new Error("Verified GoCardless retry date is unavailable");
             }
+            const { error: retryDateError } = await admin.rpc("club_record_madhouse_verified_legacy_gocardless_retry_date", {
+              p_account_key: account,
+              p_payment_reference: payment.reference,
+              p_mandate_reference: currentMandateId,
+              p_scheduled_charge_date: currentPayment.charge_date,
+            });
+            if (retryDateError) throw retryDateError;
             const { error: retryError } = await admin.rpc("club_record_madhouse_gocardless_retry_schedule", {
               p_provider_event_key: event.id, p_payment_reference: payment.reference, p_account_key: account,
               p_mandate_reference: currentMandateId, p_scheduled_charge_date: currentPayment.charge_date,
             });
             if (retryError) throw retryError;
+          }
+          if (new Set([
+            "created", "pending_customer_approval", "pending_submission", "submitted", "confirmed", "failed",
+            "resubmission_requested", "retry_scheduled",
+          ]).has(payment.status)) {
+            stage = "verified_legacy_pending_access_refresh";
+            const { error: pendingAccessError } = await admin.rpc("club_refresh_madhouse_legacy_gocardless_pending_access", {
+              p_account_key: account,
+              p_payment_reference: payment.reference,
+            });
+            if (pendingAccessError) throw pendingAccessError;
           }
         }
         continue;

@@ -22,13 +22,25 @@ $preflight$;
 -- not proof that staff placed it on the physical collection shelf. Preserve
 -- the old quantity/status transition while deferring the customer event.
 do $notification_guard$
-declare definition text; needle text; replacement text;
+declare definition text; normalized_definition text; needle text; replacement text;
 begin
   select pg_get_functiondef('public.club_allocate_supplier_units(uuid,uuid,uuid,integer)'::regprocedure) into definition;
   needle:='if ready then insert into public.club_notification_events(organisation_id,user_id,event_type,order_id,payload) values(p_organisation_id,d.user_id,''order_ready_for_collection'',d.order_id,jsonb_build_object(''state'',''queued'')) on conflict(order_id,event_type) do nothing; end if;';
-  if position(needle in definition)=0 then raise exception 'Supplier allocation notification block changed; refusing shelf-notification correction'; end if;
   replacement:='-- Customer notification is queued by confirmed physical shelf placement.';
-  execute replace(definition,needle,replacement);
+  if position(needle in definition)>0 then
+    execute replace(definition,needle,replacement);
+  else
+    normalized_definition:=regexp_replace(definition,'[[:space:]]+',' ','g');
+    if position('if d.quantity_allocated>=d.quantity_required then update public.club_supplier_demand set status=''received'',updated_at=now() where id=d.id and status not in (''collected'',''cancelled'') returning * into d; end if; return to_jsonb(d);' in normalized_definition)>0
+      and position('order_ready_for_collection' in normalized_definition)=0 then
+    -- The deployed allocator has already been safely corrected to leave
+    -- notification to physical shelf confirmation. Positively verify that
+    -- implementation and keep unexpected definitions fail-closed.
+      null;
+    else
+      raise exception 'Supplier allocation notification block changed; refusing shelf-notification correction';
+    end if;
+  end if;
 end;
 $notification_guard$;
 
