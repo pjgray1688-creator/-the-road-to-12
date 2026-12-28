@@ -21,7 +21,7 @@ test("allocator patch rechecks imported identity after the import-row join and u
 test("expired memberships remain selectable for authorised management", () => {
   assert.match(directory, /selectMembershipForManagement[\s\S]*selectPrimaryClubMembership[\s\S]*\["active", "paused", "expired"\]/);
   assert.match(membership, /styles\.membershipActions/);
-  assert.match(membership, /Record Payment[\s\S]*Edit Membership[\s\S]*Cancel Membership/);
+  assert.match(membership, /Record payment[\s\S]*Edit membership[\s\S]*Cancel membership/);
 });
 
 test("profile reads do not create emergency-view audit entries or synthetic account/payment notes", () => {
