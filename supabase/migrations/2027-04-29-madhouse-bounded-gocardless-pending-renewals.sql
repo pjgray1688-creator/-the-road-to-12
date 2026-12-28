@@ -76,7 +76,10 @@ language sql stable security definer set search_path=pg_catalog,public as $$
      and product.kind='membership' and product.billing='recurring' and not product.is_lifetime
      and coalesce(product.duration_days,0) not in (1,7)
      and (exists(select 1 from public.club_membership_holders holder where holder.organisation_id=allocation.organisation_id
-           and holder.membership_id=allocation.membership_id and holder.customer_id=allocation.customer_id)
+           and holder.membership_id=allocation.membership_id and (holder.customer_id=allocation.customer_id or exists(
+             select 1 from public.club_customers holder_customer where holder_customer.id=allocation.customer_id
+               and holder_customer.organisation_id=allocation.organisation_id and holder_customer.user_id is not null
+               and holder.user_id=holder_customer.user_id)))
        or exists(select 1 from public.club_membership_shared_contracts shared where shared.organisation_id=allocation.organisation_id
            and shared.membership_id=allocation.membership_id and shared.responsible_payer_customer_id=allocation.customer_id))
    order by allocation.membership_id,allocation.coverage_end_at desc,allocation.allocated_at desc,allocation.id desc
@@ -245,7 +248,7 @@ begin
       and paid.provider_transaction_reference like 'PM%' and paid.amount_minor=tx.amount_minor and paid.currency=tx.currency
     having count(distinct prior.membership_id)=1 and count(distinct prior.customer_id)=1;
   end if;
-  if linked_customer is null and nullif(lower(btrim(p_customer_email)),'''') is not null then$q$||needle||';';
+$q$||needle;
  if position(replacement in definition)=0 then
    if position(needle in definition)=0 then raise exception 'Legacy GoCardless identity fallback changed'; end if;
    definition:=replace(definition,needle,replacement);

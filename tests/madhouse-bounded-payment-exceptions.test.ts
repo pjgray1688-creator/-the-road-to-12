@@ -25,6 +25,9 @@ test("GoCardless pending renewal preserves unpaid state and access only through 
   assert.match(pending, /club_get_madhouse_open_arrears/);
   assert.match(pending, /current\.provider_mandate_reference=prior\.provider_mandate_reference/);
   assert.match(pending, /current\.provider_customer_reference=prior\.provider_customer_reference/);
+  assert.match(pending, /holder\.membership_id=allocation\.membership_id and \(holder\.customer_id=allocation\.customer_id or exists\([\s\S]*?holder_customer\.user_id is not null[\s\S]*?holder\.user_id=holder_customer\.user_id\)/);
+  assert.match(pending, /end if;\s+\$q\$\|\|needle;/);
+  assert.doesNotMatch(pending, /then\$q\$\|\|needle\|\|';'/);
   assert.match(pending, /having count\(distinct prior\.membership_id\)=1 and count\(distinct prior\.customer_id\)=1/);
   assert.match(pending, /legacy_pending_payment_membership_ambiguous/);
   assert.match(pending, /pending\.candidate_count>1 then 'review_required'/);
