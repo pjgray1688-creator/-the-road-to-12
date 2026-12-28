@@ -13,8 +13,14 @@ begin
     or to_regclass('public.club_orders') is null
     or to_regprocedure('public.club_collect_supplier_demand(uuid,uuid)') is null
     or to_regprocedure('public.club_confirm_collection_by_code(uuid,text,uuid)') is null
-    or to_regprocedure('public.club_confirm_collection(uuid,uuid)') is null then
+    or to_regprocedure('public.club_confirm_collection(uuid,uuid)') is null
+    or to_regprocedure('public.club_allocate_supplier_units(uuid,uuid,uuid,integer)') is null
+    or to_regclass('public.club_notification_ready_once_uq') is null then
     raise exception 'Supplier shelf readiness prerequisites changed';
+  end if;
+  if position('where' in lower(pg_get_indexdef('public.club_notification_ready_once_uq'::regclass)))=0
+    or position('order_ready_for_collection' in lower(pg_get_indexdef('public.club_notification_ready_once_uq'::regclass)))=0 then
+    raise exception 'Order-ready notification index predicate changed';
   end if;
 end;
 $preflight$;
@@ -76,21 +82,50 @@ begin
 end;
 $paid_order_guards$;
 
+-- The dedupe index is partial. PostgreSQL requires its predicate in the
+-- conflict target; omitting it raises 42P10 and rolls back shelf confirmation.
+-- Patch both notification writers while retaining the same dedupe key.
+do $notification_conflict_target$
+declare signature text; definition text; corrected text; old_count integer;
+begin
+  foreach signature in array array[
+    'public.club_confirm_supplier_shelf_ready(uuid,uuid)',
+    'public.club_allocate_supplier_units(uuid,uuid,uuid,integer)'
+  ] loop
+    select pg_get_functiondef(signature::regprocedure) into definition;
+    select count(*) into old_count
+    from regexp_matches(definition,
+      'on[[:space:]]+conflict[[:space:]]*\([[:space:]]*order_id[[:space:]]*,[[:space:]]*event_type[[:space:]]*\)[[:space:]]+do[[:space:]]+nothing','gi');
+    corrected:=regexp_replace(definition,
+      'on[[:space:]]+conflict[[:space:]]*\([[:space:]]*order_id[[:space:]]*,[[:space:]]*event_type[[:space:]]*\)[[:space:]]+do[[:space:]]+nothing',
+      'ON CONFLICT (order_id,event_type) WHERE event_type = ''order_ready_for_collection'' DO NOTHING','gi');
+    if old_count>0 then
+      execute corrected;
+    elsif position('ON CONFLICT (order_id,event_type) WHERE event_type = ''order_ready_for_collection'' DO NOTHING' in upper(definition))=0 then
+      raise exception 'Order-ready notification conflict target changed in %',signature;
+    end if;
+  end loop;
+end;
+$notification_conflict_target$;
+
 do $postflight$
-declare definition text; manual_definition text; scan_definition text; order_definition text;
+declare definition text; manual_definition text; scan_definition text; order_definition text; allocation_definition text;
 begin
   select pg_get_functiondef('public.club_confirm_supplier_shelf_ready(uuid,uuid)'::regprocedure) into definition;
   select pg_get_functiondef('public.club_collect_supplier_demand(uuid,uuid)'::regprocedure),
     pg_get_functiondef('public.club_confirm_collection_by_code(uuid,text,uuid)'::regprocedure),
-    pg_get_functiondef('public.club_confirm_collection(uuid,uuid)'::regprocedure)
-    into manual_definition,scan_definition,order_definition;
+    pg_get_functiondef('public.club_confirm_collection(uuid,uuid)'::regprocedure),
+    pg_get_functiondef('public.club_allocate_supplier_units(uuid,uuid,uuid,integer)'::regprocedure)
+    into manual_definition,scan_definition,order_definition,allocation_definition;
   if position('d.status=''received'' and d.quantity_received>=d.quantity_required and d.quantity_allocated>=d.quantity_required' in definition)=0
     or position('d.status=''cancelled'' then raise exception' in definition)=0
     or position('Only paid customer orders can be placed on the shelf' in definition)=0
     or position('order_ready_for_collection' in definition)=0
     or position('Only paid customer orders can be collected' in manual_definition)=0
     or position('Only paid customer orders can be collected' in scan_definition)=0
-    or position('Only paid customer orders can be collected' in order_definition)=0 then
+    or position('Only paid customer orders can be collected' in order_definition)=0
+    or position('WHERE EVENT_TYPE = ''ORDER_READY_FOR_COLLECTION'' DO NOTHING' in upper(definition))=0
+    or position('WHERE EVENT_TYPE = ''ORDER_READY_FOR_COLLECTION'' DO NOTHING' in upper(allocation_definition))=0 then
     raise exception 'Legacy shelf compatibility is incomplete or notification guard was lost';
   end if;
 end;

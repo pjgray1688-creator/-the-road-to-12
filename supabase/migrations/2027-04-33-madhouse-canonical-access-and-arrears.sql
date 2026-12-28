@@ -12,6 +12,7 @@ begin
     or to_regclass('public.club_membership_payment_grace_extensions') is null
     or to_regclass('public.club_membership_payment_grace_extension_closures') is null
     or to_regprocedure('public.club_capability_allowed(uuid,uuid,text)') is null
+    or to_regprocedure('public.club_location_authorized(uuid,uuid)') is null
     or to_regprocedure('public.club_get_madhouse_open_arrears(uuid,uuid)') is null then
     raise exception 'Madhouse canonical access prerequisites are missing';
   end if;
@@ -57,6 +58,11 @@ begin
     join public.club_customers customer on customer.id=projection.customer_id
       and customer.organisation_id=projection.organisation_id and customer.acceptance_test is not true
     where projection.organisation_id=p_organisation_id
+      and (
+        public.club_has_active_role(p_organisation_id,array['owner','gym_admin'])
+        or (customer.preferred_location_id is not null
+          and public.club_location_authorized(p_organisation_id,customer.preferred_location_id))
+      )
     order by projection.customer_id,projection.recalculated_at desc
   ) projection_row;
   return result;
@@ -186,7 +192,9 @@ begin
     into access_definition,self_access_definition,arrears_definition,profile_definition,attention_definition;
   if position('club_capability_allowed' in access_definition)=0
     or position('valid_until>now()' in access_definition)=0
-    or position('projection.organisation_id=p_organisation_id' in access_definition)=0 then
+    or position('projection.organisation_id=p_organisation_id' in access_definition)=0
+    or position('club_location_authorized' in access_definition)=0
+    or position('customer.preferred_location_id' in access_definition)=0 then
     raise exception 'Canonical access projection permission or validity check missing';
   end if;
   if position('customer.id=p_customer_id and customer.user_id=uid' in self_access_definition)=0

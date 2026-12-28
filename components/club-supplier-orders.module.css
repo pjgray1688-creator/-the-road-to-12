@@ -1,0 +1,161 @@
+.root {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.message {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #cfc0df;
+  border-radius: 10px;
+  background: #f8f4fc;
+  color: #39224d;
+}
+
+.supplierList,
+.demandList {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.supplierCard,
+.demandCard {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid #e6deeb;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.supplierCard > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.supplierCard h3,
+.section h2 {
+  margin: 0;
+  color: #2e2335;
+  font-size: 16px;
+}
+
+.supplierCard p {
+  margin: 4px 0 0;
+  color: #766d7e;
+  font-size: 12px;
+}
+
+.supplierProduct {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 7px 14px;
+  padding-top: 11px;
+  border-top: 1px solid #eeeaf1;
+}
+
+.supplierProduct > div:first-child,
+.supplierProduct > strong {
+  min-width: 0;
+}
+
+.supplierProduct small {
+  display: block;
+  margin-top: 3px;
+  color: #756c7d;
+  font-size: 11px;
+}
+
+.orderLinks,
+.orderLinks > div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.orderLinks {
+  grid-column: 1 / -1;
+}
+
+.orderLinks > div {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: #f8f6fa;
+  color: #564b5f;
+  font-size: 11px;
+}
+
+.orderLinks a,
+.demandCard a {
+  color: #5a2c7f;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.demandCard {
+  grid-template-columns: minmax(0, 1fr) minmax(150px, auto);
+  align-items: center;
+}
+
+.demandCard > div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.demandCard small {
+  color: #756c7d;
+  font-size: 11px;
+}
+
+.demandCard > span {
+  color: #554a5e;
+  font-size: 12px;
+  text-align: right;
+}
+
+.root :global(.club-catalogue-row) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 14px;
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid #e6deeb;
+  border-radius: 11px;
+  background: #fff;
+}
+
+.root :global(.club-catalogue-row > div:first-child) { min-width: 0; }
+.root :global(.club-catalogue-row small) { color: #756c7d; }
+.root :global(.club-detail-row) { gap: 10px; min-width: 0; }
+.root :global(button.primary),
+.root :global(button.secondary) { min-height: 40px; padding: 8px 12px; white-space: normal; }
+.root :global(input) { min-width: 0; min-height: 40px; }
+
+@media (max-width: 640px) {
+  .supplierCard > header { align-items: stretch; flex-direction: column; }
+  .supplierCard > header button { width: 100%; }
+  .demandCard { grid-template-columns: minmax(0, 1fr); }
+  .demandCard > span { text-align: left; }
+  .orderLinks > div { grid-template-columns: minmax(0, 1fr); }
+  .root :global(.club-catalogue-row) { grid-template-columns: minmax(0, 1fr); }
+  .root :global(.club-catalogue-row > button) { width: 100%; }
+}

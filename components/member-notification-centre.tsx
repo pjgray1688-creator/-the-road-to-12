@@ -19,6 +19,7 @@ export function MemberNotificationCentre() {
     startTransition(() => {
       if (!response.ok || !value) { setError(value?.error ?? "Notifications are unavailable."); return; }
       setData(value as Data); setError("");
+      window.dispatchEvent(new Event("r12-notifications-updated"));
     });
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -46,6 +47,6 @@ export function MemberNotificationCentre() {
 
 export function MemberNotificationNavLink({ href = "/member-hub/notifications", selected = false }: { href?: string; selected?: boolean }) {
   const [unread, setUnread] = useState(0);
-  useEffect(() => { let active = true; void fetch("/api/member/notifications", { credentials: "same-origin", cache: "no-store" }).then(r => r.ok ? r.json() : null).then(data => { if (active && Number.isInteger(data?.unreadCount)) setUnread(data.unreadCount); }).catch(() => undefined); return () => { active = false; }; }, []);
+  useEffect(() => { let active = true; const refresh = () => { void fetch("/api/member/notifications", { credentials: "same-origin", cache: "no-store" }).then(r => r.ok ? r.json() : null).then(data => { if (active && Number.isInteger(data?.unreadCount)) setUnread(data.unreadCount); }).catch(() => undefined); }; refresh(); window.addEventListener("r12-notifications-updated", refresh); return () => { active = false; window.removeEventListener("r12-notifications-updated", refresh); }; }, []);
   return <Link className={`member-notification-nav-link${selected ? " selected" : ""}`} href={href} aria-current={selected ? "page" : undefined} aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}><span aria-hidden="true">🔔</span><small>Alerts</small>{unread ? <b>{unread > 99 ? "99+" : unread}</b> : null}</Link>;
 }

@@ -10,13 +10,13 @@ import { isActionableOrder, orderFulfilmentStage } from "@/lib/club-order-operat
 import { confirmCollectionAction } from "@/app/club/shop/collections/actions";
 
 type InitialCustomer={id:string;displayName:string;email?:string;memberId?:string;customerId?:string};
-type Props={organisationId:string;locations:Array<{id:string;name:string}>;paymentAccounts:ManagementPaymentAccount[];products:ManagementOrderProduct[];orders:ManagementOrderRecord[];recoverableStripeOrderIds?:string[];readyCollectionOrderIds?:string[];initialMember?:InitialCustomer;today:string};
+type Props={organisationId:string;locations:Array<{id:string;name:string}>;paymentAccounts:ManagementPaymentAccount[];products:ManagementOrderProduct[];orders:ManagementOrderRecord[];recoverableStripeOrderIds?:string[];readyCollectionOrderIds?:string[];initialMember?:InitialCustomer;initialSearch?:string;today:string};
 type OrderLineDraft={key:string;kind:"catalogue";product:ManagementOrderProduct;quantity:number}|{key:string;kind:"manual_service"|"manual_physical";description:string;quantity:number;unitPriceMinor:number;notes?:string;stockProductId?:string};
 const money=(minor:number)=>`£${(minor/100).toFixed(2)}`;
 const paymentMethodLabel=(method?:string)=>({cash:"Cash",bank_transfer:"Bank transfer",paypal:"PayPal",paypal_pay_in_3_settlement:"PayPal Pay in 3 settlement",external_card_terminal:"External card terminal",other:"Other"}[method??""]??method??"Payment");
 const accountMatchesMethod=(provider:string,method:string)=>{const value=provider.toLowerCase();if(method==="bank_transfer")return value==="bank"||value==="bank_transfer";if(method==="paypal"||method==="paypal_pay_in_3_settlement")return value==="paypal";if(method==="external_card_terminal")return value==="external_card_terminal"||value==="card_terminal";return method==="other";};
 
-export function ClubManagementOrders({organisationId,locations,paymentAccounts,products:initialProducts,orders,recoverableStripeOrderIds=[],readyCollectionOrderIds=[],initialMember,today}:Props){
+export function ClubManagementOrders({organisationId,locations,paymentAccounts,products:initialProducts,orders,recoverableStripeOrderIds=[],readyCollectionOrderIds=[],initialMember,initialSearch,today}:Props){
   const router=useRouter();const [pending,start]=useTransition();
   const [collectionMessage,setCollectionMessage]=useState("");
   const [customerQuery,setCustomerQuery]=useState(initialMember?.displayName??"");const [customerResults,setCustomerResults]=useState<StaffMemberSearchResult[]>([]);
@@ -24,7 +24,7 @@ export function ClubManagementOrders({organisationId,locations,paymentAccounts,p
   const [locationId,setLocationId]=useState(locations[0]?.id??"");const [productQuery,setProductQuery]=useState("");const [products,setProducts]=useState(initialProducts);
   const [basket,setBasket]=useState<OrderLineDraft[]>([]);const [message,setMessage]=useState("");const [orderKey,setOrderKey]=useState("");
   const [manualKind,setManualKind]=useState<"manual_service"|"manual_physical">("manual_service");const [manualDescription,setManualDescription]=useState("");const [manualQuantity,setManualQuantity]=useState("1");const [manualPrice,setManualPrice]=useState("");const [manualNotes,setManualNotes]=useState("");const [manualStockProductId,setManualStockProductId]=useState("");
-  const [search,setSearch]=useState("");const [status,setStatus]=useState("");const [queue,setQueue]=useState<"active"|"all">("active");const [fulfilmentFilter,setFulfilmentFilter]=useState("");const [createOrderOpen,setCreateOrderOpen]=useState(false);const[methodFilter,setMethodFilter]=useState("");const[locationFilter,setLocationFilter]=useState("");const[fromDate,setFromDate]=useState("");const[toDate,setToDate]=useState("");
+  const [search,setSearch]=useState(initialSearch??"");const [status,setStatus]=useState("");const [queue,setQueue]=useState<"active"|"all">("active");const [fulfilmentFilter,setFulfilmentFilter]=useState("");const [createOrderOpen,setCreateOrderOpen]=useState(false);const[methodFilter,setMethodFilter]=useState("");const[locationFilter,setLocationFilter]=useState("");const[fromDate,setFromDate]=useState("");const[toDate,setToDate]=useState("");
   const [paymentDraft,setPaymentDraft]=useState<Record<string,{amount:string;fee:string;method:"cash"|"bank_transfer"|"paypal"|"paypal_pay_in_3_settlement"|"external_card_terminal"|"other";receivedAt:string;accountId:string;account:string;reference:string;key:string}>>({});
   const [verificationReason,setVerificationReason]=useState<Record<string,string>>({});
   const [cancellationReason,setCancellationReason]=useState<Record<string,string>>({});

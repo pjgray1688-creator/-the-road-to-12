@@ -14,7 +14,7 @@ import { MADHOUSE_DAY_PASS_ACCEPTANCE_RECIPIENT, madhousePublicJoiningAcceptance
 import { readMadhouseMembershipAgreement } from "@/lib/madhouse-membership-agreement";
 import { authVerificationHref } from "@/lib/auth-return";
 
-export default async function GymJoinPage({ params, searchParams }: { params: Promise<{ clubSlug: string }>; searchParams?: Promise<{ billing?: string; request_id?: string }> }) {
+export default async function GymJoinPage({ params, searchParams }: { params: Promise<{ clubSlug: string }>; searchParams?: Promise<{ billing?: string; request_id?: string; product?: string }> }) {
   const slug = (await params).clubSlug;
   if (slug === "madhouse-gym" && !madhousePublicJoiningEnabled()) return <AppShell className={`module-page ${styles.joinPage}`}>
     <Image className={styles.availabilityLogo} src="/club-branding/madhouse-club-wide.png" alt="Madhouse Gym" width={1200} height={240} priority />
@@ -81,7 +81,7 @@ export default async function GymJoinPage({ params, searchParams }: { params: Pr
       lastName: typeof user.user_metadata?.last_name === "string" ? user.user_metadata.last_name : "",
     } : undefined;
     const membershipTerms = readMadhouseMembershipAgreement() ?? undefined;
-    return <MadhousePublicJoin organisationId={org.id} products={publicProducts} locations={locations} initialState={currentState} billing={publicSearch?.billing} account={account} healthDeclaration={healthDeclaration} screening={screening} membershipTerms={membershipTerms} />;
+    return <MadhousePublicJoin organisationId={org.id} products={publicProducts} locations={locations} initialState={currentState} initialProductId={publicSearch?.product} billing={publicSearch?.billing} account={account} healthDeclaration={healthDeclaration} screening={screening} membershipTerms={membershipTerms} />;
   }
   if (user?.email_confirmed_at) await autoLinkVerifiedMadhouseMember(supabase, org, user);
   const returnTo = `/join/${encodeURIComponent(org.slug)}`;

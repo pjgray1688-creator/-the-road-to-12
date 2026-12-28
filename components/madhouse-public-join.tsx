@@ -67,8 +67,8 @@ function agreementBlocks(content: string) {
   return blocks;
 }
 
-export function MadhousePublicJoin({ organisationId, products, locations, initialState, billing, account, healthDeclaration: initialHealthDeclaration, screening: initialScreening, membershipTerms }: { organisationId: string; products: Product[]; locations: Location[]; initialState?: JoinState; billing?: string; account?: { email: string; firstName: string; lastName: string }; healthDeclaration?: HealthDeclaration; screening?: ReadinessScreening; membershipTerms?: { version: string; url: string; content: string; contentSha256: string; testOnly: boolean; privacyNoticeUrl: string | null } }) {
-  const [product, setProduct] = useState<Product | null>(() => products.find(item => item.name === initialState?.product_name) ?? null);
+export function MadhousePublicJoin({ organisationId, products, locations, initialState, initialProductId, billing, account, healthDeclaration: initialHealthDeclaration, screening: initialScreening, membershipTerms }: { organisationId: string; products: Product[]; locations: Location[]; initialState?: JoinState; initialProductId?: string; billing?: string; account?: { email: string; firstName: string; lastName: string }; healthDeclaration?: HealthDeclaration; screening?: ReadinessScreening; membershipTerms?: { version: string; url: string; content: string; contentSha256: string; testOnly: boolean; privacyNoticeUrl: string | null } }) {
+  const [product, setProduct] = useState<Product | null>(() => products.find(item => item.id === initialProductId) ?? products.find(item => item.name === initialState?.product_name) ?? null);
   const [step, setStep] = useState(() => initialState?.status === "active" ? "success" : initialState ? "payment" : "products");
   const [fields, setFields] = useState<Record<string, string>>((): Record<string, string> => account ? { email: account.email, emailConfirm: account.email, firstName: account.firstName, lastName: account.lastName } : {});
   const [error, setError] = useState("");
@@ -92,14 +92,15 @@ export function MadhousePublicJoin({ organisationId, products, locations, initia
     const timer = window.setTimeout(() => {
       try {
         const saved = JSON.parse(sessionStorage.getItem("madhouse.join.progress") ?? "null") as { productId?: string; fields?: Record<string, string>; step?: string } | null;
-        if (saved?.productId) setProduct(current => current ?? products.find(item => item.id === saved.productId) ?? null);
+        if (initialProductId) setProduct(products.find(item => item.id === initialProductId) ?? null);
+        else if (saved?.productId) setProduct(current => current ?? products.find(item => item.id === saved.productId) ?? null);
         if (saved?.fields) setFields(saved.fields);
         if (["account", "verify", "details"].includes(saved?.step ?? "")) setStep(saved!.step!);
       } catch { sessionStorage.removeItem("madhouse.join.progress"); }
       setRestored(true);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [initialState, products]);
+  }, [initialProductId, initialState, products]);
   useEffect(() => {
     if (!restored || step === "success" || step === "payment") return;
     const safeFields = Object.fromEntries(Object.entries(fields).filter(([key]) => !["password", "passwordConfirm", "otp"].includes(key)));
