@@ -79,15 +79,27 @@ export function clubMembershipStatusMatches(status: string | undefined, filter: 
 export function clubDirectoryMembershipStatus(status: string | undefined, endsAt?: string, now = new Date(), isLifetime = false, inGrace = false, projectedAccessAllowed = false): string {
   const value = (status ?? "").toLowerCase();
   if (value === "cancelled") return "cancelled";
+  // The canonical door projection is authoritative for effective access. Some
+  // imported memberships retain an old expired status while verified paid
+  // coverage (or bounded grace) remains valid in that projection.
+  if (projectedAccessAllowed) return isLifetime ? "lifetime" : "active";
   if (["ended", "former"].includes(value)) return "former";
   if (value === "active" && isLifetime) return "lifetime";
   if (value === "active" && inGrace) return "active";
-  // A current authorized door projection is the canonical access decision.
-  // It may extend only access validity; it never rewrites paid-through dates.
-  if (value === "active" && projectedAccessAllowed) return "active";
   if (value === "active" && endsAt && Date.parse(endsAt) <= now.getTime()) return "expired";
   if (["expired", "lapsed", "ended", "former", "inactive"].includes(value)) return "expired";
   return value;
+}
+
+/** Apply only the selected membership's canonical lifecycle label; access remains a separate projection fact. */
+export function applyCanonicalMembershipLifecycle<T extends { id: string; status: string }>(
+  memberships: readonly T[],
+  projection: { membership_id?: unknown; membership_lifecycle_status?: unknown } | undefined,
+): T[] {
+  const membershipId = typeof projection?.membership_id === "string" ? projection.membership_id : undefined;
+  const status = typeof projection?.membership_lifecycle_status === "string" ? projection.membership_lifecycle_status : undefined;
+  if (!membershipId || !status) return [...memberships];
+  return memberships.map(item => item.id === membershipId ? { ...item, status } : item);
 }
 
 export function clubMembershipIsCurrent(status: string | undefined, startsAt: string, endsAt?: string, now = new Date()) {

@@ -20,6 +20,46 @@ test("directory follows bounded projected access without changing paid-through d
   assert.equal(clubMembershipStatusMatches("cancelled", "active", "member-3"), false);
 });
 
+test("live projection restores the six Carlton renewals while preserving cancellation and pass expiry", () => {
+  const names = ["Josh Robinson", "Dav Richard", "Kyle Pearson", "Michael Burgess-Hall", "Robert Orton", "Sarah Mills"];
+  const cases = names.map(name => ({ name, sourceStatus: "active", staleEnd: "2026-12-20T00:00:00Z", projectedAccess: true }));
+  for (const member of cases) {
+    assert.equal(clubDirectoryMembershipStatus(member.sourceStatus, member.staleEnd, new Date("2026-12-28T00:00:00Z"), false, false, member.projectedAccess), "active", member.name);
+  }
+  assert.equal(clubDirectoryMembershipStatus("expired", "2026-12-20T00:00:00Z", new Date("2026-12-28T00:00:00Z"), false, false, true), "active");
+  assert.equal(clubDirectoryMembershipStatus("cancelled", "2026-12-20T00:00:00Z", new Date("2026-12-28T00:00:00Z"), false, false, true), "cancelled");
+  assert.equal(clubDirectoryMembershipStatus("active", "2026-12-27T00:00:00Z", new Date("2026-12-28T00:00:00Z"), false, false, false), "expired");
+  assert.equal(clubDirectoryMembershipStatus("active", "2026-12-20T00:00:00Z", new Date("2026-12-28T00:00:00Z"), false, false, true), "active");
+  assert.equal(clubDirectoryMembershipStatus("active", "2026-12-20T00:00:00Z", new Date("2026-12-28T00:00:00Z"), true, false, true), "lifetime");
+  const due = new Set(["josh"]);
+  assert.equal(clubMembershipStatusMatches("active", "lapsed", "josh", due, undefined, noUsers, noUsers, noUsers, true), true);
+  const pendingRenewal = clubDirectoryMembershipStatus("active", "2026-12-27T00:00:00Z", new Date("2026-12-29T00:00:00Z"), false, false, true);
+  assert.equal(pendingRenewal, "active");
+  assert.equal(clubMembershipStatusMatches(pendingRenewal, "lapsed", "pending-renewal", noUsers), false);
+  const failedInGrace = clubDirectoryMembershipStatus("active", "2026-12-20T00:00:00Z", new Date("2026-12-28T00:00:00Z"), false, true, true);
+  assert.equal(failedInGrace, "active");
+  assert.equal(clubMembershipStatusMatches(failedInGrace, "lapsed", "failed-in-grace", new Set(["failed-in-grace"]), undefined, noUsers, new Set(["failed-in-grace"])), true);
+  assert.equal(clubMembershipStatusMatches("expired", "active", "former-pass", noUsers, "former-pass", noUsers, noUsers, noUsers, false), false);
+  assert.equal(clubMembershipStatusMatches("active", "active", "current-pass", noUsers, "current-pass", noUsers, noUsers, noUsers, true), true);
+});
+
+test("Madhouse Finance and directory population payload keeps shared holders, passes and distinct access holders separate", async () => {
+  const { parseClubFinanceMemberCounts } = await import("../lib/glow-zone-finance");
+  const counts = parseClubFinanceMemberCounts({
+    as_of: "2026-12-28T12:00:00Z", active_members: 255, active_day_passes: 0, active_week_passes: 1,
+    active_access_holders: 256, unassigned_members: 4, conflicting_home_locations: 0,
+    locations: [
+      { id: "rotherham", name: "Rotherham", active_members: 126, active_day_passes: 0, active_week_passes: 0, active_access_holders: 126 },
+      { id: "carlton", name: "Carlton", active_members: 125, active_day_passes: 0, active_week_passes: 1, active_access_holders: 126 },
+    ],
+  });
+  assert.equal(counts?.activeMembers, 255);
+  assert.equal(counts?.activeDayPasses, 0);
+  assert.equal(counts?.activeWeekPasses, 1);
+  assert.equal(counts?.activeAccessHolders, 256);
+  assert.equal(counts?.locations[1]?.activeAccessHolders, 126);
+});
+
 test("directory payment method filter uses only its current confirmed category", () => {
   const row = { displayName: "Member", ref: "ABCD1234", customerId: "cust-1", paymentMethod: "cash" as const, imported: true };
   const base = { query: "", status: "all", access: "all", home: "all", plan: "all", arrearsUserIds: noUsers };

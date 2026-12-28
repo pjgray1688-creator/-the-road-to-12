@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ClubMemberSummaryRead } from "@/lib/club-operational";
+import type { ClubFinanceMemberCounts } from "@/lib/glow-zone-finance";
 import { clubDirectoryMembershipStatus, clubDirectoryPageCount, compareClubMemberDirectoryRows, formatClubMemberDisplayName, matchesClubMemberDirectoryFilters, type ClubDirectoryRow, type ClubDirectorySortField } from "@/lib/club-member-directory";
 import styles from "./club-members-directory.module.css";
 
@@ -13,6 +14,7 @@ type Props = {
   members: DirectoryMember[];
   organisationId: string;
   customers?: ImportedMember[];
+  populationCounts?: ClubFinanceMemberCounts;
   billingStatusAvailable?: boolean;
   arrearsUserIds?: string[];
   arrearsCustomerIds?: string[];
@@ -44,7 +46,7 @@ type Row = ClubDirectoryRow & {
   status?: string; endsAt?: string; homeId?: string; homeName?: string; ref: string; accessState?: string; imported: boolean;
 };
 
-export function ClubMembersDirectory({ members, organisationId, customers = [], billingStatusAvailable = false, arrearsUserIds = [], arrearsCustomerIds = [], graceUserIds = [], graceCustomerIds = [], paymentMethodsAvailable = false, paymentMethodsByCustomer = {}, projectedAccessByCustomer = {}, initialPaymentMethod = "all", initialQuery = "", initialStatus = "active", initialAccess = "all", initialHome = "all", initialPlan = "all", initialSort = "name", initialDirection = "asc", initialPage = 1 }: Props) {
+export function ClubMembersDirectory({ members, organisationId, customers = [], populationCounts, billingStatusAvailable = false, arrearsUserIds = [], arrearsCustomerIds = [], graceUserIds = [], graceCustomerIds = [], paymentMethodsAvailable = false, paymentMethodsByCustomer = {}, projectedAccessByCustomer = {}, initialPaymentMethod = "all", initialQuery = "", initialStatus = "active", initialAccess = "all", initialHome = "all", initialPlan = "all", initialSort = "name", initialDirection = "asc", initialPage = 1 }: Props) {
   const router = useRouter();
   const [query, setQuery] = useState(initialQuery);
   const [statusFilter, setStatusFilter] = useState(initialStatus);
@@ -123,18 +125,22 @@ export function ClubMembersDirectory({ members, organisationId, customers = [], 
   const personHref = (row: Row) => rowHref(row);
 
   return <div className={styles.directory}>
+    {organisationId === "fa44592a-1593-4ad3-a621-63a4a4bcbceb" ? <div className={styles.populationSummary} aria-label="Current membership and pass totals">
+      {populationCounts ? <><span><strong>{populationCounts.activeMembers.toLocaleString("en-GB")}</strong> active members</span><span><strong>{populationCounts.activeDayPasses?.toLocaleString("en-GB") ?? "—"}</strong> day passes</span><span><strong>{populationCounts.activeWeekPasses?.toLocaleString("en-GB") ?? "—"}</strong> week passes</span><span><strong>{populationCounts.activeAccessHolders?.toLocaleString("en-GB") ?? "—"}</strong> active access holders</span></> : <span role="status">Membership and pass totals unavailable.</span>}
+    </div> : null}
     <div className={styles.filters}>
       <label className={styles.searchField}><span className={styles.filterLabel}>Global member search</span><input type="search" aria-label="Search name, email, phone or member reference" placeholder="Name, email, phone or reference" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>
       <label><span className={styles.filterLabel}>Membership status</span><select aria-label="Filter membership status" value={statusFilter} onChange={event => changeFilter(setStatusFilter, event.target.value)}>{statusOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       <label><span className={styles.filterLabel}>Payment method</span><select aria-label="Filter payment method" value={paymentMethodFilter} onChange={event => changeFilter(setPaymentMethodFilter, event.target.value)}><option value="all">All payment methods</option><option value="cash">Cash</option><option value="in_gym_card">In-gym card</option><option value="stripe">Stripe</option><option value="gocardless">GoCardless</option><option value="bank_transfer">Bank transfer</option><option value="unconfirmed">Unconfirmed</option></select></label>
       <label><span className={styles.filterLabel}>Home gym</span><select aria-label="Filter home gym" value={homeFilter} onChange={event => changeFilter(setHomeFilter, event.target.value)}><option value="all">All home gyms</option>{homes.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
-      <label><span className={styles.filterLabel}>Membership plan</span><select aria-label="Filter membership plan" value={planFilter} onChange={event => changeFilter(setPlanFilter, event.target.value)}><option value="all">All membership plans</option>{plans.map(plan => <option key={plan} value={plan}>{plan}</option>)}</select></label>
+      <label><span className={styles.filterLabel}>Membership or pass type</span><select aria-label="Filter membership or pass type" value={planFilter} onChange={event => changeFilter(setPlanFilter, event.target.value)}><option value="all">All membership and pass types</option>{plans.map(plan => <option key={plan} value={plan}>{plan}</option>)}</select></label>
     </div>
     <div className={styles.statusViews} role="group" aria-label="Member directory views">{statusOptions.slice(0, 5).map(([value, label]) => <button type="button" key={value} aria-pressed={statusFilter === value} onClick={() => changeFilter(setStatusFilter, value)}>{label}</button>)}</div>
     <div className={styles.mobileFilters}>
       <label className={styles.mobileSearch}><span className={styles.filterLabel}>Global member search</span><input type="search" aria-label="Search name, email, phone or member reference" placeholder="Name, email, phone or reference" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>
       <label><span className="sr-only">Filter member access status</span><select aria-label="Filter member access status" value={accessFilter} onChange={event => changeFilter(setAccessFilter, event.target.value)}><option value="all">All access states</option><option value="active_membership">Active membership</option><option value="linked">R12 linked</option><option value="credential_issued">PIN or QR issued</option><option value="access_eligible">Access eligible now</option></select></label>
       <label><span className="sr-only">Filter membership</span><select aria-label="Filter membership" value={statusFilter} onChange={event => changeFilter(setStatusFilter, event.target.value)}>{statusOptions.map(([value,label])=><option value={value} key={value}>{label}</option>)}</select></label>
+      <label><span className="sr-only">Filter membership or pass type</span><select aria-label="Filter membership or pass type" value={planFilter} onChange={event=>changeFilter(setPlanFilter,event.target.value)}><option value="all">All membership and pass types</option>{plans.map(plan=><option value={plan} key={plan}>{plan}</option>)}</select></label>
       <label><span className="sr-only">Filter payment method</span><select aria-label="Filter payment method" value={paymentMethodFilter} onChange={event=>changeFilter(setPaymentMethodFilter,event.target.value)}><option value="all">All payment methods</option><option value="cash">Cash</option><option value="in_gym_card">In-gym card</option><option value="stripe">Stripe</option><option value="gocardless">GoCardless</option><option value="bank_transfer">Bank transfer</option><option value="unconfirmed">Unconfirmed</option></select></label>
     </div>
     <div className={styles.resultSummary}><strong>{filtered.length.toLocaleString("en-GB")}</strong><span>{filtered.length === 1 ? "member profile" : "member profiles"}</span><span className={styles.mobilePeople}>{filtered.length.toLocaleString("en-GB")} {filtered.length === 1 ? "person" : "people"}</span><span className={`${styles.dataNote} club-member-history-note`}>Imported profiles remain pending review until evidence is reconciled; a profile alone grants no access.</span></div>

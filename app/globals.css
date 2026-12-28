@@ -1039,6 +1039,7 @@ body:has(.club-desktop-shell-active) .club-desktop-mobile-identity{display:none!
 .club-page .club-finance-member-count-value{display:inline-block;color:#fff;font-size:clamp(30px,4vw,46px);font-weight:800;line-height:1.1;letter-spacing:-.035em}
 .club-page .club-finance-member-count p{margin:8px 0 3px;color:#e1d8ea}
 .club-page .club-finance-member-count small{display:block;color:#c6c0d2;line-height:1.45}
+.club-page .club-finance-member-count .club-finance-pass-summary{margin-top:5px;color:#d3c3e2;font-size:11px}
 .club-page .club-finance-breakdowns{grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:100%;gap:14px}
 .club-page .club-finance-kpi .club-finance-metric-detail>summary,.club-page .club-finance-stock-card .club-finance-metric-detail>summary{min-height:34px;color:#d7cce2}
 .club-page .club-finance-reconcile-actions a.secondary,.club-page .club-finance-export{color:#f4edfa!important;border-color:#78658b}

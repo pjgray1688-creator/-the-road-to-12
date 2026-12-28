@@ -17,9 +17,12 @@ export type GlowZoneFinanceReport = {
 
 export type ClubFinanceMemberCounts = {
   activeMembers: number;
+  activeDayPasses?: number;
+  activeWeekPasses?: number;
+  activeAccessHolders?: number;
   unassignedMembers: number;
   conflictingHomeLocations: number;
-  locations: Array<{ id: string; name: string; activeMembers: number }>;
+  locations: Array<{ id: string; name: string; activeMembers: number; activeDayPasses?: number; activeWeekPasses?: number; activeAccessHolders?: number }>;
   asOf: string;
 };
 
@@ -27,6 +30,9 @@ export function parseClubFinanceMemberCounts(value: unknown): ClubFinanceMemberC
   if (!value || typeof value !== "object") return undefined;
   const raw = value as Record<string, unknown>;
   if (!Number.isSafeInteger(raw.active_members) || Number(raw.active_members) < 0
+    || (raw.active_day_passes !== undefined && (!Number.isSafeInteger(raw.active_day_passes) || Number(raw.active_day_passes) < 0))
+    || (raw.active_week_passes !== undefined && (!Number.isSafeInteger(raw.active_week_passes) || Number(raw.active_week_passes) < 0))
+    || (raw.active_access_holders !== undefined && (!Number.isSafeInteger(raw.active_access_holders) || Number(raw.active_access_holders) < 0))
     || !Number.isSafeInteger(raw.unassigned_members) || Number(raw.unassigned_members) < 0
     || !Number.isSafeInteger(raw.conflicting_home_locations) || Number(raw.conflicting_home_locations) < 0
     || typeof raw.as_of !== "string" || !Number.isFinite(Date.parse(raw.as_of)) || !Array.isArray(raw.locations)) return undefined;
@@ -34,8 +40,14 @@ export function parseClubFinanceMemberCounts(value: unknown): ClubFinanceMemberC
     if (!entry || typeof entry !== "object") return undefined;
     const item = entry as Record<string, unknown>;
     if (typeof item.id !== "string" || typeof item.name !== "string"
-      || !Number.isSafeInteger(item.active_members) || Number(item.active_members) < 0) return undefined;
-    return { id: item.id, name: item.name, activeMembers: Number(item.active_members) };
+      || !Number.isSafeInteger(item.active_members) || Number(item.active_members) < 0
+      || (item.active_day_passes !== undefined && (!Number.isSafeInteger(item.active_day_passes) || Number(item.active_day_passes) < 0))
+      || (item.active_week_passes !== undefined && (!Number.isSafeInteger(item.active_week_passes) || Number(item.active_week_passes) < 0))
+      || (item.active_access_holders !== undefined && (!Number.isSafeInteger(item.active_access_holders) || Number(item.active_access_holders) < 0))) return undefined;
+    return { id: item.id, name: item.name, activeMembers: Number(item.active_members),
+      ...(item.active_day_passes !== undefined ? { activeDayPasses: Number(item.active_day_passes) } : {}),
+      ...(item.active_week_passes !== undefined ? { activeWeekPasses: Number(item.active_week_passes) } : {}),
+      ...(item.active_access_holders !== undefined ? { activeAccessHolders: Number(item.active_access_holders) } : {}) };
   });
   if (locations.some((item) => item === undefined)) return undefined;
   const typedLocations = locations as Array<{ id: string; name: string; activeMembers: number }>;
@@ -44,6 +56,9 @@ export function parseClubFinanceMemberCounts(value: unknown): ClubFinanceMemberC
       + Number(raw.unassigned_members) + Number(raw.conflicting_home_locations) !== Number(raw.active_members)) return undefined;
   return {
     activeMembers: Number(raw.active_members),
+    ...(raw.active_day_passes !== undefined ? { activeDayPasses: Number(raw.active_day_passes) } : {}),
+    ...(raw.active_week_passes !== undefined ? { activeWeekPasses: Number(raw.active_week_passes) } : {}),
+    ...(raw.active_access_holders !== undefined ? { activeAccessHolders: Number(raw.active_access_holders) } : {}),
     unassignedMembers: Number(raw.unassigned_members),
     conflictingHomeLocations: Number(raw.conflicting_home_locations),
     locations: typedLocations,

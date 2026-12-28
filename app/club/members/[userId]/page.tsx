@@ -7,7 +7,7 @@ import { AppShell, EmptyState, PageHeader, Surface } from "@/components/ui";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext, isClubStaffRole } from "@/lib/club-server-context";
 import { membershipPresentation } from "@/lib/club-membership-presentation";
-import { clubMembershipHasExpiredActiveDates, formatClubMemberDisplayName, selectMembershipForManagement } from "@/lib/club-member-directory";
+import { applyCanonicalMembershipLifecycle, clubMembershipHasExpiredActiveDates, formatClubMemberDisplayName, selectMembershipForManagement } from "@/lib/club-member-directory";
 import type { GraceExtensionContext } from "@/lib/club-payment-grace";
 import { type EditableCustomerProfile } from "@/components/club-member-profile-editor";
 import { type MembershipManagementDetail } from "@/components/club-membership-manager";
@@ -57,13 +57,13 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
       ? await supabase.rpc("club_list_madhouse_member_access_projections", { p_organisation_id: context.organisation.id })
       : { data: null, error: null };
     const profileProjectionRows = !profileProjectionResult.error && Array.isArray(profileProjectionResult.data)
-      ? profileProjectionResult.data as Array<{ customer_id?: string; membership_id?: string | null; access_allowed?: boolean; state?: string; reason?: string | null; valid_from?: string | null; valid_until?: string | null }>
+      ? profileProjectionResult.data as Array<{ customer_id?: string; membership_id?: string | null; membership_lifecycle_status?: string; access_allowed?: boolean; state?: string; reason?: string | null; valid_from?: string | null; valid_until?: string | null }>
       : [];
     const memberProjection = loadedProfile.customer
       ? profileProjectionRows.find(row => row.customer_id === loadedProfile.customer?.id)
       : undefined;
     const profile = memberProjection && typeof memberProjection.access_allowed === "boolean"
-      ? { ...loadedProfile, access: {
+      ? { ...loadedProfile, memberships: applyCanonicalMembershipLifecycle(loadedProfile.memberships, memberProjection), access: {
         state: memberProjection.access_allowed ? "active" as const : memberProjection.state === "needs_attention" ? "needs_attention" as const : "unavailable" as const,
         ...(memberProjection.reason ? { reason: memberProjection.reason } : {}),
         ...(memberProjection.membership_id ? { membershipId: memberProjection.membership_id } : {}),

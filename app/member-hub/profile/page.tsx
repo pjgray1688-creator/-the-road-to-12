@@ -51,6 +51,12 @@ export default async function MemberProfilePage() {
     const projection = object(projectionResult.data);
     if (!projectionResult.error && projection.customer_id === customer.id && typeof projection.access_allowed === "boolean") {
       profile.access = { state: projection.access_allowed ? "active" : projection.state === "needs_attention" ? "needs_attention" : "unavailable", reason: text(projection.reason), membershipId: text(projection.membership_id), validUntil: text(projection.valid_until) };
+      if (typeof projection.membership_id === "string" && typeof projection.membership_lifecycle_status === "string" && Array.isArray(profile.memberships)) {
+        profile.memberships = profile.memberships.map(value => {
+          const membership = object(value);
+          return membership.id === projection.membership_id ? { ...membership, status: projection.membership_lifecycle_status } : value;
+        });
+      }
     }
   }
   const billingRows = Array.isArray(billingResult.data) ? billingResult.data as Row[] : [];

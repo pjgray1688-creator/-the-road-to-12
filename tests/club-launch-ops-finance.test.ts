@@ -78,13 +78,17 @@ test("missing and contradictory Glow report payloads are not converted into zero
 
 test("active member counts require a valid secure projection and retain unassigned members", async () => {
   const counts = parseClubFinanceMemberCounts({
-    as_of: "2026-11-13T12:00:00Z", active_members: 12, unassigned_members: 1, conflicting_home_locations: 1,
-    locations: [{ id: "r", name: "Madhouse Rotherham", active_members: 6 }, { id: "c", name: "Madhouse Carlton", active_members: 4 }],
+    as_of: "2026-11-13T12:00:00Z", active_members: 12, active_day_passes: 0, active_week_passes: 1, active_access_holders: 13, unassigned_members: 1, conflicting_home_locations: 1,
+    locations: [{ id: "r", name: "Madhouse Rotherham", active_members: 6, active_day_passes: 0, active_week_passes: 0, active_access_holders: 6 }, { id: "c", name: "Madhouse Carlton", active_members: 4, active_day_passes: 0, active_week_passes: 1, active_access_holders: 5 }],
   });
   assert.equal(counts?.activeMembers, 12);
+  assert.equal(counts?.activeDayPasses, 0);
+  assert.equal(counts?.activeWeekPasses, 1);
+  assert.equal(counts?.activeAccessHolders, 13);
   assert.equal(counts?.unassignedMembers, 1);
   assert.equal(counts?.conflictingHomeLocations, 1);
   assert.equal(counts?.locations[1]?.activeMembers, 4);
+  assert.equal(counts?.locations[1]?.activeWeekPasses, 1);
   assert.equal(parseClubFinanceMemberCounts({ active_members: 0, unassigned_members: 0, conflicting_home_locations: 0, locations: [] }), undefined);
   const migration = await read("supabase/migrations/2026-11-13-club-finance-member-counts-rpc.sql");
   assert.match(migration, /club_capability_allowed\(p_organisation_id,auth\.uid\(\),'finance\.view'\)/);

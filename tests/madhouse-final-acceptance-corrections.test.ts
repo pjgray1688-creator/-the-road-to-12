@@ -48,3 +48,30 @@ test("pass rejoin links resume the existing joining flow with the selected catal
   assert.match(supplier, /club_list_supplier_demand\(uuid\)/);
   assert.match(supplier, /'{1,2}order_id'{1,2},d\.order_id/);
 });
+
+test("Finance and Members use projection-backed populations with separate day/week passes", () => {
+  const migration = read("../supabase/migrations/2027-04-36-madhouse-access-population-counts.sql");
+  const directory = read("../app/club/members/page.tsx");
+  const finance = read("../app/club/payments/page.tsx");
+  assert.match(migration, /club_member_access_projection/);
+  assert.match(migration, /m\.status='active'/);
+  assert.match(migration, /group by person_key/);
+  assert.match(migration, /active_day_passes/);
+  assert.match(migration, /active_week_passes/);
+  assert.match(migration, /active_access_holders/);
+  assert.match(migration, /club_location_authorized/);
+  assert.match(migration, /acceptance_test is not true/);
+  assert.match(directory, /club_get_madhouse_access_population_counts/);
+  assert.match(directory, /projectionOnlyMembers/);
+  assert.match(finance, /club_get_madhouse_access_population_counts/);
+});
+
+test("linked and unlinked staff profiles apply the selected projection lifecycle independently of access", () => {
+  const linked = read("../app/club/members/[userId]/page.tsx");
+  const imported = read("../app/club/members/customer/[customerId]/page.tsx");
+  const memberHome = read("../app/member-hub/page.tsx");
+  assert.match(linked, /applyCanonicalMembershipLifecycle/);
+  assert.match(imported, /club_list_madhouse_member_access_projections/);
+  assert.match(imported, /membership_lifecycle_status/);
+  assert.match(memberHome, /applyCanonicalMembershipLifecycle/);
+});
