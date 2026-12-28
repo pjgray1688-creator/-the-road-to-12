@@ -25,8 +25,8 @@ declare definition text; needle text; replacement text;
 begin
   select pg_get_functiondef('public.club_list_finance_reconciliation(uuid,timestamptz,timestamptz,uuid)'::regprocedure) into definition;
   needle:=$q$'id',p.id,'order_id',p.order_id,'created_at',p.created_at,'method',p.method,
-      'amount_minor',p.amount_minor,'currency',p.currency,'status',p.status$q$;
-  replacement:=$q$'id',p.id,'order_id',p.order_id,'created_at',p.created_at,'method',p.method,
+      'amount_minor',p.amount_minor,'currency',p.currency,'status',p.status,'stripe_merchant_entity',p.stripe_merchant_entity$q$;
+  replacement:=$q$'id',p.id,'order_id',p.order_id,'created_at',coalesce(p.received_at,p.created_at),'recorded_at',p.created_at,'method',p.method,
       'amount_minor',p.amount_minor,'currency',p.currency,'status',p.status,'stripe_merchant_entity',p.stripe_merchant_entity,
       'processor_fee_minor',p.processor_fee_minor,'settlement_amount_minor',p.settlement_amount_minor,
       'customer_id',o.customer_id,

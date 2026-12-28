@@ -37,7 +37,8 @@ begin
       from public.club_memberships m
       join public.club_products product on product.id=m.product_id and product.organisation_id=m.organisation_id and product.kind='membership'
       join public.club_membership_holders h on h.membership_id=m.id and h.organisation_id=m.organisation_id
-      join public.club_customers c on c.id=h.customer_id and c.organisation_id=h.organisation_id
+      join public.club_customers c on c.organisation_id=h.organisation_id
+        and (c.id=h.customer_id or (h.customer_id is null and h.user_id is not null and c.user_id=h.user_id))
       join lateral (select p.access_allowed,p.valid_from,p.valid_until from public.club_member_access_projection p
         where p.organisation_id=m.organisation_id and p.customer_id=c.id and p.membership_id=m.id
         order by p.recalculated_at desc limit 1) access_projection
@@ -46,6 +47,10 @@ begin
       left join public.club_members member on member.organisation_id=h.organisation_id and member.user_id=coalesce(h.user_id,c.user_id)
       where m.organisation_id=p_organisation_id and m.status='active' and m.starts_at<=now()
         and not m.acceptance_test and not coalesce(c.acceptance_test,false)
+        and coalesce(product.duration_days,0) not between 1 and 7
+        and coalesce(product.legacy_import_category,'') not in ('historical_pass','historical_classes_pass')
+        and not (coalesce(product.fixed_term_unit,'')='day' and coalesce(product.fixed_term_value,0) between 1 and 7)
+        and not (coalesce(product.fixed_term_unit,'')='week' and coalesce(product.fixed_term_value,0)=1)
         and coalesce(h.user_id::text,c.user_id::text,h.customer_id::text) is not null
     ), people_raw as (
       select person_key,count(distinct home_location_id)::integer location_count,(array_agg(distinct home_location_id))[1] candidate_location_id
