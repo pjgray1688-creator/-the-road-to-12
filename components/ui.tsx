@@ -28,8 +28,8 @@ export function SectionHeader({ eyebrow, title, action }: { eyebrow?: string; ti
   return <div className="section-header">{eyebrow && <span className="eyebrow">{eyebrow}</span>}{title && <h2>{title}</h2>}{action}</div>;
 }
 
-export function Surface({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <section className={`surface ${className}`.trim()}>{children}</section>;
+export function Surface({ children, className = "", id, "aria-label": ariaLabel }: { children: ReactNode; className?: string; id?: string; "aria-label"?: string }) {
+  return <section id={id} aria-label={ariaLabel} className={`surface ${className}`.trim()}>{children}</section>;
 }
 
 export function NavigationRow({ href, label, detail, children, onClick }: { href?: string; label: string; detail?: string; children?: ReactNode; onClick?: () => void }) {

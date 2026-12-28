@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { clubDirectoryPageCount, clubMembershipStatusMatches, compareClubMemberDirectoryRows, matchesClubMemberDirectoryFilters, type ClubDirectoryRow } from "../lib/club-member-directory";
+import { clubDirectoryPageCount, clubMembershipStatusMatches, compareClubMemberDirectoryRows, currentDirectoryBillingRows, currentDirectoryGraceRows, matchesClubMemberDirectoryFilters, type ClubDirectoryRow } from "../lib/club-member-directory";
 
 const page = readFileSync("app/club/members/page.tsx", "utf8");
 const directory = readFileSync("components/club-members-directory.tsx", "utf8");
@@ -22,7 +22,16 @@ test("arrears filter only marks users present in the authorised authoritative bi
   assert.equal(clubMembershipStatusMatches("active", "arrears", "user-b", usersWithArrears), false);
   assert.equal(clubMembershipStatusMatches("active", "arrears", undefined, usersWithArrears), false);
   assert.match(page, /club_list_membership_billing_attention/);
-  assert.match(page, /\["failed", "grace", "overdue", "retry_scheduled"\]/);
+  const now = Date.parse("2026-12-28T12:00:00Z");
+  const rows = currentDirectoryBillingRows([
+    { customer_id: "failed-in-grace", state: "grace", next_due_at: "2026-12-21T00:00:00Z", grace_expires_at: "2026-12-29T00:00:00Z" },
+    { customer_id: "failed-expired", state: "overdue", next_due_at: "2026-12-20T00:00:00Z", grace_expires_at: "2026-12-27T00:00:00Z" },
+    { customer_id: "future", state: "due", next_due_at: "2027-01-23T00:00:00Z" },
+    { customer_id: "processing", state: "payment_pending", next_due_at: "2026-12-20T00:00:00Z" },
+    { customer_id: "paid", state: "paid", next_due_at: "2026-12-20T00:00:00Z" },
+  ], now);
+  assert.deepEqual(rows.map(row => row.customer_id), ["failed-in-grace", "failed-expired"]);
+  assert.deepEqual(currentDirectoryGraceRows(rows, now).map(row => row.customer_id), ["failed-in-grace"]);
 });
 
 test("search includes email, phone and record reference, with home and plan filters", () => {

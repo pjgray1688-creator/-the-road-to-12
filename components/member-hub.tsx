@@ -44,8 +44,9 @@ export function MemberHub({ data, demoMode = false, loadIssue, membershipLinked 
     {demoMode ? <MemberDemoNotice/> : null}
     {data.map(item => {
       const orgId = encodeURIComponent(item.organisation.id);
-      const membership = selectMemberMembership(item.profile.memberships);
-      const displayStatus = membership ? memberMembershipDisplayStatus(membership) : undefined;
+      const projectedMembershipId = item.profile.access?.state === "active" ? item.profile.access.membershipId : undefined;
+      const membership = selectMemberMembership(item.profile.memberships, undefined, projectedMembershipId);
+      const displayStatus = membership ? memberMembershipDisplayStatus(membership, undefined, membership.id === projectedMembershipId) : undefined;
       const lifetime = membership ? membershipPresentation(membership.productName, item.lifetimeProductIds?.includes(membership.productId) === true) : undefined;
       const venues = item.locations ?? [];
       const accessIds = item.profile.access?.permittedLocationIds;

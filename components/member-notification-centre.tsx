@@ -44,8 +44,8 @@ export function MemberNotificationCentre() {
   </div>;
 }
 
-export function MemberNotificationNavLink() {
+export function MemberNotificationNavLink({ href = "/member-hub/notifications", selected = false }: { href?: string; selected?: boolean }) {
   const [unread, setUnread] = useState(0);
   useEffect(() => { let active = true; void fetch("/api/member/notifications", { credentials: "same-origin", cache: "no-store" }).then(r => r.ok ? r.json() : null).then(data => { if (active && Number.isInteger(data?.unreadCount)) setUnread(data.unreadCount); }).catch(() => undefined); return () => { active = false; }; }, []);
-  return <Link className="member-notification-nav-link" href="/member-hub/notifications" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}><span aria-hidden="true">🔔</span><small>Alerts</small>{unread ? <b>{unread > 99 ? "99+" : unread}</b> : null}</Link>;
+  return <Link className={`member-notification-nav-link${selected ? " selected" : ""}`} href={href} aria-current={selected ? "page" : undefined} aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}><span aria-hidden="true">🔔</span><small>Alerts</small>{unread ? <b>{unread > 99 ? "99+" : unread}</b> : null}</Link>;
 }

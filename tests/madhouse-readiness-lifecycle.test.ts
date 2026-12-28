@@ -6,12 +6,16 @@ import { isActionableApparelOrder } from "../lib/club-order-operations";
 
 const noUsers = new Set<string>();
 
-test("directory keeps valid payment grace active and moves expired recovery into lapsed", () => {
+test("directory follows bounded projected access without changing paid-through dates and keeps grace visible in Lapsed", () => {
   const arrearsUsers = new Set(["member-1", "member-2"]);
   const graceUsers = new Set(["member-1"]);
   assert.equal(clubDirectoryMembershipStatus("active", "2026-12-20T00:00:00Z", new Date("2026-12-28T00:00:00Z"), false, true), "active");
+  assert.equal(clubDirectoryMembershipStatus("active", "2026-12-20T00:00:00Z", new Date("2026-12-28T00:00:00Z"), false, false, true), "active");
+  assert.equal(clubDirectoryMembershipStatus("active", "2026-12-20T00:00:00Z", new Date("2026-12-28T00:00:00Z"), false, false, false), "expired");
+  assert.equal(clubDirectoryMembershipStatus("cancelled", "2026-12-20T00:00:00Z", new Date("2026-12-28T00:00:00Z"), false, false, true), "cancelled");
   assert.equal(clubMembershipStatusMatches("active", "active", "member-1", arrearsUsers, undefined, noUsers, graceUsers), true);
-  assert.equal(clubMembershipStatusMatches("active", "lapsed", "member-1", arrearsUsers, undefined, noUsers, graceUsers), false);
+  assert.equal(clubMembershipStatusMatches("active", "active", "member-2", arrearsUsers, undefined, noUsers, noUsers, noUsers, true), true);
+  assert.equal(clubMembershipStatusMatches("active", "lapsed", "member-1", arrearsUsers, undefined, noUsers, graceUsers), true);
   assert.equal(clubMembershipStatusMatches("active", "lapsed", "member-2", arrearsUsers), true);
   assert.equal(clubMembershipStatusMatches("cancelled", "active", "member-3"), false);
 });

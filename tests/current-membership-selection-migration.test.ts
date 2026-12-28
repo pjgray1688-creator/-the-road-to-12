@@ -8,7 +8,7 @@ const hub = readFileSync("components/member-hub.tsx", "utf8");
 const registration = readFileSync("supabase/deployment/2026-12-21-madhouse-current-membership-selection-ledger-registration.sql", "utf8");
 
 test("Member Area and Club summaries rank current valid coverage ahead of historical rows", () => {
-  assert.match(hub, /selectMemberMembership\(item\.profile\.memberships\)/);
+  assert.match(hub, /selectMemberMembership\(item\.profile\.memberships, undefined, projectedMembershipId\)/);
   assert.equal((sql.match(/order by \((?:ms|m)\.status='active' and (?:ms|m)\.starts_at<=now\(\) and \((?:ms|m)\.ends_at is null or (?:ms|m)\.ends_at>now\(\)\)\) desc/g) ?? []).length, 3);
   assert.match(sql, /create or replace function public\.club_list_member_summaries/);
   assert.match(sql, /create or replace function public\.club_list_unlinked_membership_customers/);

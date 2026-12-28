@@ -19,6 +19,7 @@ type Props = {
   graceUserIds?: string[];
   graceCustomerIds?: string[];
   paymentMethodsAvailable?: boolean;
+  projectedAccessByCustomer?: Record<string, boolean>;
   initialQuery?: string;
   initialStatus?: string;
   initialAccess?: string;
@@ -43,7 +44,7 @@ type Row = ClubDirectoryRow & {
   status?: string; endsAt?: string; homeId?: string; homeName?: string; ref: string; accessState?: string; imported: boolean;
 };
 
-export function ClubMembersDirectory({ members, organisationId, customers = [], billingStatusAvailable = false, arrearsUserIds = [], arrearsCustomerIds = [], graceUserIds = [], graceCustomerIds = [], paymentMethodsAvailable = false, paymentMethodsByCustomer = {}, initialPaymentMethod = "all", initialQuery = "", initialStatus = "active", initialAccess = "all", initialHome = "all", initialPlan = "all", initialSort = "name", initialDirection = "asc", initialPage = 1 }: Props) {
+export function ClubMembersDirectory({ members, organisationId, customers = [], billingStatusAvailable = false, arrearsUserIds = [], arrearsCustomerIds = [], graceUserIds = [], graceCustomerIds = [], paymentMethodsAvailable = false, paymentMethodsByCustomer = {}, projectedAccessByCustomer = {}, initialPaymentMethod = "all", initialQuery = "", initialStatus = "active", initialAccess = "all", initialHome = "all", initialPlan = "all", initialSort = "name", initialDirection = "asc", initialPage = 1 }: Props) {
   const router = useRouter();
   const [query, setQuery] = useState(initialQuery);
   const [statusFilter, setStatusFilter] = useState(initialStatus);
@@ -64,32 +65,32 @@ export function ClubMembersDirectory({ members, organisationId, customers = [], 
       key: `member:${member.id}`, id: member.customerId ?? member.id, customerId: member.customerId ?? member.id, userId: member.userId,
       displayName: formatClubMemberDisplayName(member.displayName), email: member.email, phone: member.phone,
       paymentMethod: (member.customerId ? paymentMethodsByCustomer[member.customerId] : undefined) ?? "unconfirmed",
-      plan: member.membershipName, status: clubDirectoryMembershipStatus(member.membershipStatus, member.membershipEndsAt, new Date(), member.membershipLifetime, Boolean((member.userId && graceUsers.has(member.userId)) || (member.customerId && graceCustomers.has(member.customerId)))), endsAt: member.membershipEndsAt,
+      plan: member.membershipName, status: clubDirectoryMembershipStatus(member.membershipStatus, member.membershipEndsAt, new Date(), member.membershipLifetime, Boolean((member.userId && graceUsers.has(member.userId)) || (member.customerId && graceCustomers.has(member.customerId))), projectedAccessByCustomer[member.customerId ?? member.id] === true), endsAt: member.membershipEndsAt,
       homeId: member.homeLocation?.id, homeName: member.homeLocation?.name,
       ref: (member.customerId ?? member.id).slice(0, 8).toUpperCase(), accessState: member.accessState,
       membershipActive: member.membershipActive, r12Linked: member.r12Linked ?? Boolean(member.userId), accountVerified: member.accountVerified,
-      credentialIssued: member.credentialIssued, accessEligible: member.accessEligible, imported: false,
+      credentialIssued: member.credentialIssued, accessEligible: member.accessEligible, projectedAccessAllowed: projectedAccessByCustomer[member.customerId ?? member.id], imported: false,
     })),
     ...customers.map(customer => ({
       key: `customer:${customer.id}`, id: customer.id, customerId: customer.id, userId: customer.userId, displayName: formatClubMemberDisplayName(customer.displayName),
       paymentMethod: paymentMethodsByCustomer[customer.id] ?? "unconfirmed",
       email: customer.email, phone: customer.phone, plan: customer.membershipName,
       status: customer.membershipName
-        ? clubDirectoryMembershipStatus(customer.membershipStatus ?? customer.directoryStatus, customer.membershipEndsAt, new Date(), customer.membershipLifetime, Boolean((customer.userId && graceUsers.has(customer.userId)) || graceCustomers.has(customer.id)))
+        ? clubDirectoryMembershipStatus(customer.membershipStatus ?? customer.directoryStatus, customer.membershipEndsAt, new Date(), customer.membershipLifetime, Boolean((customer.userId && graceUsers.has(customer.userId)) || graceCustomers.has(customer.id)), projectedAccessByCustomer[customer.id] === true)
         : customer.directoryStatus ?? customer.membershipStatus ?? "pending_review",
       endsAt: customer.membershipEndsAt, homeId: customer.homeLocation?.id, homeName: customer.homeLocation?.name,
       ref: customer.id.slice(0, 8).toUpperCase(), membershipActive: customer.membershipActive,
       r12Linked: customer.r12Linked ?? Boolean(customer.userId), accountVerified: customer.accountVerified,
-      credentialIssued: customer.credentialIssued, accessEligible: customer.accessEligible, imported: true,
+      credentialIssued: customer.credentialIssued, accessEligible: customer.accessEligible, projectedAccessAllowed: projectedAccessByCustomer[customer.id], imported: true,
     })),
-  ], [members, customers, graceUsers, graceCustomers, paymentMethodsByCustomer]);
+  ], [members, customers, graceUsers, graceCustomers, paymentMethodsByCustomer, projectedAccessByCustomer]);
 
   const homes = useMemo(() => [...new Map(rows.filter(row => row.homeId && row.homeName).map(row => [row.homeId!, row.homeName!])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [rows]);
   const plans = useMemo(() => [...new Set(rows.map(row => row.plan).filter((value): value is string => Boolean(value)))].sort((a, b) => a.localeCompare(b)), [rows]);
 
   const filtered = useMemo(() => {
     return rows.filter(row => {
-      return matchesClubMemberDirectoryFilters(row, { query, status: statusFilter, access: accessFilter, home: homeFilter, plan: planFilter, arrearsUserIds: arrears, arrearsCustomerIds: arrearsCustomers, graceUserIds: graceUsers, graceCustomerIds: graceCustomers, paymentMethod: paymentMethodsAvailable ? paymentMethodFilter : "all" });
+      return matchesClubMemberDirectoryFilters(row, { query, status: query.trim() ? "all" : statusFilter, access: accessFilter, home: homeFilter, plan: planFilter, arrearsUserIds: arrears, arrearsCustomerIds: arrearsCustomers, graceUserIds: graceUsers, graceCustomerIds: graceCustomers, paymentMethod: paymentMethodsAvailable ? paymentMethodFilter : "all" });
     }).sort((a, b) => compareClubMemberDirectoryRows(a, b, sortField, direction));
   }, [rows, query, statusFilter, accessFilter, homeFilter, planFilter, paymentMethodFilter, sortField, direction, arrears, arrearsCustomers, graceUsers, graceCustomers, paymentMethodsAvailable]);
 

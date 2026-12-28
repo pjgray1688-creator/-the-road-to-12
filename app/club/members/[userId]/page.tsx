@@ -1,4 +1,4 @@
-/* eslint-disable react-hooks/error-boundaries */
+/* eslint-disable react-hooks/error-boundaries, react-hooks/purity */
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { AppNav } from "@/components/app-nav";
@@ -33,7 +33,7 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
   try {
     const member = context.members.find(item => item.userId === decodeURIComponent(userId));
     if (!member) return <AppShell className="module-page club-page"><PageHeader title="Member" /><EmptyState title="Member not found">This person is not part of the selected organisation.</EmptyState><AppNav /></AppShell>;
-    const [profile, products, joinResult, canChangeMembershipAccess, canManageHousehold, canPerformInduction, canExtendPaymentGrace, locations, canEditMemberContact, canViewEmergencyContact, canManageOrders, canManageMemberships, canRecordMembershipCash, canViewAccessCredentials, canManageFamilyPricing, canTakeMembershipPayment, canViewFinance, orders] = await Promise.all([
+    const [loadedProfile, products, joinResult, canChangeMembershipAccess, canManageHousehold, canPerformInduction, canExtendPaymentGrace, locations, canEditMemberContact, canViewEmergencyContact, canManageOrders, canManageMemberships, canRecordMembershipCash, canViewAccessCredentials, canManageFamilyPricing, canTakeMembershipPayment, canViewFinance, orders] = await Promise.all([
       context.repository.getMemberOperationalProfile(context.organisation.id, member.userId),
       context.repository.listProducts(context.organisation.id, true),
       supabase.rpc("club_get_member_join_state", { p_organisation_id: context.organisation.id, p_user_id: member.userId }),
@@ -53,9 +53,32 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
       context.hasCapability("finance.view"),
       context.repository.listOrdersForMember(context.organisation.id, undefined, member.userId),
     ]);
+    const profileProjectionResult = loadedProfile.customer && context.organisation.id === "fa44592a-1593-4ad3-a621-63a4a4bcbceb"
+      ? await supabase.rpc("club_list_madhouse_member_access_projections", { p_organisation_id: context.organisation.id })
+      : { data: null, error: null };
+    const profileProjectionRows = !profileProjectionResult.error && Array.isArray(profileProjectionResult.data)
+      ? profileProjectionResult.data as Array<{ customer_id?: string; membership_id?: string | null; access_allowed?: boolean; state?: string; reason?: string | null; valid_from?: string | null; valid_until?: string | null }>
+      : [];
+    const memberProjection = loadedProfile.customer
+      ? profileProjectionRows.find(row => row.customer_id === loadedProfile.customer?.id)
+      : undefined;
+    const profile = memberProjection && typeof memberProjection.access_allowed === "boolean"
+      ? { ...loadedProfile, access: {
+        state: memberProjection.access_allowed ? "active" as const : memberProjection.state === "needs_attention" ? "needs_attention" as const : "unavailable" as const,
+        ...(memberProjection.reason ? { reason: memberProjection.reason } : {}),
+        ...(memberProjection.membership_id ? { membershipId: memberProjection.membership_id } : {}),
+        ...(memberProjection.valid_from ? { validFrom: memberProjection.valid_from } : {}),
+        ...(memberProjection.valid_until ? { validUntil: memberProjection.valid_until } : {}),
+      } }
+      : loadedProfile;
     const customer = profile.customer;
     const canViewPaymentHistory = canTakeMembershipPayment || canViewFinance;
-    const current = selectMembershipForManagement(profile.memberships);
+    const projectedMembership = profile.access?.membershipId
+      ? profile.memberships.find(item => item.id === profile.access?.membershipId)
+      : undefined;
+    const current = projectedMembership && profile.access?.state === "active"
+      ? projectedMembership
+      : selectMembershipForManagement(profile.memberships);
     const membershipDetailResults = customer && canManageMemberships
       ? await supabase.rpc("club_list_member_membership_management_details", { p_organisation_id: context.organisation.id, p_customer_id: customer.id })
       : { data: [], error: null };
@@ -94,7 +117,8 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
     const contact = contactResult.data && typeof contactResult.data === "object" ? contactResult.data as { phone?: string | null; address_line_1?: string | null; address_line_2?: string | null; town_city?: string | null; postcode?: string | null } : undefined;
     const emergency = emergencyResult.data && typeof emergencyResult.data === "object" ? emergencyResult.data as { name?: string | null; phone?: string | null } : undefined;
     const stripeCancellationScheduled = cancellationReview.data && typeof cancellationReview.data === "object" && (cancellationReview.data as { available?: unknown }).available === true;
-    const hasExpiredActiveMembership = profile.memberships.some(item => clubMembershipHasExpiredActiveDates(item.status, item.startsAt, item.endsAt));
+    const hasExpiredActiveMembership = profile.memberships.some(item => clubMembershipHasExpiredActiveDates(item.status, item.startsAt, item.endsAt))
+      && !(projectedMembership && profile.access?.state === "active");
     const currentPresentation = current ? membershipPresentation(current.productName, products.some(product => product.id === current.productId && product.isLifetime)) : undefined;
     const safety = safetyResult.data && typeof safetyResult.data === "object" ? safetyResult.data as { ageState?: string; inductionState?: string; inductionRequired?: boolean; twentyFourHourEligible?: boolean; membershipEligible?: boolean; inductionBooking?: { id?: string; startsAt?: string; locationId?: string } | null } : undefined;
     const household = Array.isArray(householdResult.data) ? householdResult.data as Array<{ customerId: string; displayName?: string; billingContact?: boolean; coverageRole?: "adult" | "child" | "other"; accountLinked?: boolean; accessAllowed?: boolean | null; accessState?: string | null }> : [];
@@ -110,7 +134,7 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
     const joinState = !joinResult.error && joinResult.data && typeof joinResult.data === "object" ? joinResult.data as JoinState : undefined;
     const memberOrders = orders;
     return <AppShell className="module-page club-page"><PageHeader title={formatClubMemberDisplayName(customer?.displayName)} /><ClubSectionNav organisation={context.organisation} role={context.role} contexts={context.availableContexts} />
-      <ClubMemberProfileLayout organisationId={context.organisation.id} organisationSlug={context.organisation.slug} memberUserId={member.userId} memberRole={context.role} profile={profile} customerId={customer?.id} contact={contact} emergency={emergency} emergencyContactUnavailable={Boolean(emergencyResult.error)} safetyUnavailable={Boolean(safetyResult.error)} householdUnavailable={Boolean(householdResult.error)} editableProfile={editableProfile} canEditMemberContact={canEditMemberContact} editLoadFailed={Boolean(editableProfileResult.error)} safety={safety} current={current} hasExpiredActiveMembership={hasExpiredActiveMembership} currentPresentation={currentPresentation} membershipDetails={membershipDetails} availableReceipts={availableReceipts} staffNotes={staffNotes} auditActivity={auditActivity} familyContracts={familyContracts} canManageFamilyPricing={canManageFamilyPricing} products={products} locations={locations} household={household} canManageHousehold={canManageHousehold} canChangeMembershipAccess={canChangeMembershipAccess} canManageMemberships={canManageMemberships} canViewAccessCredentials={canViewAccessCredentials} canRecordMembershipCash={canRecordMembershipCash} canExtendPaymentGrace={canExtendPaymentGrace} canTakeMembershipPayment={canTakeMembershipPayment} canPerformInduction={canPerformInduction} canManageOrders={canManageOrders} joinState={joinState} billingRows={billingRows} billingHistoryUnavailable={Boolean(billingResult.error)} stripeSetupFlows={stripeSetupFlows} allowSyntheticHandover={process.env.VERCEL_ENV === "preview" && context.organisation.id === "59a3cef9-13ce-4ce3-b231-8011d3c678d4" && customer?.id === "31614680-a955-494c-b42d-b166bfc1d9b0" && member.userId === "a04afec0-399e-4afe-af01-9b61d802951b"} goCardlessTransactions={goCardlessTransactions} goCardlessHistoryUnavailable={Boolean(goCardlessResult.error)} stripeTransactions={stripeTransactions} stripeHistoryUnavailable={Boolean(stripeResult.error)} graceContexts={graceContexts} balance={balance} memberOrders={memberOrders} stripeCancellationScheduled={stripeCancellationScheduled} />
+      <ClubMemberProfileLayout organisationId={context.organisation.id} organisationSlug={context.organisation.slug} asOf={Date.now()} memberUserId={member.userId} memberRole={context.role} profile={profile} customerId={customer?.id} contact={contact} emergency={emergency} emergencyContactUnavailable={Boolean(emergencyResult.error)} safetyUnavailable={Boolean(safetyResult.error)} householdUnavailable={Boolean(householdResult.error)} editableProfile={editableProfile} canEditMemberContact={canEditMemberContact} editLoadFailed={Boolean(editableProfileResult.error)} safety={safety} current={current} hasExpiredActiveMembership={hasExpiredActiveMembership} currentPresentation={currentPresentation} membershipDetails={membershipDetails} availableReceipts={availableReceipts} staffNotes={staffNotes} auditActivity={auditActivity} familyContracts={familyContracts} canManageFamilyPricing={canManageFamilyPricing} products={products} locations={locations} household={household} canManageHousehold={canManageHousehold} canChangeMembershipAccess={canChangeMembershipAccess} canManageMemberships={canManageMemberships} canViewAccessCredentials={canViewAccessCredentials} canRecordMembershipCash={canRecordMembershipCash} canExtendPaymentGrace={canExtendPaymentGrace} canTakeMembershipPayment={canTakeMembershipPayment} canPerformInduction={canPerformInduction} canManageOrders={canManageOrders} joinState={joinState} billingRows={billingRows} billingHistoryUnavailable={Boolean(billingResult.error)} stripeSetupFlows={stripeSetupFlows} allowSyntheticHandover={process.env.VERCEL_ENV === "preview" && context.organisation.id === "59a3cef9-13ce-4ce3-b231-8011d3c678d4" && customer?.id === "31614680-a955-494c-b42d-b166bfc1d9b0" && member.userId === "a04afec0-399e-4afe-af01-9b61d802951b"} goCardlessTransactions={goCardlessTransactions} goCardlessHistoryUnavailable={Boolean(goCardlessResult.error)} stripeTransactions={stripeTransactions} stripeHistoryUnavailable={Boolean(stripeResult.error)} graceContexts={graceContexts} balance={balance} memberOrders={memberOrders} stripeCancellationScheduled={stripeCancellationScheduled} />
       <Link className="club-profile-back" href={pageParams?.returnTo?.startsWith("/club/members?") ? pageParams.returnTo : `/club/members?org=${encodeURIComponent(context.organisation.id)}`}>‹ <span>Back to members</span></Link><AppNav />
     </AppShell>;
   } catch {

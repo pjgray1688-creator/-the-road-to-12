@@ -6,17 +6,18 @@ export function membershipIsWithinDates(membership: MembershipSelectionCandidate
   return Number.isFinite(startsAt) && startsAt <= now.getTime() && endsAt > now.getTime();
 }
 
-export function memberMembershipDisplayStatus(membership: MembershipSelectionCandidate, now = new Date()) {
-  if (membership.status === "active" && membership.endsAt && Date.parse(membership.endsAt) <= now.getTime()) return "expired";
+export function memberMembershipDisplayStatus(membership: MembershipSelectionCandidate, now = new Date(), accessAllows = false) {
+  if (membership.status === "active" && membership.endsAt && Date.parse(membership.endsAt) <= now.getTime()) return accessAllows ? "active" : "expired";
   if (membership.status === "active" && Date.parse(membership.startsAt) > now.getTime()) return "pending";
   return membership.status;
 }
 
 /** Prefer actual current coverage over a newer or active-but-expired history row. */
-export function selectMemberMembership(memberships: MembershipSelectionCandidate[], now = new Date()): MembershipSelectionCandidate | undefined {
+export function selectMemberMembership(memberships: MembershipSelectionCandidate[], now = new Date(), preferredMembershipId?: string): MembershipSelectionCandidate | undefined {
   if (!memberships.length) return undefined;
   const starts = (membership: MembershipSelectionCandidate) => Date.parse(membership.startsAt);
   const rank = (membership: MembershipSelectionCandidate) => {
+    if (membership.id === preferredMembershipId) return -1;
     if (membership.status === "active" && membershipIsWithinDates(membership, now)) return 0;
     if (membership.status === "paused" && membershipIsWithinDates(membership, now)) return 1;
     if (membership.status === "active" && starts(membership) > now.getTime()) return 2;

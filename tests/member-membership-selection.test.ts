@@ -27,3 +27,13 @@ test("an active status with expired dates is presented as expired when no curren
   const row = membership("stale", "active", "2026-09-01T00:00:00Z", "2026-11-30T00:00:00Z");
   assert.equal(memberMembershipDisplayStatus(row, now), "expired");
 });
+
+test("verified access projection preserves the paid-through date while keeping bounded access active", () => {
+  const now = new Date("2026-12-29T12:00:00Z");
+  const recovered = membership("gocardless-retry", "active", "2026-10-29T00:00:00Z", "2026-12-28T00:00:00Z");
+  assert.equal(memberMembershipDisplayStatus(recovered, now), "expired");
+  assert.equal(memberMembershipDisplayStatus(recovered, now, true), "active");
+  const other = membership("historical", "active", "2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z");
+  assert.equal(selectMemberMembership([other, recovered], now, "gocardless-retry")?.id, "gocardless-retry");
+  assert.equal(recovered.endsAt, "2026-12-28T00:00:00Z");
+});

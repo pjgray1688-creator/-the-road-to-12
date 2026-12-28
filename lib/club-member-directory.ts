@@ -18,6 +18,8 @@ export type ClubDirectoryRow = {
   accountVerified?: boolean;
   credentialIssued?: boolean;
   accessEligible?: boolean;
+  /** Fresh Madhouse door projection result; this takes precedence over stored end dates. */
+  projectedAccessAllowed?: boolean;
   imported: boolean;
 };
 export type ClubDirectoryFilters = {
@@ -32,6 +34,20 @@ export type ClubDirectoryFilters = {
   graceCustomerIds?: ReadonlySet<string>;
   paymentMethod?: string;
 };
+export type DirectoryBillingRow = { user_id?: string; customer_id?: string; state?: string; next_due_at?: string; grace_expires_at?: string };
+
+/** Only due, unpaid lifecycle rows participate in directory recovery filters. */
+export function currentDirectoryBillingRows(rows: readonly DirectoryBillingRow[], now = Date.now()) {
+  return rows.filter(row => typeof row.next_due_at === "string" && Number.isFinite(Date.parse(row.next_due_at))
+    && Date.parse(row.next_due_at) <= now
+    && ["due", "failed", "grace", "overdue", "retry_scheduled"].includes(String(row.state)));
+}
+
+export function currentDirectoryGraceRows(rows: readonly DirectoryBillingRow[], now = Date.now()) {
+  return rows.filter(row => ["grace", "retry_scheduled"].includes(String(row.state))
+    && typeof row.grace_expires_at === "string" && Number.isFinite(Date.parse(row.grace_expires_at))
+    && Date.parse(row.grace_expires_at) > now);
+}
 
 export function clubMembershipHasExpiredActiveDates(status: string | undefined, startsAt: string | undefined, endsAt: string | undefined, nowMs = Date.now()) {
   if (status !== "active" || !startsAt || !endsAt) return false;
@@ -40,13 +56,15 @@ export function clubMembershipHasExpiredActiveDates(status: string | undefined, 
   return Number.isFinite(start) && Number.isFinite(end) && start <= nowMs && end <= nowMs;
 }
 
-export function clubMembershipStatusMatches(status: string | undefined, filter: string, userId?: string, arrearsUserIds: ReadonlySet<string> = new Set(), customerId?: string, arrearsCustomerIds: ReadonlySet<string> = new Set(), graceUserIds: ReadonlySet<string> = new Set(), graceCustomerIds: ReadonlySet<string> = new Set()) {
+export function clubMembershipStatusMatches(status: string | undefined, filter: string, userId?: string, arrearsUserIds: ReadonlySet<string> = new Set(), customerId?: string, arrearsCustomerIds: ReadonlySet<string> = new Set(), graceUserIds: ReadonlySet<string> = new Set(), graceCustomerIds: ReadonlySet<string> = new Set(), projectedAccessAllowed = false) {
   if (filter === "all") return true;
   const value = (status ?? "").toLowerCase();
   const hasArrears = Boolean((userId && arrearsUserIds.has(userId)) || (customerId && arrearsCustomerIds.has(customerId)));
   const inGrace = Boolean((userId && graceUserIds.has(userId)) || (customerId && graceCustomerIds.has(customerId)));
-  if (filter === "lapsed") return hasArrears && !inGrace && ["active", "expired", "lapsed"].includes(value);
-  if (filter === "active") return (["active", "lifetime"].includes(value) && !hasArrears) || inGrace;
+  // Lapsed is a payment-recovery view. Members can also appear in Active while
+  // their verified seven-day/retry grace still permits access.
+  if (filter === "lapsed") return hasArrears && ["active", "expired", "lapsed"].includes(value);
+  if (filter === "active") return (["active", "lifetime"].includes(value) && (!hasArrears || inGrace || projectedAccessAllowed)) || inGrace;
   if (filter === "expired") return ["expired", "lapsed"].includes(value);
   if (filter === "cancelled") return value === "cancelled";
   if (filter === "arrears") return hasArrears;
@@ -58,12 +76,15 @@ export function clubMembershipStatusMatches(status: string | undefined, filter: 
 }
 
 /** Expired source records become Former only after the agreed two-month window. */
-export function clubDirectoryMembershipStatus(status: string | undefined, endsAt?: string, now = new Date(), isLifetime = false, inGrace = false): string {
+export function clubDirectoryMembershipStatus(status: string | undefined, endsAt?: string, now = new Date(), isLifetime = false, inGrace = false, projectedAccessAllowed = false): string {
   const value = (status ?? "").toLowerCase();
   if (value === "cancelled") return "cancelled";
   if (["ended", "former"].includes(value)) return "former";
   if (value === "active" && isLifetime) return "lifetime";
   if (value === "active" && inGrace) return "active";
+  // A current authorized door projection is the canonical access decision.
+  // It may extend only access validity; it never rewrites paid-through dates.
+  if (value === "active" && projectedAccessAllowed) return "active";
   if (value === "active" && endsAt && Date.parse(endsAt) <= now.getTime()) return "expired";
   if (["expired", "lapsed", "ended", "former", "inactive"].includes(value)) return "expired";
   return value;
@@ -119,7 +140,7 @@ export function matchesClubMemberDirectoryFilters(row: ClubDirectoryRow, filters
     || (filters.access === "credential_issued" && row.credentialIssued === true)
     || (filters.access === "access_eligible" && row.accessEligible === true);
   return (!term || searchable.includes(term) || (digits.length >= 4 && phoneDigits.includes(digits)))
-    && clubMembershipStatusMatches(row.status, filters.status, row.userId, filters.arrearsUserIds, row.customerId, filters.arrearsCustomerIds, filters.graceUserIds, filters.graceCustomerIds)
+    && clubMembershipStatusMatches(row.status, filters.status, row.userId, filters.arrearsUserIds, row.customerId, filters.arrearsCustomerIds, filters.graceUserIds, filters.graceCustomerIds, row.projectedAccessAllowed)
     && accessMatches
     && (filters.home === "all" || row.homeId === filters.home)
     && (filters.plan === "all" || row.plan === filters.plan)

@@ -30,7 +30,14 @@ export default async function MemberHubPage({ searchParams }: { searchParams?: P
     const org = (item.organisation && typeof item.organisation === "object" ? item.organisation : {}) as Record<string, unknown>;
     const organisation = { id: String(org.id), name: String(org.name), slug: String(org.slug), active: org.active !== false, branding: org.branding as never };
     try {
-      const profile = await repository.getMemberOperationalProfile(organisation.id, user.id);
+      const loadedProfile = await repository.getMemberOperationalProfile(organisation.id, user.id);
+      const projectionResult = organisation.id === "fa44592a-1593-4ad3-a621-63a4a4bcbceb" && loadedProfile.customer?.id
+        ? await supabase.rpc("club_get_my_madhouse_member_access_projection", { p_organisation_id: organisation.id, p_customer_id: loadedProfile.customer.id })
+        : { data: null, error: null };
+      const projection = projectionResult.data && typeof projectionResult.data === "object" ? projectionResult.data as Record<string, unknown> : {};
+      const profile = !projectionResult.error && projection.customer_id === loadedProfile.customer?.id && typeof projection.access_allowed === "boolean"
+        ? { ...loadedProfile, access: { state: projection.access_allowed ? "active" as const : projection.state === "needs_attention" ? "needs_attention" as const : "unavailable" as const, ...(typeof projection.reason === "string" ? { reason: projection.reason } : {}), ...(typeof projection.membership_id === "string" ? { membershipId: projection.membership_id } : {}), ...(typeof projection.valid_until === "string" ? { validUntil: projection.valid_until } : {}) } }
+        : loadedProfile;
       const [balance, sessions, products, locations] = await Promise.all([
         profile.customer ? repository.getBalanceAccountForCustomer(organisation.id, profile.customer.id) : undefined,
         repository.listClassSessions(organisation.id),

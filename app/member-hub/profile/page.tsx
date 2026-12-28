@@ -46,6 +46,13 @@ export default async function MemberProfilePage() {
     : [];
   const profile = object(profileData);
   const customer = object(profile.customer);
+  if (organisationId === "fa44592a-1593-4ad3-a621-63a4a4bcbceb" && typeof customer.id === "string") {
+    const projectionResult = await client.rpc("club_get_my_madhouse_member_access_projection", { p_organisation_id: organisationId, p_customer_id: customer.id });
+    const projection = object(projectionResult.data);
+    if (!projectionResult.error && projection.customer_id === customer.id && typeof projection.access_allowed === "boolean") {
+      profile.access = { state: projection.access_allowed ? "active" : projection.state === "needs_attention" ? "needs_attention" : "unavailable", reason: text(projection.reason), membershipId: text(projection.membership_id), validUntil: text(projection.valid_until) };
+    }
+  }
   const billingRows = Array.isArray(billingResult.data) ? billingResult.data as Row[] : [];
   const recoveryRows = Array.isArray(recoveryResult.data) ? recoveryResult.data as Row[] : [];
   const allBillingRows = [...billingRows, ...recoveryRows.filter(row => !billingRows.some(existing => text(existing.id) === text(row.id)))];
@@ -84,7 +91,7 @@ export default async function MemberProfilePage() {
 
     <Surface className={styles.section}>
       <div className={styles.sectionHeading}><div><span className="eyebrow">ACCESS &amp; INDUCTION</span><h2>Access and induction</h2></div></div>
-      <p className={styles.muted}>{inductionState.required === true ? `Induction: ${text(inductionState.state) || "Check current requirements"}. Your access remains subject to your membership and gym eligibility.` : "Your gym access remains subject to your membership and current eligibility."}</p>
+      <p className={styles.muted}>{profile.access && typeof profile.access === "object" ? `Current door access: ${text(object(profile.access).state) === "active" ? "eligible" : text(object(profile.access).state) === "needs_attention" ? "under review" : "not currently eligible"}. ` : "Current door access could not be verified. "}{inductionState.required === true ? `Induction: ${text(inductionState.state) || "Check current requirements"}. Access also depends on your membership and gym eligibility.` : "Access remains subject to your membership and current eligibility."}</p>
       <Link className={styles.accessLink} href={`/member-hub/access?org=${encodeURIComponent(organisationId)}`}><span><strong>Open Gym Access</strong><small>View access information and any required induction</small></span><b aria-hidden="true">›</b></Link>
       <Link className={styles.accessLink} href={`/member-hub/documents?org=${encodeURIComponent(organisationId)}`}><span><strong>Membership documents</strong><small>View available terms and membership documents</small></span><b aria-hidden="true">›</b></Link>
     </Surface>
