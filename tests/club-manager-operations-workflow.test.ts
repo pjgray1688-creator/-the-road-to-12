@@ -40,9 +40,11 @@ test("operations dashboard exposes only capability-authorised, tenant-scoped que
   assert.match(migration, /revoke all on function public\.club_get_madhouse_operations_dashboard\(uuid\) from public,anon/);
   assert.match(migration, /grant execute on function public\.club_get_madhouse_operations_dashboard\(uuid\) to authenticated/);
   const overview = read("../app/club/page.tsx");
-  for (const label of ["Confirmed arrears in the last seven days", "Unresolved failed membership payments", "Expired recurring cards", "Direct Debit mandates needing attention", "Recently expired recurring memberships without current coverage", "Recently expired day and week passes", "Newly registered members", "Current members without an R12 account"]) assert.ok(overview.includes(label), `missing overview queue: ${label}`);
-  assert.match(overview, /club\/members\/customer\/\$\{encodeURIComponent\(row\.customer_id\)\}/);
+  for (const label of ["Open payment arrears", "New members · last 7 days", "Outstanding orders", "Sales price checks"]) assert.ok(overview.includes(label), `missing overview queue: ${label}`);
+  for (const removed of ["Confirmed arrears in the last seven days", "Unresolved failed membership payments", "Expired recurring cards", "Direct Debit mandates needing attention", "Recently expired recurring memberships without current coverage", "Recently expired day and week passes", "Newly registered members", "Current members without an R12 account"]) assert.ok(!overview.includes(removed), `obsolete overview queue remains: ${removed}`);
   assert.match(overview, /club\/operational-alerts\?org=/);
+  assert.match(overview, /club_management_list_orders_secure/);
+  assert.match(overview, /isActionableOrder/);
   assert.match(read("../app/club/members/page.tsx"), /new Set\(\["all", "active", "lapsed"/);
 });
 

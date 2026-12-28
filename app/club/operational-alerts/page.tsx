@@ -6,7 +6,7 @@ import { listClubOrganisationContexts } from "@/lib/club-server-context";
 
 const titles: Record<string, string> = {
   arrears: "Open payment arrears",
-  new_memberships: "New memberships · last seven days",
+  new_memberships: "New members · last 7 days",
 };
 type AlertRow = {
   customer_id?: string; membership_id?: string; display_name?: string;

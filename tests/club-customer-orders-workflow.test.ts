@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { paidSupplierDemand, supplierRequirementLines } from "../lib/club-supplier-workflow";
+import { isActionableOrder } from "../lib/club-order-operations";
 
 const migration = readFileSync("supabase/migrations/2026-12-02-club-customer-orders-workflow.sql", "utf8");
 const supplierMigration = readFileSync("supabase/migrations/2026-09-22-club-supplier-commerce.sql", "utf8");
@@ -38,7 +39,12 @@ test("supplier consolidation groups exact supplier product variants and exposes 
 });
 
 test("active order queue excludes failed, cancelled and abandoned payment attempts by default", () => {
-  assert.match(ui, /\["paid","fulfilled"\]\.includes\(order\.financialStatus\)/);
+  assert.match(ui, /isActionableOrder\(order\)/);
+  assert.equal(isActionableOrder({status:"paid",financialStatus:"paid",items:[{stockTracked:true,stockReservationStatus:"active"}]}),true);
+  assert.equal(isActionableOrder({status:"pending_payment",financialStatus:"pending_payment",payments:[{status:"failed"}]}),false);
+  assert.equal(isActionableOrder({status:"pending_payment",financialStatus:"pending_payment",payments:[]}),false);
+  assert.equal(isActionableOrder({status:"cancelled",financialStatus:"cancelled"}),false);
+  assert.equal(isActionableOrder({status:"paid",financialStatus:"fulfilled",items:[{stockTracked:true,stockReservationStatus:"fulfilled"}]}),false);
   assert.match(ui, /All orders and payment attempts/);
   for (const stage of ["New paid order","Awaiting supplier purchasing","Ordered from supplier","Awaiting arrival","Ready for collection","Partially fulfilled","Fulfilled"]) assert.ok(ui.includes(stage), `missing order stage ${stage}`);
   assert.match(migration, /new\.status in \('cancelled','refunded'\)/);

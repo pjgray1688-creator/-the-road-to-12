@@ -56,16 +56,33 @@ export function moneyMinor(amount: number | undefined) {
 
 export type FinanceExportRecord = {
   date: string; source: string; reference: string; venue: string; category: string; receivingAccount?: string;
-  grossMinor: number; refundMinor?: number; currency: string; status: string;
+  customer?: string; grossMinor: number; refundMinor?: number; feeMinor?: number; currency: string; status: string;
   providerStatus?: string; reconciliation?: string;
 };
 
+export function knownProcessorFeesMinor(input: {
+  stripe: readonly { event_kind?: string | null; provider_status?: string | null; r12_duplicate?: boolean; fee_minor?: number | null }[];
+  stripeComplete: boolean;
+  goCardless: readonly { provider_status?: string | null; r12_duplicate?: boolean; fee_minor?: number | null }[];
+  goCardlessComplete: boolean;
+  r12Payments: readonly { status: string; method: string; processor_fee_minor?: number | null }[];
+  r12Complete: boolean;
+}) {
+  if (!input.stripeComplete || !input.goCardlessComplete || !input.r12Complete) return undefined;
+  const stripe = input.stripe.filter(row => row.event_kind === "payment" && row.provider_status === "succeeded" && row.r12_duplicate !== true);
+  const goCardless = input.goCardless.filter(row => row.provider_status === "paid_out" && row.r12_duplicate !== true);
+  const r12 = input.r12Payments.filter(row => row.status === "paid" && row.method === "card");
+  const fees = [...stripe.map(row => row.fee_minor), ...goCardless.map(row => row.fee_minor), ...r12.map(row => row.processor_fee_minor)];
+  if (fees.some(fee => !Number.isSafeInteger(fee) || Number(fee) < 0)) return undefined;
+  return fees.reduce<number>((total, fee) => total + Number(fee), 0);
+}
+
 export function financeTransactionsCsv(rows: readonly FinanceExportRecord[]) {
-  const columns = ["date", "source", "reference", "venue", "revenue_category", "receiving_account", "gross_minor", "refund_minor", "net_minor", "currency", "status", "provider_status", "reconciliation"];
+  const columns = ["date", "customer", "source", "reference", "venue", "revenue_category", "provider_or_account", "gross_minor", "fees_minor", "refund_minor", "net_minor", "currency", "status", "provider_status", "reconciliation"];
   const escape = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`;
   return [columns.join(","), ...rows.map(row => {
     const refundMinor = row.refundMinor ?? 0;
-    return [row.date,row.source,row.reference,row.venue,row.category,row.receivingAccount??"",row.grossMinor,refundMinor,row.grossMinor-refundMinor,
+    return [row.date,row.customer??"",row.source,row.reference,row.venue,row.category,row.receivingAccount??"",row.grossMinor,row.feeMinor??"",refundMinor,row.grossMinor-refundMinor-(row.feeMinor??0),
       row.currency,row.status,row.providerStatus ?? "",row.reconciliation ?? ""].map(escape).join(",");
   })].join("\n");
 }

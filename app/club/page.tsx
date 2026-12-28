@@ -21,6 +21,7 @@ import { listLinkedInstructorIdentities, resolveInstructorName } from "@/lib/clu
 import { displayClassTitle } from "@/lib/club-class-presentation";
 import { MADHOUSE_PRODUCTION_ORGANISATION_ID } from "@/lib/madhouse-catalogue";
 import { countDistinctMembershipSales } from "@/lib/madhouse-joining-safety";
+import { isActionableOrder } from "@/lib/club-order-operations";
 
 const roleLabel = (role: string) => role.replace(/_/g, " ").replace(/\b\w/g, letter => letter.toUpperCase());
 
@@ -96,19 +97,19 @@ export default async function ClubPage({ searchParams }: { searchParams?: Promis
       context.navigation.finance ? supabase.rpc("club_management_list_orders_secure", { p_organisation_id: context.organisation.id, p_search: null, p_status: null, p_location_id: params?.location ?? null, p_limit: 250 }) : Promise.resolve({ data: null, error: null }),
       context.navigation.members ? supabase.rpc("club_list_madhouse_recent_membership_sales", { p_organisation_id: context.organisation.id, p_location_id: params?.location ?? null, p_limit: 250 }) : Promise.resolve({ data: null, error: null }),
     ]);
-    const priceMatchRows = context.navigation.finance ? await supabase.rpc("club_list_price_match_requests", { p_organisation_id: context.organisation.id, p_status: "pending" }) : { data: null as unknown, error: null };
+    const priceMatchRows = systemAdministrator && context.navigation.finance ? await supabase.rpc("club_list_price_match_requests", { p_organisation_id: context.organisation.id, p_status: "pending" }) : { data: null as unknown, error: null };
     const priceMatchError = Boolean(priceMatchRows.error);
     const priceMatchCount = Array.isArray(priceMatchRows.data) ? priceMatchRows.data.length : 0;
     const arrearsRows = Array.isArray(arrearsResult.data) ? arrearsResult.data as Array<Record<string, unknown>> : [];
     const orderRows = Array.isArray(ordersResult.data) ? ordersResult.data as Array<Record<string, unknown>> : [];
-    const actionableOrders = orderRows.filter(order => Number(order.outstanding_minor ?? 0) > 0 || ["pending_payment", "awaiting_cash_verification", "cash_disputed"].includes(String(order.status)));
+    const actionableOrders = orderRows.filter(isActionableOrder);
     const recentSales = Array.isArray(salesResult.data) ? salesResult.data as Array<Record<string, unknown>> : [];
     const recentMembershipSaleCount = countDistinctMembershipSales(recentSales);
     const operationalAlerts = [
       { label: "Open payment arrears", count: arrearsRows.length, unavailable: !context.navigation.payments || Boolean(arrearsResult.error), detail: "Includes grace eligibility, due dates and access status", href: `/club/operational-alerts?org=${encodeURIComponent(context.organisation.id)}${params?.location ? `&location=${encodeURIComponent(params.location)}` : ""}&alert=arrears` },
-      { label: "New memberships · last 7 days", count: recentMembershipSaleCount, unavailable: !context.navigation.members || Boolean(salesResult.error), detail: "Completed new sales, newest first", href: `/club/operational-alerts?org=${encodeURIComponent(context.organisation.id)}${params?.location ? `&location=${encodeURIComponent(params.location)}` : ""}&alert=new_memberships` },
-      { label: "Outstanding orders", count: actionableOrders.length, unavailable: !context.navigation.finance || Boolean(ordersResult.error), detail: "Orders needing payment or staff action across sales channels", href: `/club/orders?org=${encodeURIComponent(context.organisation.id)}${params?.location ? `&location=${encodeURIComponent(params.location)}` : ""}` },
-      { label: "Sales price checks", count: priceMatchCount, unavailable: !context.navigation.finance || priceMatchError, detail: "Pending requests requiring a pricing decision", href: `/club/price-matches?org=${encodeURIComponent(context.organisation.id)}${params?.location ? `&location=${encodeURIComponent(params.location)}` : ""}` },
+      { label: "New members · last 7 days", count: recentMembershipSaleCount ?? 0, unavailable: !context.navigation.members || Boolean(salesResult.error) || recentMembershipSaleCount===undefined, detail: "People covered by confirmed new memberships, newest first", href: `/club/operational-alerts?org=${encodeURIComponent(context.organisation.id)}${params?.location ? `&location=${encodeURIComponent(params.location)}` : ""}&alert=new_memberships` },
+      { label: "Outstanding orders", count: actionableOrders.length, unavailable: !context.navigation.finance || Boolean(ordersResult.error), detail: "Paid orders awaiting fulfilment, drafts and receipts needing review", href: `/club/orders?org=${encodeURIComponent(context.organisation.id)}${params?.location ? `&location=${encodeURIComponent(params.location)}` : ""}` },
+      { label: "Sales price checks", count: priceMatchCount, unavailable: !systemAdministrator || !context.navigation.finance || priceMatchError, detail: "Pending requests requiring a pricing decision", href: `/club/price-matches?org=${encodeURIComponent(context.organisation.id)}${params?.location ? `&location=${encodeURIComponent(params.location)}` : ""}` },
     ];
     const now = Date.now();
     const upcomingSessions = sessions.filter(session => session.status === "scheduled" && new Date(session.startsAt).getTime() >= now).sort((a, b) => a.startsAt.localeCompare(b.startsAt));

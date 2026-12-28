@@ -23,7 +23,8 @@ test("provider revenue is evidence-linked, deduplicated, and unresolved records 
   assert.match(migration, /where income_eligible and not source_duplicate/);
   assert.match(migration, /'total_fee_minor'/);
   assert.match(page, /Classification exceptions/);
-  assert.match(page, /Recorded customer payments/);
+  assert.match(page, /Total received income/);
+  assert.doesNotMatch(page, /Franchise income/);
   const registration = readFileSync("supabase/deployment/2026-12-14-madhouse-final-production-ledger-registration.sql", "utf8");
   // The classification migration is already part of the deployed Production
   // baseline. The release ledger transaction must validate it there, not replay

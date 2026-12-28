@@ -48,11 +48,11 @@ test("price match is a compact product action with the exact product and variant
   assert.match(request, /beginApprovedPriceMatchCheckoutAction/);
 });
 
-test("pending price match requests remain visible only to the two system administrators in Club alerts", () => {
+test("pending price checks remain visible only to the two system administrators in Club alerts", () => {
   const overview = read("app/club/page.tsx");
   const admins = read("lib/club-system-administration.ts");
-  assert.match(overview, /systemAdministrator \? await supabase\.rpc\("club_list_price_match_requests"/);
-  assert.match(overview, /systemAdministrator && priceMatchCount/);
+  assert.match(overview, /systemAdministrator && context\.navigation\.finance \? await supabase\.rpc\("club_list_price_match_requests"/);
+  assert.match(overview, /unavailable: !systemAdministrator \|\| !context\.navigation\.finance \|\| priceMatchError/);
   assert.match(overview, /Operational alerts/);
   assert.match(admins, /MADHOUSE_SYSTEM_ADMIN_USER_IDS/);
   assert.match(admins, /db8c0932-ec65-40c7-b054-05b820078e5c/);

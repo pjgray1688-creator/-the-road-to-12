@@ -5,14 +5,14 @@ import { resolve } from "node:path";
 import { boundedRetrySettlementDate, countDistinctMembershipSales, validateSecondCouplesApplicant, verifiedGoCardlessRetryDate } from "@/lib/madhouse-joining-safety";
 import { MADHOUSE_READINESS_QUESTIONS } from "@/lib/madhouse-health-screening-content";
 
-test("new member summary counts a shared membership once while its drill-down may list both holders", () => {
+test("new member summary counts each distinct shared-membership holder once", () => {
   const sales = [
-    { membership_id: "couple-1", customer_id: "conor" },
-    { membership_id: "couple-1", customer_id: "abi" },
-    { membership_id: "single-2", customer_id: "jayden" },
-    { customer_id: "no-activated-membership" },
+    { customer_id: "conor" },
+    { customer_id: "abi" },
+    { customer_id: "jayden" },
   ];
-  assert.equal(countDistinctMembershipSales(sales), 2);
+  assert.equal(countDistinctMembershipSales(sales), 3);
+  assert.equal(countDistinctMembershipSales([{}]), undefined);
 });
 
 test("second Couples applicant requires independent identity, all answers and advice acknowledgement", () => {

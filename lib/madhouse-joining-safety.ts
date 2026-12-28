@@ -1,7 +1,10 @@
 import { MADHOUSE_READINESS_QUESTIONS, type ReadinessAnswer } from "@/lib/madhouse-health-screening-content";
 
-export function countDistinctMembershipSales(rows: readonly { membership_id?: unknown }[]) {
-  return new Set(rows.map(row => typeof row.membership_id === "string" ? row.membership_id : "").filter(Boolean)).size;
+export function countDistinctMembershipSales(rows: readonly { customer_id?: unknown }[]) : number | undefined {
+  // The sales RPC returns one row per holder. A shared contract is one sale,
+  // but every person covered by it belongs in the New members alert.
+  if (rows.some(row => typeof row.customer_id !== "string" || row.customer_id.trim().length === 0)) return undefined;
+  return new Set(rows.map(row => (row.customer_id as string).trim())).size;
 }
 
 export function validateSecondCouplesApplicant(input: {

@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 const read=(path:string)=>readFileSync(new URL(path,import.meta.url),"utf8");
 test("overview shows exactly four operational categories with permission-aware unavailable counts",()=>{
  const page=read("../app/club/page.tsx"), nav=read("../components/club-shell.tsx"), more=read("../app/club/more/page.tsx");
- assert.match(page,/priceMatchError/); assert.match(page,/unavailable: !context\.navigation\.finance \|\| priceMatchError/);
- assert.match(page,/Open payment arrears/); assert.match(page,/New memberships · last 7 days/); assert.match(page,/Outstanding orders/); assert.match(page,/Sales price checks/);
+ assert.match(page,/priceMatchError/); assert.match(page,/unavailable: !systemAdministrator \|\| !context\.navigation\.finance \|\| priceMatchError/);
+ assert.match(page,/Open payment arrears/); assert.match(page,/New members · last 7 days/); assert.match(page,/Outstanding orders/); assert.match(page,/Sales price checks/);
  assert.match(page,/club_list_price_match_requests/); assert.match(page,/href: `\/club\/price-matches/);
  assert.doesNotMatch(page,/expired_memberships|expired_passes|new_customers|accounts_missing/);
  assert.match(nav,/systemAdministrator[\s\S]*Price match requests/); assert.match(more,/systemAdminContext[\s\S]*Price match requests/);

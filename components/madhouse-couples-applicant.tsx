@@ -7,7 +7,7 @@ type ReadinessScreening = { id: string; title: string; questions: Array<{ key: s
 
 export function MadhouseCouplesApplicant({ screening }: { screening: ReadinessScreening }) {
   const [answers, setAnswers] = useState<Partial<ReadinessAnswers>>({});
-  const complete = MADHOUSE_READINESS_QUESTIONS.every(question => answers[question.key] === "yes" || answers[question.key] === "no" || answers[question.key] === "unsure");
+  const complete = MADHOUSE_READINESS_QUESTIONS.every(question => answers[question.key as keyof ReadinessAnswers] === "yes" || answers[question.key as keyof ReadinessAnswers] === "no" || answers[question.key as keyof ReadinessAnswers] === "unsure");
   const needsAdvice = complete && readinessNeedsAdvice(answers as ReadinessAnswers);
   const [adviceAcknowledged, setAdviceAcknowledged] = useState(false);
   return <section className="mhp-form-section" aria-labelledby="couple-applicant-heading">

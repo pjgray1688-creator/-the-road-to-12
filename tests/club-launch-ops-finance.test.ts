@@ -26,9 +26,10 @@ test("Glow Zone finance reporting uses an organisation and capability guarded pr
 test("finance headline shows the known verified subtotal and retains diagnostics", async () => {
   const page = await read("app/club/payments/page.tsx");
   assert.match(page, /R12_FINANCE_READ_FAILED/);
-  assert.match(page, /Recorded customer payments/);
+  assert.match(page, /Total received income/);
   assert.match(page, /Classified revenue/);
-  assert.match(page, /Franchise income/);
+  assert.doesNotMatch(page, /title: "Franchise income"/);
+  assert.match(page, /Total active members/);
   assert.match(page, /provisional historical membership classification/);
   assert.match(page, /Classification and date exceptions/);
   assert.match(page, /title: "Glow Zone sales"/);

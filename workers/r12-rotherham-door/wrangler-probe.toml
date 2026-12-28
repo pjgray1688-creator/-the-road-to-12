@@ -1,0 +1,26 @@
+name = "r12-rotherham-door"
+main = "worker.mjs"
+compatibility_date = "2026-12-28"
+workers_dev = true
+preview_urls = false
+
+[vars]
+MODE = "probe"
+
+[observability]
+enabled = false
+redact_query_string = true
+[observability.logs]
+enabled = false
+invocation_logs = false
+[observability.traces]
+enabled = false
+[observability.issues]
+enabled = false
+
+[[durable_objects.bindings]]
+name = "DOOR_GUARD"
+class_name = "DoorGuard"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DoorGuard"]

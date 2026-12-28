@@ -28,7 +28,7 @@ test("Finance page combines provider, R12 and recorded membership cash evidence 
   const page = await readFile(new URL("../app/club/payments/page.tsx", import.meta.url), "utf8");
   assert.match(page, /providerReceiptsMinor:successfulProviderTotalMinor,r12ReceiptsMinor:commercePaymentSummary\?\.receivedMinor/);
   assert.match(page, /club_list_finance_membership_cash_receipts_secure/);
-  assert.match(page, /Historical merchant routing does not establish payment purpose/);
+  assert.match(page, /Receiving account identifies the merchant route; it does not determine revenue category/);
   assert.match(page, /providerHistoryExpected>providerHistoryLoaded/);
   assert.match(page, /refundMinor:reversal\?row\.amount_minor:0/);
 });

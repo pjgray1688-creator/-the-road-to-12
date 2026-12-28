@@ -37,11 +37,12 @@ test("successful live decisions feed the canonical attendance ledger once, with 
   assert.match(accessDecision, /location_id=p_location_id/);
 });
 
-test("Akuvox backend failure is fail-closed and has no local offline authorization branch", () => {
+test("Akuvox backend failure uses only the bounded encrypted offline authorization cache", () => {
   assert.match(gateway, /const DENY = JSON\.stringify\(\{ isvalid: false \}\)/);
-  assert.match(gateway, /if \(!response\.ok\) return \{ status: 200, body: DENY \}/);
-  assert.match(gateway, /catch \{[\s\S]*?return \{ status: 200, body: DENY \}/);
-  assert.doesNotMatch(gateway, /offlineCache|offlineAuthorize|authorizeFromCache/);
+  assert.match(gateway, /response\.status >= 500 && config\.offlineCache\?\.authorize\(pinFingerprint, instant\)/);
+  assert.match(gateway, /catch \{[\s\S]*?config\.offlineCache\?\.authorize\(pinFingerprint, instant\)/);
+  assert.match(readFileSync("gateway/akuvox-a02/offline-cache.ts", "utf8"), /MAX_OFFLINE_MS = 24 \* 60 \* 60 \* 1000/);
+  assert.match(readFileSync("gateway/akuvox-a02/offline-cache.ts", "utf8"), /createCipheriv\("aes-256-gcm"/);
+  assert.match(gateway, /offlineCache\?: AkuvoxOfflineAuthorizationCache/);
   assert.doesNotMatch(gateway, /console\.(log|error|warn)/);
-  assert.match(deviceAdmin, /If the gateway cannot reach R12, the request is denied; offline authorization is not configured/);
 });

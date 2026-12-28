@@ -39,10 +39,10 @@ test("Finance export escapes values and keeps provider rows separate from catego
     { date:"2026-12-02T10:00:00Z",source:"GoCardless provider transaction",reference:"GC-1",venue:"carlton",category:"Unclassified provider payment",grossMinor:7500,currency:"GBP",status:"paid_out",providerStatus:"paid_out",reconciliation:"unmatched" },
     { date:"2026-12-03T10:00:00Z",source:"R12 refund",reference:"order,1",venue:"Carlton",category:"Refund",grossMinor:0,refundMinor:500,currency:"GBP",status:"refunded" },
   ]);
-  assert.match(csv, /revenue_category,receiving_account,gross_minor,refund_minor,net_minor/);
+  assert.match(csv, /customer,source,reference,venue,revenue_category,provider_or_account,gross_minor,fees_minor,refund_minor,net_minor/);
   assert.match(csv, /"order,1"/);
   assert.match(csv, /Unclassified provider payment/);
-  assert.match(csv, /"0","500","-500"/);
+  assert.match(csv, /"0","","500","-500"/);
 });
 
 test("R12 receipts exclude wallet redemptions and non-GBP events from fresh cash", () => {
@@ -64,8 +64,8 @@ test("Finance reads the imported Stripe provider ledger through a finance-gated 
   const page=readFileSync("app/club/payments/page.tsx","utf8");
   assert.match(page,/rpc\("club_list_stripe_finance_transactions"/);
   assert.match(page,/Imported Stripe activity/);
-  assert.match(page,/Recorded customer payments/);
-  assert.match(page,/Unlinked Stripe payments remain provisional historical Franchise membership/);
+  assert.match(page,/Total received income/);
+  assert.match(page,/Unlinked Stripe payments remain provisional historical membership classification/);
   const correction=readFileSync("supabase/migrations/2026-12-14-madhouse-finance-classification-acceptance.sql","utf8");
   assert.match(correction,/club_capability_allowed\(p_organisation_id,auth\.uid\(\),'finance\.view'\)/);
   assert.match(correction,/t\.provider_type='stripe'/);
