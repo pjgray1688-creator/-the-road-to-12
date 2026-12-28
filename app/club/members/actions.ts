@@ -597,3 +597,19 @@ export async function saveMemberStaffNoteAction(input: { organisationId: string;
     return { ok: true };
   } catch { return { ok: false, error: "The staff note could not be saved." }; }
 }
+
+export async function confirmMadhouseCashPayerAction(input: { organisationId: string; membershipId: string; customerId: string; reason: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const supabase = await serverSupabase();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Sign in with authorised Club access." };
+    const context = await resolveClubOperationalContext(supabase, user.id, input.organisationId);
+    if (!context || context.organisation.slug !== "madhouse-gym" || !(await context.repository.hasCapability(context.organisation.id, user.id, "payments.record_cash"))) return { ok: false, error: "Cash payer confirmation is not authorised." };
+    if (![input.membershipId, input.customerId].every(value => /^[0-9a-f-]{36}$/i.test(value)) || input.reason.trim().length < 8 || input.reason.trim().length > 500) return { ok: false, error: "Enter a clear reason for confirming this cash payer." };
+    const { error } = await supabase.rpc("club_confirm_madhouse_cash_payer", { p_organisation_id: context.organisation.id, p_membership_id: input.membershipId, p_customer_id: input.customerId, p_reason: input.reason.trim() });
+    if (error) return { ok: false, error: error.message.includes("live Stripe") ? "A live Stripe or GoCardless arrangement needs review before changing the expected payment method." : "Cash payer could not be confirmed. Existing payment arrangements were not changed." };
+    revalidatePath("/club/members", "layout");
+    revalidatePath(`/club/members/customer/${encodeURIComponent(input.customerId)}`);
+    return { ok: true };
+  } catch { return { ok: false, error: "Cash payer could not be confirmed. No external arrangement was changed." }; }
+}

@@ -8,9 +8,9 @@ import type { ClubProduct } from "../lib/club";
 const migration = readFileSync("supabase/migrations/2027-01-31-club-historical-membership-review.sql", "utf8");
 const membershipsPage = readFileSync("app/club/memberships/page.tsx", "utf8");
 
-test("member directory views separate active, lapsed, former, pending review and all", () => {
+test("member directory views separate active, evidence-backed lapsed, cancelled and all", () => {
   assert.equal(clubMembershipStatusMatches("active", "active"), true);
-  assert.equal(clubMembershipStatusMatches("expired", "lapsed"), true);
+  assert.equal(clubMembershipStatusMatches("expired", "lapsed", "member-with-arrears", new Set(["member-with-arrears"])), true);
   assert.equal(clubMembershipStatusMatches("cancelled", "former"), false);
   assert.equal(clubMembershipStatusMatches("cancelled", "cancelled"), true);
   assert.equal(clubMembershipStatusMatches(undefined, "pending_review"), true);

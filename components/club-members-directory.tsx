@@ -6,8 +6,8 @@ import type { ClubMemberSummaryRead } from "@/lib/club-operational";
 import { clubDirectoryMembershipStatus, clubDirectoryPageCount, compareClubMemberDirectoryRows, formatClubMemberDisplayName, matchesClubMemberDirectoryFilters, type ClubDirectoryRow, type ClubDirectorySortField } from "@/lib/club-member-directory";
 import styles from "./club-members-directory.module.css";
 
-type DirectoryMember = ClubMemberSummaryRead & { phone?: string; membershipLifetime?: boolean; membershipActive?: boolean; r12Linked?: boolean; accountVerified?: boolean; credentialIssued?: boolean; accessEligible?: boolean };
-type ImportedMember = { id: string; userId?: string; displayName: string; email?: string; phone?: string; membershipName?: string; membershipStatus?: string; directoryStatus?: string; membershipEndsAt?: string; membershipLifetime?: boolean; membershipActive?: boolean; r12Linked?: boolean; accountVerified?: boolean; credentialIssued?: boolean; accessEligible?: boolean; homeLocation?: { id: string; name: string } };
+type DirectoryMember = ClubMemberSummaryRead & { phone?: string; paymentMethod?: ClubDirectoryRow["paymentMethod"]; membershipLifetime?: boolean; membershipActive?: boolean; r12Linked?: boolean; accountVerified?: boolean; credentialIssued?: boolean; accessEligible?: boolean };
+type ImportedMember = { id: string; userId?: string; displayName: string; email?: string; phone?: string; paymentMethod?: ClubDirectoryRow["paymentMethod"]; membershipName?: string; membershipStatus?: string; directoryStatus?: string; membershipEndsAt?: string; membershipLifetime?: boolean; membershipActive?: boolean; r12Linked?: boolean; accountVerified?: boolean; credentialIssued?: boolean; accessEligible?: boolean; homeLocation?: { id: string; name: string } };
 type SortField = ClubDirectorySortField;
 type Props = {
   members: DirectoryMember[];
@@ -15,19 +15,25 @@ type Props = {
   customers?: ImportedMember[];
   billingStatusAvailable?: boolean;
   arrearsUserIds?: string[];
+  arrearsCustomerIds?: string[];
+  graceUserIds?: string[];
+  graceCustomerIds?: string[];
+  paymentMethodsAvailable?: boolean;
   initialQuery?: string;
   initialStatus?: string;
   initialAccess?: string;
   initialHome?: string;
   initialPlan?: string;
+  paymentMethodsByCustomer?: Record<string, NonNullable<ClubDirectoryRow["paymentMethod"]>>;
+  initialPaymentMethod?: string;
   initialSort?: SortField;
   initialDirection?: "asc" | "desc";
   initialPage?: number;
 };
 
 const pageSize = 25;
-const statusOptions = [["all", "All Members"], ["active", "Current"], ["expired", "Expired"], ["cancelled", "Cancelled"], ["lifetime", "Lifetime"], ["pending_review", "Pending Review"], ["arrears", "Arrears"]] as const;
-const labelStatus = (value?: string) => value ? ({ expired: "Expired", lapsed: "Expired", cancelled: "Cancelled", ended: "Former", former: "Former", lifetime: "Lifetime", pending_review: "Pending Review" } as Record<string, string>)[value.toLowerCase()] ?? value.replace(/_/g, " ").replace(/\b\w/g, letter => letter.toUpperCase()) : "Pending Review";
+const statusOptions = [["active", "Active"], ["lapsed", "Lapsed"], ["expired", "Expired"], ["cancelled", "Cancelled"], ["all", "All"]] as const;
+const labelStatus = (value?: string) => value ? ({ expired: "Expired", lapsed: "Lapsed", cancelled: "Cancelled", ended: "Expired", former: "Expired", lifetime: "Active" } as Record<string, string>)[value.toLowerCase()] ?? value.replace(/_/g, " ").replace(/\b\w/g, letter => letter.toUpperCase()) : "No current membership";
 const formatDate = (value?: string) => value ? new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—";
 const normaliseStatus = (value?: string) => (value ?? "").toLowerCase();
 const factLabel = (value: boolean | undefined, yes: string, no: string) => value === undefined ? "Not checked" : value ? yes : no;
@@ -37,49 +43,55 @@ type Row = ClubDirectoryRow & {
   status?: string; endsAt?: string; homeId?: string; homeName?: string; ref: string; accessState?: string; imported: boolean;
 };
 
-export function ClubMembersDirectory({ members, organisationId, customers = [], billingStatusAvailable = false, arrearsUserIds = [], initialQuery = "", initialStatus = "all", initialAccess = "all", initialHome = "all", initialPlan = "all", initialSort = "name", initialDirection = "asc", initialPage = 1 }: Props) {
+export function ClubMembersDirectory({ members, organisationId, customers = [], billingStatusAvailable = false, arrearsUserIds = [], arrearsCustomerIds = [], graceUserIds = [], graceCustomerIds = [], paymentMethodsAvailable = false, paymentMethodsByCustomer = {}, initialPaymentMethod = "all", initialQuery = "", initialStatus = "active", initialAccess = "all", initialHome = "all", initialPlan = "all", initialSort = "name", initialDirection = "asc", initialPage = 1 }: Props) {
   const router = useRouter();
   const [query, setQuery] = useState(initialQuery);
   const [statusFilter, setStatusFilter] = useState(initialStatus);
   const [accessFilter, setAccessFilter] = useState(initialAccess);
   const [homeFilter, setHomeFilter] = useState(initialHome);
   const [planFilter, setPlanFilter] = useState(initialPlan);
+  const [paymentMethodFilter, setPaymentMethodFilter] = useState(initialPaymentMethod);
   const [sortField, setSortField] = useState<SortField>(initialSort);
   const [direction, setDirection] = useState<"asc" | "desc">(initialDirection);
   const [page, setPage] = useState(Math.max(1, initialPage));
   const arrears = useMemo(() => new Set(arrearsUserIds), [arrearsUserIds]);
+  const arrearsCustomers = useMemo(() => new Set(arrearsCustomerIds), [arrearsCustomerIds]);
+  const graceUsers = useMemo(() => new Set(graceUserIds), [graceUserIds]);
+  const graceCustomers = useMemo(() => new Set(graceCustomerIds), [graceCustomerIds]);
 
   const rows = useMemo<Row[]>(() => [
     ...members.map(member => ({
-      key: `member:${member.id}`, id: member.customerId ?? member.id, userId: member.userId,
+      key: `member:${member.id}`, id: member.customerId ?? member.id, customerId: member.customerId ?? member.id, userId: member.userId,
       displayName: formatClubMemberDisplayName(member.displayName), email: member.email, phone: member.phone,
-      plan: member.membershipName, status: clubDirectoryMembershipStatus(member.membershipStatus, member.membershipEndsAt, new Date(), member.membershipLifetime), endsAt: member.membershipEndsAt,
+      paymentMethod: (member.customerId ? paymentMethodsByCustomer[member.customerId] : undefined) ?? "unconfirmed",
+      plan: member.membershipName, status: clubDirectoryMembershipStatus(member.membershipStatus, member.membershipEndsAt, new Date(), member.membershipLifetime, Boolean((member.userId && graceUsers.has(member.userId)) || (member.customerId && graceCustomers.has(member.customerId)))), endsAt: member.membershipEndsAt,
       homeId: member.homeLocation?.id, homeName: member.homeLocation?.name,
       ref: (member.customerId ?? member.id).slice(0, 8).toUpperCase(), accessState: member.accessState,
       membershipActive: member.membershipActive, r12Linked: member.r12Linked ?? Boolean(member.userId), accountVerified: member.accountVerified,
       credentialIssued: member.credentialIssued, accessEligible: member.accessEligible, imported: false,
     })),
     ...customers.map(customer => ({
-      key: `customer:${customer.id}`, id: customer.id, userId: customer.userId, displayName: formatClubMemberDisplayName(customer.displayName),
+      key: `customer:${customer.id}`, id: customer.id, customerId: customer.id, userId: customer.userId, displayName: formatClubMemberDisplayName(customer.displayName),
+      paymentMethod: paymentMethodsByCustomer[customer.id] ?? "unconfirmed",
       email: customer.email, phone: customer.phone, plan: customer.membershipName,
       status: customer.membershipName
-        ? clubDirectoryMembershipStatus(customer.membershipStatus ?? customer.directoryStatus, customer.membershipEndsAt, new Date(), customer.membershipLifetime)
+        ? clubDirectoryMembershipStatus(customer.membershipStatus ?? customer.directoryStatus, customer.membershipEndsAt, new Date(), customer.membershipLifetime, Boolean((customer.userId && graceUsers.has(customer.userId)) || graceCustomers.has(customer.id)))
         : customer.directoryStatus ?? customer.membershipStatus ?? "pending_review",
       endsAt: customer.membershipEndsAt, homeId: customer.homeLocation?.id, homeName: customer.homeLocation?.name,
       ref: customer.id.slice(0, 8).toUpperCase(), membershipActive: customer.membershipActive,
       r12Linked: customer.r12Linked ?? Boolean(customer.userId), accountVerified: customer.accountVerified,
       credentialIssued: customer.credentialIssued, accessEligible: customer.accessEligible, imported: true,
     })),
-  ], [members, customers]);
+  ], [members, customers, graceUsers, graceCustomers, paymentMethodsByCustomer]);
 
   const homes = useMemo(() => [...new Map(rows.filter(row => row.homeId && row.homeName).map(row => [row.homeId!, row.homeName!])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [rows]);
   const plans = useMemo(() => [...new Set(rows.map(row => row.plan).filter((value): value is string => Boolean(value)))].sort((a, b) => a.localeCompare(b)), [rows]);
 
   const filtered = useMemo(() => {
     return rows.filter(row => {
-      return matchesClubMemberDirectoryFilters(row, { query, status: statusFilter, access: accessFilter, home: homeFilter, plan: planFilter, arrearsUserIds: arrears });
+      return matchesClubMemberDirectoryFilters(row, { query, status: statusFilter, access: accessFilter, home: homeFilter, plan: planFilter, arrearsUserIds: arrears, arrearsCustomerIds: arrearsCustomers, graceUserIds: graceUsers, graceCustomerIds: graceCustomers, paymentMethod: paymentMethodsAvailable ? paymentMethodFilter : "all" });
     }).sort((a, b) => compareClubMemberDirectoryRows(a, b, sortField, direction));
-  }, [rows, query, statusFilter, accessFilter, homeFilter, planFilter, sortField, direction, arrears]);
+  }, [rows, query, statusFilter, accessFilter, homeFilter, planFilter, paymentMethodFilter, sortField, direction, arrears, arrearsCustomers, graceUsers, graceCustomers, paymentMethodsAvailable]);
 
   const pageCount = clubDirectoryPageCount(filtered.length, pageSize);
   const safePage = Math.min(page, pageCount);
@@ -91,6 +103,7 @@ export function ClubMembersDirectory({ members, organisationId, customers = [], 
     if (accessFilter !== "all") params.set("access", accessFilter);
     if (homeFilter !== "all") params.set("home", homeFilter);
     if (planFilter !== "all") params.set("plan", planFilter);
+    if (paymentMethodFilter !== "all") params.set("payment", paymentMethodFilter);
     if (sortField !== "name") params.set("sort", sortField);
     if (direction !== "asc") params.set("dir", direction);
     if (safePage > 1) params.set("page", String(safePage));
@@ -111,7 +124,8 @@ export function ClubMembersDirectory({ members, organisationId, customers = [], 
   return <div className={styles.directory}>
     <div className={styles.filters}>
       <label className={styles.searchField}><span className={styles.filterLabel}>Global member search</span><input type="search" aria-label="Search name, email, phone or member reference" placeholder="Name, email, phone or reference" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>
-      <label><span className={styles.filterLabel}>Membership status</span><select aria-label="Filter membership status" value={statusFilter} onChange={event => changeFilter(setStatusFilter, event.target.value)}>{statusOptions.map(([value, label]) => <option key={value} value={value} disabled={value === "arrears" && !billingStatusAvailable}>{value === "arrears" && !billingStatusAvailable ? "Arrears (data unavailable)" : label}</option>)}</select></label>
+      <label><span className={styles.filterLabel}>Membership status</span><select aria-label="Filter membership status" value={statusFilter} onChange={event => changeFilter(setStatusFilter, event.target.value)}>{statusOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+      <label><span className={styles.filterLabel}>Payment method</span><select aria-label="Filter payment method" value={paymentMethodFilter} onChange={event => changeFilter(setPaymentMethodFilter, event.target.value)}><option value="all">All payment methods</option><option value="cash">Cash</option><option value="stripe">Stripe</option><option value="gocardless">GoCardless</option><option value="bank_transfer">Bank transfer</option><option value="unconfirmed">Unconfirmed</option></select></label>
       <label><span className={styles.filterLabel}>Home gym</span><select aria-label="Filter home gym" value={homeFilter} onChange={event => changeFilter(setHomeFilter, event.target.value)}><option value="all">All home gyms</option>{homes.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
       <label><span className={styles.filterLabel}>Membership plan</span><select aria-label="Filter membership plan" value={planFilter} onChange={event => changeFilter(setPlanFilter, event.target.value)}><option value="all">All membership plans</option>{plans.map(plan => <option key={plan} value={plan}>{plan}</option>)}</select></label>
     </div>
@@ -119,7 +133,8 @@ export function ClubMembersDirectory({ members, organisationId, customers = [], 
     <div className={styles.mobileFilters}>
       <label className={styles.mobileSearch}><span className={styles.filterLabel}>Global member search</span><input type="search" aria-label="Search name, email, phone or member reference" placeholder="Name, email, phone or reference" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>
       <label><span className="sr-only">Filter member access status</span><select aria-label="Filter member access status" value={accessFilter} onChange={event => changeFilter(setAccessFilter, event.target.value)}><option value="all">All access states</option><option value="active_membership">Active membership</option><option value="linked">R12 linked</option><option value="credential_issued">PIN or QR issued</option><option value="access_eligible">Access eligible now</option></select></label>
-      <label><span className="sr-only">Filter membership</span><select aria-label="Filter membership" value={statusFilter} onChange={event => changeFilter(setStatusFilter, event.target.value)}><option value="all">All membership history</option>{[...new Set(rows.map(row => row.status).filter((value): value is string => Boolean(value)))].sort().map(value => <option value={value} key={value}>{labelStatus(value)}</option>)}</select></label>
+      <label><span className="sr-only">Filter membership</span><select aria-label="Filter membership" value={statusFilter} onChange={event => changeFilter(setStatusFilter, event.target.value)}>{statusOptions.map(([value,label])=><option value={value} key={value}>{label}</option>)}</select></label>
+      <label><span className="sr-only">Filter payment method</span><select aria-label="Filter payment method" value={paymentMethodFilter} onChange={event=>changeFilter(setPaymentMethodFilter,event.target.value)}><option value="all">All payment methods</option><option value="cash">Cash</option><option value="stripe">Stripe</option><option value="gocardless">GoCardless</option><option value="bank_transfer">Bank transfer</option><option value="unconfirmed">Unconfirmed</option></select></label>
     </div>
     <div className={styles.resultSummary}><strong>{filtered.length.toLocaleString("en-GB")}</strong><span>{filtered.length === 1 ? "member profile" : "member profiles"}</span><span className={styles.mobilePeople}>{filtered.length.toLocaleString("en-GB")} {filtered.length === 1 ? "person" : "people"}</span><span className={`${styles.dataNote} club-member-history-note`}>Imported profiles remain pending review until evidence is reconciled; a profile alone grants no access.</span></div>
     {filtered.length ? <>
@@ -133,7 +148,7 @@ export function ClubMembersDirectory({ members, organisationId, customers = [], 
               <td>{row.homeName ?? <span className={styles.notRecorded}>Not recorded</span>}</td>
               <td>{row.plan ?? <span className={styles.notRecorded}>Membership history</span>}</td>
               <td><span className={styles.status} data-state={normaliseStatus(row.status)}>{labelStatus(row.status)}</span><small className={styles.factLine}>R12 {factLabel(row.r12Linked, "linked", "not linked")}</small><small className={styles.factLine}>Credential {factLabel(row.credentialIssued, "issued", "not issued")}</small><small className={styles.factLine}>{row.accessState === "active" ? "Access active" : row.accessState === "needs_attention" ? "Access needs attention" : "Access unavailable"}</small><small className={styles.factLine}>Eligibility {factLabel(row.accessEligible, "eligible", "not eligible")}</small></td>
-              <td>{billingStatusAvailable ? overdue ? <span className={styles.paymentFlag}>Arrears</span> : <span className={styles.paymentClear}>No open arrears</span> : <span className={styles.notRecorded} title="Payment detail is not available for this role or account">Not available</span>}</td>
+              <td><strong>{paymentMethodsAvailable?({cash:"Cash",stripe:"Stripe",gocardless:"GoCardless",bank_transfer:"Bank transfer",unconfirmed:"Unconfirmed"} as const)[row.paymentMethod??"unconfirmed"]:"Unavailable"}</strong><small className={styles.factLine}>{billingStatusAvailable ? overdue ? "Payment arrears" : "No open arrears" : "Arrears status unavailable"}</small></td>
               <td>{formatDate(row.endsAt)}</td>
               <td><span className={styles.notRecorded} title="Last attendance is not included in the directory data">—</span></td>
             </tr>;

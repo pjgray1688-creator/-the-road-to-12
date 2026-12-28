@@ -42,6 +42,18 @@ export async function collectSupplierDemandAction(org: string, demandId: string)
   return { ok: true, demand: data };
 }
 
+export async function collectByCollectionCodeAction(org: string, code: string, locationId: string) {
+  const v = await authorised(org);
+  if (!v) return { ok: false, error: "Collection access required." };
+  if (code.trim().length < 4 || !/^[0-9a-f-]{36}$/i.test(locationId)) return { ok: false, error: "Scan a valid collection code at an authorised venue." };
+  const { data, error } = await v.client.rpc("club_confirm_collection_by_code", {
+    p_organisation_id: org, p_collection_code: code.trim(), p_location_id: locationId,
+  });
+  if (error) return { ok: false, error: "That code is not ready for collection at this venue." };
+  revalidatePath("/club/shop/collections"); revalidatePath("/club/shop/supplier-orders"); revalidatePath("/club/orders"); revalidatePath("/club");
+  return { ok: true, result: data };
+}
+
 export async function scanShelfReminderAction(org: string, code: string, locationId: string) {
   const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false, error: "Sign in required." };

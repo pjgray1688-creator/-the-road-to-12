@@ -9,6 +9,7 @@ import { MadhouseRepeatPassPurchase } from "@/components/madhouse-repeat-pass-pu
 import { getCurrentMadhouseHealthScreening } from "@/app/club/join/actions";
 import { MemberStripePaymentMethod } from "@/components/member-stripe-payment-method";
 import { MemberDateOfBirthForm } from "@/components/member-date-of-birth-form";
+import { MemberPayNow } from "@/components/member-pay-now";
 
 type Row = Record<string, unknown>;
 const object = (value: unknown): Row => value && typeof value === "object" && !Array.isArray(value) ? value as Row : {};
@@ -28,13 +29,14 @@ export default async function MemberProfilePage() {
 
   const organisation = object(madhouse.organisation);
   const organisationId = text(organisation.id);
-  const [profileResult, repeatPassResult, healthStatusResult, currentHealth, billingResult, paymentFlowResult] = await Promise.all([
+  const [profileResult, repeatPassResult, healthStatusResult, currentHealth, billingResult, paymentFlowResult, recoveryResult] = await Promise.all([
     client.rpc("club_get_member_operational_profile", { p_organisation_id: organisationId, p_user_id: user.id }),
     client.rpc("club_list_my_madhouse_repeat_pass_options", { p_organisation_id: organisationId }),
     client.rpc("club_get_my_madhouse_health_screening_status", { p_organisation_id: organisationId }),
     getCurrentMadhouseHealthScreening(organisationId),
     client.rpc("club_get_member_billing", { p_organisation_id: organisationId, p_user_id: user.id }),
     client.rpc("club_list_my_madhouse_stripe_flows", { p_organisation_id: organisationId }),
+    client.rpc("club_list_my_madhouse_recovery_obligations", { p_organisation_id: organisationId }),
   ]);
   const profileData = profileResult.data;
   const repeatPassData = object(repeatPassResult.data);
@@ -45,6 +47,8 @@ export default async function MemberProfilePage() {
   const profile = object(profileData);
   const customer = object(profile.customer);
   const billingRows = Array.isArray(billingResult.data) ? billingResult.data as Row[] : [];
+  const recoveryRows = Array.isArray(recoveryResult.data) ? recoveryResult.data as Row[] : [];
+  const allBillingRows = [...billingRows, ...recoveryRows.filter(row => !billingRows.some(existing => text(existing.id) === text(row.id)))];
   const paymentFlows = Array.isArray(paymentFlowResult.data) ? paymentFlowResult.data as Row[] : [];
   const induction = object(profile.induction);
   const inductionState = object(induction.state);
@@ -67,9 +71,10 @@ export default async function MemberProfilePage() {
     <Surface className={styles.section}>
       <div className={styles.sectionHeading}><div><span className="eyebrow">MEMBERSHIP</span><h2>Your membership</h2></div></div>
       {activeMemberships.length ? <div className={styles.memberships}>{activeMemberships.map(item => <article className={styles.membership} key={text(item.id)}>
-        {(() => { const boundaries = billingRows.filter(row => text(row.membership_id) === text(item.id)).map(row => text(row.paid_through_at)).filter(Boolean).sort((a, b) => Date.parse(b) - Date.parse(a)); const paidThrough = boundaries[0] || text(item.ends_at); return <><div><strong>{text(item.product_name) || "Gym membership"}</strong><span className={item.status === "active" ? styles.active : styles.paused}>{statusLabel(text(item.status))}</span></div>
+        {(() => { const boundaries = allBillingRows.filter(row => text(row.membership_id) === text(item.id)).map(row => text(row.paid_through_at)).filter(Boolean).sort((a, b) => Date.parse(b) - Date.parse(a)); const paidThrough = boundaries[0] || text(item.ends_at); return <><div><strong>{text(item.product_name) || "Gym membership"}</strong><span className={item.status === "active" ? styles.active : styles.paused}>{statusLabel(text(item.status))}</span></div>
         <p>Started {text(item.starts_at) ? localDate(text(item.starts_at)) : "Date not recorded"}{paidThrough ? ` · Paid through ${membershipPaidThroughDate(paidThrough)}` : " · No expiry recorded"}</p></>; })()}
-        {item.status === "active" && text(customer.id) ? (() => { const billing = billingRows.find(row => text(row.membership_id) === text(item.id) && ["stripe", "gocardless"].includes(text(row.provider_type)) && Number.isSafeInteger(row.amount_minor) && typeof row.next_due_at === "string"); const flows = paymentFlows.filter(flow => text(flow.membership_id) === text(item.id) && typeof flow.state === "string").map(flow => ({ state: text(flow.state), card_brand: text(flow.card_brand) || undefined, card_last4: text(flow.card_last4) || undefined, card_exp_month: typeof flow.card_exp_month === "number" ? flow.card_exp_month : undefined, card_exp_year: typeof flow.card_exp_year === "number" ? flow.card_exp_year : undefined })); return billing ? <MemberStripePaymentMethod organisationId={organisationId} membershipId={text(item.id)} customerId={text(customer.id)} currentProvider={text(billing.provider_type)} billing={{ amount_minor: Number(billing.amount_minor), currency: text(billing.currency) || "GBP", frequency: text(billing.frequency) || "monthly", next_due_at: text(billing.arrangement_next_due_at) || text(billing.next_due_at) }} flows={flows} /> : null; })() : null}
+        {recoveryRows.filter(row => text(row.membership_id) === text(item.id) && ["due", "failed", "grace", "overdue"].includes(text(row.state)) && typeof row.id === "string").map(row => <div key={text(row.id)}><p role="status">Membership payment outstanding{Number.isSafeInteger(row.amount_minor) ? ` · £${(Number(row.amount_minor) / 100).toFixed(2)}` : ""}{text(row.grace_expires_at) ? ` · Grace until ${localDate(text(row.grace_expires_at))}` : ""}</p><MemberPayNow organisationId={organisationId} obligationId={text(row.id)} /></div>)}
+        {item.status === "active" && text(customer.id) ? (() => { const billing = allBillingRows.find(row => text(row.membership_id) === text(item.id) && ["stripe", "gocardless"].includes(text(row.provider_type)) && Number.isSafeInteger(row.amount_minor) && typeof row.next_due_at === "string"); const flows = paymentFlows.filter(flow => text(flow.membership_id) === text(item.id) && typeof flow.state === "string").map(flow => ({ state: text(flow.state), card_brand: text(flow.card_brand) || undefined, card_last4: text(flow.card_last4) || undefined, card_exp_month: typeof flow.card_exp_month === "number" ? flow.card_exp_month : undefined, card_exp_year: typeof flow.card_exp_year === "number" ? flow.card_exp_year : undefined })); return billing ? <MemberStripePaymentMethod organisationId={organisationId} membershipId={text(item.id)} customerId={text(customer.id)} currentProvider={text(billing.provider_type)} billing={{ amount_minor: Number(billing.amount_minor), currency: text(billing.currency) || "GBP", frequency: text(billing.frequency) || "monthly", next_due_at: text(billing.arrangement_next_due_at) || text(billing.next_due_at) }} flows={flows} /> : null; })() : null}
       </article>)}</div> : <p className={styles.muted}>No active membership is recorded. Contact Madhouse staff if you expected one.</p>}
       {pastMemberships.length ? <details className={styles.history}><summary>Past memberships ({pastMemberships.length})</summary><div>{pastMemberships.map(item => <article key={text(item.id)}><strong>{text(item.product_name) || "Gym membership"}</strong><span>{statusLabel(text(item.status))}{text(item.starts_at) ? ` · Started ${localDate(text(item.starts_at))}` : ""}{text(item.ends_at) ? ` · Ended ${localDate(text(item.ends_at))}` : ""}</span></article>)}</div></details> : null}
     </Surface>

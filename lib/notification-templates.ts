@@ -17,6 +17,12 @@ export type NotificationTemplateKey =
   | "yearly_renewal_final_days"
   | "induction_reminder"
   | "order_ready_for_collection"
+  | "collection_reminder"
+  | "membership_grace_warning"
+  | "membership_access_suspended"
+  | "class_booking_confirmation"
+  | "coaching_update"
+  | "gym_announcement"
   | "maintenance_escalation"
   | "schedule_update";
 
@@ -227,13 +233,19 @@ export function renderNotification(input: NotificationTemplateInput) {
       path = text(p.invitePath, text(p.claimPath, "/coach/claim")); break;
     }
     case "join_incomplete": subject = "Continue joining Madhouse"; body = "You have a saved Madhouse joining application. Sign in to R12 to continue where you left off."; path = "/join/madhouse"; break;
-    case "monthly_payment_failed": sender = "billing"; subject = "Action needed for your Madhouse membership payment"; body = "A recurring monthly payment needs your attention. Your current membership/access state is unchanged by this message; sign in to review the payment action."; path = "/member-hub"; break;
+    case "monthly_payment_failed": sender = "billing"; subject = "Action needed for your Madhouse membership payment"; body = "A recurring monthly payment needs your attention. Sign in to review the outstanding amount and pay securely. Any recovery payment is checked against the current provider retry before checkout."; cta = "PAY NOW"; path = "/member-hub/profile?section=payments"; break;
     case "existing_member_payment_setup": sender = "billing"; subject = "Authorise a payment method for your existing Madhouse membership"; heading = "Your existing membership payment setup"; body = "Use the secure Stripe page to authorise a card for your existing membership. This does not charge you or change your membership. Recurring billing will only begin after a separate, confirmed handover."; cta = "AUTHORISE PAYMENT METHOD"; path = "/account"; break;
     case "yearly_renewal_1_month": sender = "billing"; subject = "Your Madhouse membership renewal is coming up"; body = "Your one-off annual membership is approaching its paid-through date. Sign in to review renewal options."; path = "/member-hub"; break;
     case "yearly_renewal_1_week": sender = "billing"; subject = "One week until your Madhouse membership renewal date"; body = "Your annual membership is due to expire soon. Sign in to review renewal options."; path = "/member-hub"; break;
     case "yearly_renewal_final_days": sender = "billing"; subject = "Your Madhouse membership expires soon"; body = "Your annual membership is in its final renewal window. Sign in to renew if you want uninterrupted access."; path = "/member-hub"; break;
     case "induction_reminder": subject = "Reminder: your Madhouse induction"; body = "You have an upcoming induction booking. Sign in to review the time and venue."; path = "/member-hub"; break;
     case "order_ready_for_collection": subject = "Your Madhouse order is ready for collection"; body = `Your order is ready to collect${p.collectionCode ? ` using collection code ${text(p.collectionCode)}` : ""}.`; path = "/member-hub"; break;
+    case "collection_reminder": subject = "Your Madhouse order is waiting for collection"; body = "Your order is still waiting at the selected collection venue. Please collect it when convenient."; path = "/member-hub/orders"; break;
+    case "membership_grace_warning": sender = "billing"; subject = "Your Madhouse membership payment needs attention"; body = "A membership payment is outstanding. Review the due date and grace status, then use the secure Pay now option if no provider retry is processing."; cta = "PAY NOW"; path = "/member-hub/profile?section=payments"; break;
+    case "membership_access_suspended": sender = "billing"; subject = "Your Madhouse gym access is suspended"; body = "The membership payment remains outstanding after the applicable grace period. Review the outstanding payment and secure recovery option in your Member Area."; cta = "PAY NOW"; path = "/member-hub/profile?section=payments"; break;
+    case "class_booking_confirmation": subject = "Your class booking has changed"; body = "Sign in to review your class booking and the latest session details."; path = "/member-hub/classes"; break;
+    case "coaching_update": subject = "A coaching update is ready"; body = "A coaching plan or update is available in your R12 account."; path = "/member-hub"; break;
+    case "gym_announcement": subject = text(p.title, "Important gym announcement"); body = text(p.body, "There is an important update from your gym."); path = "/member-hub/notifications"; break;
     case "maintenance_escalation": sender = "staff"; subject = `${organisation} maintenance issue needs review`; body = `A ${text(p.priority, "reported")} issue${p.assetName ? ` with ${text(p.assetName)}` : ""} has been reported at ${text(p.locationName, "a venue")}.`; path = `/club/checks?org=${encodeURIComponent(text(p.organisationId))}`; break;
     case "schedule_update": {
       const action = text(p.eventType, "updated"); const verb = action === "cancelled" ? "cancelled" : action === "booked" ? "booked" : "updated";
@@ -262,7 +274,7 @@ export function renderNotification(input: NotificationTemplateInput) {
   const madhouseCustomerTemplate = new Set<NotificationTemplateKey>([
     "member_activation", "join_incomplete", "monthly_payment_failed", "existing_member_payment_setup",
     "yearly_renewal_1_month", "yearly_renewal_1_week", "yearly_renewal_final_days",
-    "induction_reminder", "order_ready_for_collection", "schedule_update",
+    "induction_reminder", "order_ready_for_collection", "collection_reminder", "schedule_update", "membership_grace_warning", "membership_access_suspended", "class_booking_confirmation", "coaching_update", "gym_announcement",
   ]).has(input.templateKey) && /madhouse/i.test(organisation);
   if (madhouseCustomerTemplate) sender = "apparel";
   return { sender, senderName: sender === "apparel" ? "Madhouse Gym" : notificationConfig().fromNames[sender], senderAddress: sender === "apparel" ? "contact@madhousegym.online" : senderAddress(sender), replyTo: sender === "apparel" ? { name: "Madhouse Gym", address: "contact@madhousegym.online" } : undefined, subject: `${testPrefix}${subject}`, cta, destination: url, destinationType, text: textContent, html: renderedHtml };

@@ -8,7 +8,7 @@ import { AppShell, EmptyState, PageHeader, Surface } from "@/components/ui";
 import { resolveClubOperationalContext } from "@/lib/club-server-context";
 import { serverSupabase } from "@/lib/supabase-server";
 
-export default async function ClubMembersPage({ searchParams }: { searchParams?: Promise<{ org?: string; q?: string; status?: string; access?: string; home?: string; plan?: string; sort?: string; dir?: string; page?: string; location?: string }> }) {
+export default async function ClubMembersPage({ searchParams }: { searchParams?: Promise<{ org?: string; q?: string; status?: string; access?: string; home?: string; plan?: string; payment?: string; sort?: string; dir?: string; page?: string; location?: string }> }) {
   const supabase = await serverSupabase();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/account?app=club&mode=signIn&next=%2Fclub%2Fmembers");
@@ -25,10 +25,11 @@ export default async function ClubMembersPage({ searchParams }: { searchParams?:
     context.repository.hasCapability(context.organisation.id, user.id, "payments.take"),
     context.repository.hasCapability(context.organisation.id, user.id, "memberships.pricing_sensitive"),
   ]);
-  const [unlinkedMembershipResult, billingAttentionResult, directoryAccessResult] = await Promise.all([
+  const [unlinkedMembershipResult, billingAttentionResult, directoryAccessResult, paymentMethodResult] = await Promise.all([
     supabase.rpc("club_list_unlinked_membership_customers", { p_organisation_id: context.organisation.id }),
     canReviewPayments ? supabase.rpc("club_list_membership_billing_attention", { p_organisation_id: context.organisation.id }) : Promise.resolve({ data: null, error: { message: "not_authorised" } }),
     supabase.rpc("club_list_member_directory_access_facts", { p_organisation_id: context.organisation.id }),
+    supabase.rpc("club_list_member_directory_payment_methods", { p_organisation_id: context.organisation.id }),
   ]);
   const { data: unlinkedMembershipData, error: unlinkedMembershipError } = unlinkedMembershipResult;
   const accessFactRows = !directoryAccessResult.error && Array.isArray(directoryAccessResult.data) ? directoryAccessResult.data as Array<Record<string, unknown>> : [];
@@ -66,8 +67,13 @@ export default async function ClubMembersPage({ searchParams }: { searchParams?:
       }];
     })
     : [];
-  const billingRows = !billingAttentionResult.error && Array.isArray(billingAttentionResult.data) ? billingAttentionResult.data as Array<{ user_id?: string; state?: string }> : [];
+  const billingRows = !billingAttentionResult.error && Array.isArray(billingAttentionResult.data) ? billingAttentionResult.data as Array<{ user_id?: string; customer_id?: string; state?: string; grace_expires_at?: string }> : [];
   const arrearsUserIds = [...new Set(billingRows.filter(row => ["failed", "grace", "overdue", "retry_scheduled"].includes(String(row.state))).map(row => String(row.user_id ?? "")).filter(Boolean))];
+  const arrearsCustomerIds = [...new Set(billingRows.filter(row => ["failed", "grace", "overdue", "retry_scheduled"].includes(String(row.state))).map(row => String(row.customer_id ?? "")).filter(Boolean))];
+  const graceRows=billingRows.filter(row=>row.state==="grace");
+  const graceUserIds=[...new Set(graceRows.map(row=>String(row.user_id??"")).filter(Boolean))];
+  const graceCustomerIds=[...new Set(graceRows.map(row=>String(row.customer_id??"")).filter(Boolean))];
+  const paymentMethodsByCustomer=Object.fromEntries(!paymentMethodResult.error&&Array.isArray(paymentMethodResult.data)?paymentMethodResult.data.flatMap((value:unknown)=>{if(!value||typeof value!=="object")return[];const row=value as Record<string,unknown>;return typeof row.customer_id==="string"&&["cash","stripe","gocardless","bank_transfer","unconfirmed"].includes(String(row.payment_method))?[[row.customer_id,String(row.payment_method) as "cash"|"stripe"|"gocardless"|"bank_transfer"|"unconfirmed"]]:[]}):[]);
   const billingStatusAvailable = !billingAttentionResult.error && Array.isArray(billingAttentionResult.data);
   const directoryMembers = members.map(member => {
     const facts = member.customerId ? accessFactsByCustomer.get(member.customerId) : undefined;
@@ -82,7 +88,7 @@ export default async function ClubMembersPage({ searchParams }: { searchParams?:
     }),
     ...unlinkedMembershipCustomers.map(customer => [customer.id, { id: customer.id, displayName: customer.displayName, email: customer.email, phone: customer.phone }] as const),
   ]).values()];
-  const allowedStatuses = new Set(["all", "active", "lapsed", "former", "pending_review", "arrears"]);
+  const allowedStatuses = new Set(["all", "active", "lapsed", "expired", "cancelled"]);
   const sort = ["name", "home", "plan", "status", "ends"].includes(params?.sort ?? "") ? params?.sort as "name" | "home" | "plan" | "status" | "ends" : "name";
   const page = Math.max(1, Math.min(100000, Number.parseInt(params?.page ?? "1", 10) || 1));
   const allowedAccess = new Set(["all", "active_membership", "linked", "credential_issued", "access_eligible"]);
@@ -91,7 +97,7 @@ export default async function ClubMembersPage({ searchParams }: { searchParams?:
     <ClubSectionNav organisation={context.organisation} role={context.role} contexts={context.availableContexts} />
     {context.organisation.id === "fa44592a-1593-4ad3-a621-63a4a4bcbceb" && ["owner", "gym_admin"].includes(context.role) ? <Surface><div className="section-heading"><div><h2>R12 member activation</h2><p className="muted">Preview current members who can securely link their existing membership.</p></div><Link className="primary" href={`/club/members/activation?org=${encodeURIComponent(context.organisation.id)}`}>Invite existing members to R12</Link></div></Surface> : null}
     {canAssign ? <Surface><ClubMemberOnboarding organisationId={context.organisation.id} organisationSlug={context.organisation.slug} customers={onboardingCustomers} products={products} locations={locations.filter(location => location.active).map(location => ({ id: location.id, name: location.name }))} role={context.role} canAssign={canAssign} canManageFamilyPricing={canManageFamilyPricing} /></Surface> : null}
-    <Surface><ClubMembersDirectory members={directoryMembers} customers={unlinkedMembershipCustomers} organisationId={context.organisation.id} billingStatusAvailable={billingStatusAvailable} arrearsUserIds={arrearsUserIds} initialQuery={params?.q ?? ""} initialStatus={allowedStatuses.has(params?.status ?? "") ? params?.status : "all"} initialAccess={allowedAccess.has(params?.access ?? "") ? params?.access : "all"} initialHome={params?.home ?? "all"} initialPlan={params?.plan ?? "all"} initialSort={sort} initialDirection={params?.dir === "desc" ? "desc" : "asc"} initialPage={page} /></Surface>
+    <Surface><ClubMembersDirectory members={directoryMembers} customers={unlinkedMembershipCustomers} organisationId={context.organisation.id} billingStatusAvailable={billingStatusAvailable} arrearsUserIds={arrearsUserIds} arrearsCustomerIds={arrearsCustomerIds} graceUserIds={graceUserIds} graceCustomerIds={graceCustomerIds} paymentMethodsByCustomer={paymentMethodsByCustomer} paymentMethodsAvailable={!paymentMethodResult.error&&Array.isArray(paymentMethodResult.data)} initialPaymentMethod={["all","cash","stripe","gocardless","bank_transfer","unconfirmed"].includes(params?.payment??"")?params?.payment:"all"} initialQuery={params?.q ?? ""} initialStatus={allowedStatuses.has(params?.status ?? "") ? params?.status : "active"} initialAccess={allowedAccess.has(params?.access ?? "") ? params?.access : "all"} initialHome={params?.home ?? "all"} initialPlan={params?.plan ?? "all"} initialSort={sort} initialDirection={params?.dir === "desc" ? "desc" : "asc"} initialPage={page} /></Surface>
     {canExtendGrace ? <Surface><h2>Authorised payment grace</h2><p className="muted">Open a member profile to review failed or overdue obligations. Payment remains outstanding until genuinely recovered.</p></Surface> : null}
     <AppNav />
   </AppShell>;

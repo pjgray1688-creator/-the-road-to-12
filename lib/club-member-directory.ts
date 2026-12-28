@@ -10,6 +10,8 @@ export type ClubDirectoryRow = {
   homeId?: string;
   homeName?: string;
   userId?: string;
+  customerId?: string;
+  paymentMethod?: "cash" | "stripe" | "gocardless" | "bank_transfer" | "unconfirmed";
   accessState?: string;
   membershipActive?: boolean;
   r12Linked?: boolean;
@@ -25,6 +27,10 @@ export type ClubDirectoryFilters = {
   home: string;
   plan: string;
   arrearsUserIds: ReadonlySet<string>;
+  arrearsCustomerIds?: ReadonlySet<string>;
+  graceUserIds?: ReadonlySet<string>;
+  graceCustomerIds?: ReadonlySet<string>;
+  paymentMethod?: string;
 };
 
 export function clubMembershipHasExpiredActiveDates(status: string | undefined, startsAt: string | undefined, endsAt: string | undefined, nowMs = Date.now()) {
@@ -34,14 +40,17 @@ export function clubMembershipHasExpiredActiveDates(status: string | undefined, 
   return Number.isFinite(start) && Number.isFinite(end) && start <= nowMs && end <= nowMs;
 }
 
-export function clubMembershipStatusMatches(status: string | undefined, filter: string, userId?: string, arrearsUserIds: ReadonlySet<string> = new Set()) {
+export function clubMembershipStatusMatches(status: string | undefined, filter: string, userId?: string, arrearsUserIds: ReadonlySet<string> = new Set(), customerId?: string, arrearsCustomerIds: ReadonlySet<string> = new Set(), graceUserIds: ReadonlySet<string> = new Set(), graceCustomerIds: ReadonlySet<string> = new Set()) {
   if (filter === "all") return true;
-  if (filter === "arrears") return Boolean(userId && arrearsUserIds.has(userId));
   const value = (status ?? "").toLowerCase();
-  if (filter === "active") return ["active", "lifetime"].includes(value);
-  if (filter === "lapsed" || filter === "expired") return ["expired", "lapsed"].includes(value);
-  if (filter === "former") return ["ended", "former", "inactive"].includes(value);
+  const hasArrears = Boolean((userId && arrearsUserIds.has(userId)) || (customerId && arrearsCustomerIds.has(customerId)));
+  const inGrace = Boolean((userId && graceUserIds.has(userId)) || (customerId && graceCustomerIds.has(customerId)));
+  if (filter === "lapsed") return hasArrears && !inGrace && ["active", "expired", "lapsed"].includes(value);
+  if (filter === "active") return (["active", "lifetime"].includes(value) && !hasArrears) || inGrace;
+  if (filter === "expired") return ["expired", "lapsed"].includes(value);
   if (filter === "cancelled") return value === "cancelled";
+  if (filter === "arrears") return hasArrears;
+  if (filter === "former") return ["ended", "former", "inactive"].includes(value);
   if (filter === "lifetime") return value === "lifetime";
   if (filter === "pending_review") return ["", "pending", "pending_review", "needs_review", "unmapped"].includes(value);
   if (filter === "inactive") return ["paused", "suspended", "inactive"].includes(value);
@@ -49,17 +58,15 @@ export function clubMembershipStatusMatches(status: string | undefined, filter: 
 }
 
 /** Expired source records become Former only after the agreed two-month window. */
-export function clubDirectoryMembershipStatus(status: string | undefined, endsAt?: string, now = new Date(), isLifetime = false): string {
+export function clubDirectoryMembershipStatus(status: string | undefined, endsAt?: string, now = new Date(), isLifetime = false, inGrace = false): string {
   const value = (status ?? "").toLowerCase();
   if (value === "cancelled") return "cancelled";
   if (["ended", "former"].includes(value)) return "former";
   if (value === "active" && isLifetime) return "lifetime";
+  if (value === "active" && inGrace) return "active";
   if (value === "active" && endsAt && Date.parse(endsAt) <= now.getTime()) return "expired";
-  if (!["expired", "lapsed"].includes(value) || !endsAt) return value;
-  const expiry = new Date(`${endsAt.slice(0, 10)}T00:00:00.000Z`);
-  if (!Number.isFinite(expiry.getTime())) return "lapsed";
-  const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, now.getUTCDate()));
-  return expiry < cutoff ? "former" : "lapsed";
+  if (["expired", "lapsed", "ended", "former", "inactive"].includes(value)) return "expired";
+  return value;
 }
 
 export function clubMembershipIsCurrent(status: string | undefined, startsAt: string, endsAt?: string, now = new Date()) {
@@ -112,10 +119,11 @@ export function matchesClubMemberDirectoryFilters(row: ClubDirectoryRow, filters
     || (filters.access === "credential_issued" && row.credentialIssued === true)
     || (filters.access === "access_eligible" && row.accessEligible === true);
   return (!term || searchable.includes(term) || (digits.length >= 4 && phoneDigits.includes(digits)))
-    && clubMembershipStatusMatches(row.status, filters.status, row.userId, filters.arrearsUserIds)
+    && clubMembershipStatusMatches(row.status, filters.status, row.userId, filters.arrearsUserIds, row.customerId, filters.arrearsCustomerIds, filters.graceUserIds, filters.graceCustomerIds)
     && accessMatches
     && (filters.home === "all" || row.homeId === filters.home)
-    && (filters.plan === "all" || row.plan === filters.plan);
+    && (filters.plan === "all" || row.plan === filters.plan)
+    && (!filters.paymentMethod || filters.paymentMethod === "all" || row.paymentMethod === filters.paymentMethod);
 }
 
 export function compareClubMemberDirectoryRows(a: ClubDirectoryRow, b: ClubDirectoryRow, field: ClubDirectorySortField, direction: "asc" | "desc") {

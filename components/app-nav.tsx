@@ -2,6 +2,7 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { MemberNotificationNavLink } from "@/components/member-notification-centre";
 
 const items = [
   { href: "/", label: "Home", icon: "⌂" },
@@ -31,5 +32,5 @@ export function AppNav({ confirmBeforeNavigate = false }: { confirmBeforeNavigat
   const selectedFor = (href: string) => memberHub
     ? href === "/" ? pathname === "/" || pathname === "/member-hub" : href === "/training" ? pathname === href : href === "/account" ? pathname === href : href === "/member-hub/shop" ? pathname.startsWith("/member-hub/shop") || pathname.startsWith("/member-hub/orders") : pathname.startsWith(href)
     : pathname === href || (href === "/coach" && pathname.startsWith("/coach/"));
-  return <nav className={`${coachAllowed && !memberHub ? "app-nav has-coach" : "app-nav"}${memberHub ? " member-hub-nav" : ""}`} aria-label={memberHub ? "Member Area navigation" : "Primary navigation"}>{visibleItems.map(item => { const selected = selectedFor(item.href); return <Link className={selected ? "selected" : ""} href={item.href} key={item.href} aria-current={selected ? "page" : undefined} onClick={guardNavigation}><span aria-hidden="true">{item.icon}</span><small>{item.label}</small></Link>; })}</nav>;
+  return <nav className={`${coachAllowed && !memberHub ? "app-nav has-coach" : "app-nav"}${memberHub ? " member-hub-nav" : ""}`} aria-label={memberHub ? "Member Area navigation" : "Primary navigation"}>{visibleItems.map(item => { const selected = selectedFor(item.href); return <Link className={selected ? "selected" : ""} href={item.href} key={item.href} aria-current={selected ? "page" : undefined} onClick={guardNavigation}><span aria-hidden="true">{item.icon}</span><small>{item.label}</small></Link>; })}{memberHub ? <MemberNotificationNavLink /> : null}</nav>;
 }
