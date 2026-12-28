@@ -21,7 +21,7 @@ test("Member Area uses the official Glow Zone brand and opens Balance management
 test("private readiness and repeat-pass controls live in Membership Management", () => {
   const membership = read("app/member-hub/profile/page.tsx");
   const shop = read("app/member-hub/shop/page.tsx");
-  assert.match(membership, /title="Membership Management"/);
+  assert.match(membership, /title="Your Madhouse membership"/);
   assert.match(membership, /club_get_my_madhouse_health_screening_status/);
   assert.match(membership, /MadhouseRepeatPassPurchase/);
   assert.match(membership, /getCurrentMadhouseHealthScreening/);

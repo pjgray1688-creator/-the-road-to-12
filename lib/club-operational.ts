@@ -91,5 +91,5 @@ export function memberOrderStateLabel(status: string) {
 }
 
 export function memberMembershipStateLabel(status: string) {
-  return ({ active: "Active", paused: "Paused", expired: "Expired", cancelled: "Cancelled", pending: "Pending", suspended: "Suspended" } as Record<string, string>)[status] ?? "Status unavailable";
+  return ({ active: "Active", lifetime: "Lifetime · active", paused: "Paused", expired: "Expired", cancelled: "Cancelled", pending: "Pending", suspended: "Suspended" } as Record<string, string>)[status] ?? "Status unavailable";
 }

@@ -8,6 +8,7 @@ import { autoLinkVerifiedMadhouseMember } from "@/lib/madhouse-auto-link";
 import { classifyLoadFailure, safeLoadFailureFields, type LoadFailureKind } from "@/lib/club-load-state";
 import { uniqueMembershipOrganisationRows } from "@/lib/member-hub-view";
 import { applyCanonicalMembershipLifecycle } from "@/lib/club-member-directory";
+import { mergeCanonicalMemberAccess } from "@/lib/member-membership-selection";
 import { MemberLinkedNotice } from "@/components/member-linked-notice";
 
 export default async function MemberHubPage({ searchParams }: { searchParams?: Promise<{ membershipLinked?: string; membershipLinkIssue?: string }> }) {
@@ -37,7 +38,7 @@ export default async function MemberHubPage({ searchParams }: { searchParams?: P
         : { data: null, error: null };
       const projection = projectionResult.data && typeof projectionResult.data === "object" ? projectionResult.data as Record<string, unknown> : {};
       const profile = !projectionResult.error && projection.customer_id === loadedProfile.customer?.id && typeof projection.access_allowed === "boolean"
-        ? { ...loadedProfile, memberships: applyCanonicalMembershipLifecycle(loadedProfile.memberships, projection as { membership_id?: unknown; membership_lifecycle_status?: unknown }), access: { state: projection.access_allowed ? "active" as const : projection.state === "needs_attention" ? "needs_attention" as const : "unavailable" as const, ...(typeof projection.reason === "string" ? { reason: projection.reason } : {}), ...(typeof projection.membership_id === "string" ? { membershipId: projection.membership_id } : {}), ...(typeof projection.valid_until === "string" ? { validUntil: projection.valid_until } : {}) } }
+        ? { ...loadedProfile, memberships: applyCanonicalMembershipLifecycle(loadedProfile.memberships, projection as { membership_id?: unknown; membership_lifecycle_status?: unknown }), access: mergeCanonicalMemberAccess(loadedProfile.access, { state: projection.access_allowed ? "active" as const : projection.state === "needs_attention" ? "needs_attention" as const : "unavailable" as const, ...(typeof projection.reason === "string" ? { reason: projection.reason } : {}), ...(typeof projection.membership_id === "string" ? { membershipId: projection.membership_id } : {}), ...(typeof projection.valid_until === "string" ? { validUntil: projection.valid_until } : {}) }) }
         : loadedProfile;
       const [balance, sessions, products, locations] = await Promise.all([
         profile.customer ? repository.getBalanceAccountForCustomer(organisation.id, profile.customer.id) : undefined,

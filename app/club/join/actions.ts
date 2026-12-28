@@ -264,11 +264,16 @@ export async function startMadhouseRepeatPassAction(input: { organisationId:stri
     if(saved.error) return {ok:false,error:"Your private screening could not be recorded. No payment was started."};
     const savedRecord=saved.data as Record<string,unknown>;
     if(typeof savedRecord.id!=="string") return {ok:false,error:"Your private screening could not be confirmed. No payment was started."};
-    const {error:changeAuditError}=await adminSupabase().from("club_madhouse_health_screening_records").update({circumstances_changed:input.healthChanged}).eq("id",savedRecord.id).eq("organisation_id",input.organisationId).eq("user_id",user.id);
-    if(changeAuditError) return {ok:false,error:"Your health-change confirmation could not be recorded. No payment was started."};
+    const {data:verifiedRecord,error:changeAuditError}=await adminSupabase().from("club_madhouse_health_screening_records").update({circumstances_changed:input.healthChanged})
+      .eq("id",savedRecord.id).eq("organisation_id",input.organisationId).eq("user_id",user.id)
+      .select("id,circumstances_changed,screening_version_id,declaration_version_id").maybeSingle();
+    if(changeAuditError||!verifiedRecord||verifiedRecord.id!==savedRecord.id||verifiedRecord.circumstances_changed!==input.healthChanged
+      ||verifiedRecord.screening_version_id!==screening.id||verifiedRecord.declaration_version_id!==screening.declarationId) {
+      return {ok:false,error:"Your screening could not be confirmed as saved. Please try again; no payment was started."};
+    }
     const declaration=await supabase.rpc("club_accept_join_health_declaration",{p_organisation_id:input.organisationId,p_version_id:screening.declarationId});
     if(declaration.error) return {ok:false,error:"Your current health declaration could not be recorded. No payment was started."};
-    if(input.renewalOnly) return {ok:true,message:"Your updated exercise readiness screening and declaration are recorded privately. No answers were saved."};
+    if(input.renewalOnly) { revalidatePath("/member-hub/profile"); return {ok:true,message:"Your updated exercise readiness screening and declaration are recorded privately. No answers were saved."}; }
     if(!input.productId) return {ok:false,error:"Choose a Day Pass or Week Pass."};
     const prepared=await supabase.rpc("club_prepare_madhouse_repeat_pass",{p_organisation_id:input.organisationId,p_product_id:input.productId,p_idempotency_key:input.idempotencyKey});
     const request=prepared.data&&typeof prepared.data==="object"?((prepared.data as Record<string,unknown>).request as Record<string,unknown>|undefined):undefined;

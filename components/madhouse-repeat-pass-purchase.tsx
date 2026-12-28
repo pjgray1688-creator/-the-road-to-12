@@ -1,28 +1,47 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { startMadhouseRepeatPassAction } from "@/app/club/join/actions";
 import { beginMadhouseBalanceCardTopupAction } from "@/app/club/shop/actions";
+import type { ReadinessAnswer } from "@/lib/madhouse-health-screening-content";
+import { parseMadhouseScreeningAnswers } from "@/lib/madhouse-screening-submission";
+import styles from "./madhouse-repeat-pass-purchase.module.css";
 
 type Option={id:string;name:string;price_minor:number;duration_days:number};
 type Question={key:string;text:string};
+const answerChoices: ReadinessAnswer[] = ["yes", "no", "unsure"];
+const answerLabels: Record<ReadinessAnswer,string> = { yes: "Yes", no: "No", unsure: "Unsure" };
+
 export function MadhouseRepeatPassPurchase({organisationId,options,questions,screeningVersionId,declarationVersionId,renewalOnly=false,renewalDue=false}:{organisationId:string;options:Option[];questions:Question[];screeningVersionId:string;declarationVersionId:string;renewalOnly?:boolean;renewalDue?:boolean}){
-  const [productId,setProductId]=useState(options[0]?.id??""); const [answers,setAnswers]=useState<Record<string,boolean|undefined>>({}); const [changed,setChanged]=useState<boolean>(); const [confirmed,setConfirmed]=useState(false); const [advice,setAdvice]=useState(false); const [error,setError]=useState(""); const [completed,setCompleted]=useState(false); const [pending,start]=useTransition();
+  const router=useRouter();
+  const [productId,setProductId]=useState(options[0]?.id??"");
+  const [answers,setAnswers]=useState<Record<string,ReadinessAnswer|undefined>>({});
+  const [changed,setChanged]=useState<boolean>(); const [confirmed,setConfirmed]=useState(false); const [advice,setAdvice]=useState(false); const [error,setError]=useState(""); const [completed,setCompleted]=useState(false); const [pending,start]=useTransition();
+  const idempotencyKey=useRef<string|undefined>(undefined);
   if((!renewalOnly&&!options.length)||!questions.length||!screeningVersionId||!declarationVersionId)return null;
+  const parsedAnswers=parseMadhouseScreeningAnswers(answers);
   const submit=()=>start(async()=>{
+    if(!parsedAnswers)return;
     setError("");
-    const response=await startMadhouseRepeatPassAction({organisationId,...(renewalOnly?{}:{productId}),idempotencyKey:crypto.randomUUID(),answers:answers as never,healthCircumstancesConfirmed:confirmed&&changed!==undefined,healthChanged:changed===true,adviceAcknowledged:advice,renewalOnly});
-    if(response.ok&&response.url)window.location.assign(response.url);else if(response.ok){setCompleted(true);setError(response.message??"Your screening has been recorded.");}else setError(response.error);
+    idempotencyKey.current??=crypto.randomUUID();
+    const response=await startMadhouseRepeatPassAction({organisationId,...(renewalOnly?{}:{productId}),idempotencyKey:idempotencyKey.current,answers:parsedAnswers,healthCircumstancesConfirmed:confirmed&&changed!==undefined,healthChanged:changed===true,adviceAcknowledged:advice,renewalOnly});
+    if(response.ok&&response.url)window.location.assign(response.url);else if(response.ok){setCompleted(true);setError(response.message??"Your screening has been recorded.");router.refresh();}else setError(response.error);
   });
-  const form=<><p>Answer privately. This original exercise readiness questionnaire is not the validated PAR-Q+ and does not provide medical clearance. If an answer raises a concern, seek appropriate medical advice before exercising.</p>
-    {questions.map(question=><fieldset key={question.key} style={{marginBlock:"12px"}}><legend>{question.text}</legend>{([true,false] as const).map(value=><label key={String(value)} style={{marginInlineEnd:"18px"}}><input type="radio" name={question.key} checked={answers[question.key]===value} onChange={()=>setAnswers(current=>({...current,[question.key]:value}))}/>{value?"Yes":"No"}</label>)}</fieldset>)}
-    <fieldset><legend>Have your health or circumstances changed since your last screening?</legend>{([true,false] as const).map(value=><label key={String(value)} style={{marginInlineEnd:"18px"}}><input type="radio" name="health-changed" checked={changed===value} onChange={()=>setChanged(value)}/>{value?"Yes":"No"}</label>)}</fieldset>
-    <label style={{display:"block",marginBlock:"12px"}}><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/> I confirm these answers reflect my current circumstances, I will seek advice before exercising if needed, and I will stop and reassess if my health changes.</label>
-    <label style={{display:"block",marginBlock:"12px"}}><input type="checkbox" checked={advice} onChange={event=>setAdvice(event.target.checked)}/> I understand that a concern identified by this screening may require appropriate medical advice before exercise; this does not constitute medical clearance.</label>
-    <p>Your answers are used for this private screening and are not saved. The completion date and screening version are retained for renewal and audit.</p>
-    {error?<p role={completed?"status":"alert"}>{error}</p>:null}<button className="primary" type="button" disabled={pending||completed||(!renewalOnly&&!productId)||Object.keys(answers).length!==questions.length||Object.values(answers).some(value=>value===undefined)||changed===undefined||!confirmed} onClick={submit}>{pending?"Saving securely…":renewalOnly?"Save private screening":"Continue to secure card payment"}</button></>;
-  return renewalOnly?<details className="surface" open={renewalDue} style={{marginBlock:"20px",padding:"18px"}}><summary><strong>{renewalDue?"Annual exercise readiness screening due":"Update health screening"}</strong></summary><h3>Exercise readiness screening</h3>{form}</details>:<section className="surface" aria-labelledby="madhouse-repeat-passes-title" style={{marginBlock:"20px",padding:"18px"}}>
-    <span className="eyebrow">MADHOUSE GYM</span><h2 id="madhouse-repeat-passes-title">Gym Passes</h2><p>Buy another Day Pass for £5 or Week Pass for £12 using your existing R12 account. No joining fee or new registration. Your pass begins after payment confirmation and cannot overlap existing paid access.</p>
-    <label>Pass<select aria-label="Choose Madhouse pass" value={productId} onChange={event=>setProductId(event.target.value)}>{options.map(option=><option key={option.id} value={option.id}>{option.duration_days===1?"Day Pass · £5":"Week Pass · £12"}</option>)}</select></label><h3>Exercise readiness screening</h3>{form}
+  const form=<div className={styles.form}>
+    <p>Answer privately. This original exercise readiness questionnaire is not the validated PAR-Q+ and does not provide medical clearance. If an answer raises a concern, seek appropriate medical advice before exercising.</p>
+    <div className={styles.questions}>{questions.map(question=><fieldset key={question.key} className={styles.question}><legend>{question.text}</legend><div className={styles.options}>{answerChoices.map(value=><label className={`${styles.option}${answers[question.key]===value?` ${styles.selected}`:""}`} key={value}><input type="radio" name={`screening-${question.key}`} value={value} checked={answers[question.key]===value} onChange={()=>setAnswers(current=>({...current,[question.key]:value}))}/><span>{answerLabels[value]}</span></label>)}</div></fieldset>)}</div>
+    <fieldset className={styles.question}><legend>Have your health or circumstances changed since your last screening?</legend><div className={styles.options}>{([true,false] as const).map(value=><label className={`${styles.option}${changed===value?` ${styles.selected}`:""}`} key={String(value)}><input type="radio" name="health-changed" checked={changed===value} onChange={()=>setChanged(value)}/><span>{value?"Yes":"No"}</span></label>)}</div></fieldset>
+    <label className={styles.checkbox}><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/> <span>I confirm these answers reflect my current circumstances, I will seek advice before exercising if needed, and I will stop and reassess if my health changes.</span></label>
+    <label className={styles.checkbox}><input type="checkbox" checked={advice} onChange={event=>setAdvice(event.target.checked)}/> <span>I understand that a concern identified by this screening may require appropriate medical advice before exercise; this does not constitute medical clearance.</span></label>
+    <p className={styles.privacy}>Your answers are used for this private screening and are not saved. The completion date and screening version are retained for renewal and audit.</p>
+    {error?<p role={completed?"status":"alert"} className={completed?styles.success:styles.error}>{error}</p>:null}
+    <button className="primary" type="button" disabled={pending||completed||(!renewalOnly&&!productId)||!parsedAnswers||changed===undefined||!confirmed} onClick={submit}>{pending?"Saving securely…":renewalOnly?"Save private screening":"Continue to secure card payment"}</button>
+  </div>;
+  return renewalOnly?<details className={`surface ${styles.renewal}`} open={renewalDue}>
+    <summary><strong>{renewalDue?"Annual exercise readiness screening due":"Update health screening"}</strong></summary><h3>Exercise readiness screening</h3>{form}
+  </details>:<section className={`surface ${styles.card}`} aria-labelledby="madhouse-repeat-passes-title">
+    <h2 id="madhouse-repeat-passes-title">Gym Passes</h2><p>Buy another Day Pass for £5 or Week Pass for £12 using your existing R12 account. No joining fee or new registration. Your pass begins after payment confirmation and cannot overlap existing paid access.</p>
+    <label className={styles.passChoice}>Pass<select aria-label="Choose Madhouse pass" value={productId} onChange={event=>setProductId(event.target.value)}>{options.map(option=><option key={option.id} value={option.id}>{option.duration_days===1?"Day Pass · £5":"Week Pass · £12"}</option>)}</select></label><h3>Exercise readiness screening</h3>{form}
   </section>;
 }
 

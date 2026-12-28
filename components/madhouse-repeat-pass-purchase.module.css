@@ -1,0 +1,31 @@
+.card,.renewal { box-sizing: border-box; width: 100%; min-width: 0; margin-block: 12px; padding: clamp(12px,3.5vw,18px); }
+.card { display: grid; gap: 10px; }
+.card h2,.card h3,.renewal h3 { margin: 0; line-height: 1.2; }
+.card h2 { font-size: 19px; }
+.card h3,.renewal h3 { margin-top: 3px; font-size: 16px; }
+.card > p,.form > p { margin: 0; color: #c5bdce; font-size: 13px; line-height: 1.45; }
+.passChoice { display: grid; gap: 5px; min-width: 0; font-size: 13px; font-weight: 650; }
+.passChoice select { box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; min-height: 44px; }
+.form { display: grid; min-width: 0; gap: 10px; }
+.questions { display: grid; gap: 8px; min-width: 0; }
+.question { box-sizing: border-box; min-width: 0; margin: 0; padding: 10px; border: 1px solid #44394f; border-radius: 10px; background: rgba(18,15,23,.68); }
+.question legend { max-width: 100%; padding: 0 4px; color: #f2edf7; font-size: 13px; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
+.options { display: flex; flex-wrap: nowrap; gap: 6px; width: 100%; min-width: 0; margin-top: 7px; }
+.option { display: flex; flex: 1 1 0; min-width: 0; min-height: 38px; align-items: center; justify-content: center; gap: 6px; padding: 5px 7px; border: 1px solid #554661; border-radius: 8px; background: #17131c; color: #eee8f4; font-size: 12px; font-weight: 650; cursor: pointer; }
+.option.selected { border-color: #b783ef; background: rgba(124,58,237,.2); color: #fff; }
+.option input { flex: 0 0 16px; width: 16px; height: 16px; min-width: 16px; min-height: 16px; margin: 0; accent-color: #a76be0; }
+.option span { min-width: 0; overflow-wrap: anywhere; }
+.checkbox { display: grid; grid-template-columns: 18px minmax(0,1fr); align-items: start; gap: 8px; min-width: 0; color: #e8e1ed; font-size: 12px; line-height: 1.45; }
+.checkbox input { width: 18px; height: 18px; min-width: 18px; min-height: 18px; margin: 1px 0 0; accent-color: #a76be0; }
+.privacy { padding-top: 8px; border-top: 1px solid rgba(255,255,255,.08); }
+.form button { width: 100%; min-height: 44px; }
+.error,.success { padding: 9px 10px; border-radius: 8px; }
+.error { color: #ffd6d6!important; background: rgba(150,35,45,.2); }
+.success { color: #c8f3d1!important; background: rgba(35,120,63,.18); }
+.renewal { padding: 12px; }
+.renewal summary { min-height: 42px; color: #eee2ff; cursor: pointer; }
+.renewal h3 { margin: 8px 0; }
+@media(max-width:360px) {
+ .question { padding: 8px; }
+ .option { gap: 4px; padding-inline: 4px; font-size: 11px; }
+}
