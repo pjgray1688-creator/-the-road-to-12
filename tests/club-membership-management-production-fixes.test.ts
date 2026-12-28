@@ -41,8 +41,8 @@ test("authorised Family terms are available inside the normal membership profile
   assert.match(layout, /familyContracts\[currentDetail\.id\]/);
   assert.match(memberPage, /detail\.shared_contract/);
   assert.match(customerPage, /detail\.shared_contract/);
-  assert.match(memberPage, /selectPrimaryClubMembership\(profile\.memberships\)/);
-  assert.match(customerPage, /selectPrimaryClubMembership\(memberships\)/);
+  assert.match(memberPage, /selectMembershipForManagement\(profile\.memberships\)/);
+  assert.match(customerPage, /selectMembershipForManagement\(memberships\)/);
 });
 
 test("expired membership history renders the same guarded manager and household conversion workflow", () => {

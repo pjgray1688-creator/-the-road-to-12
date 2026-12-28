@@ -37,8 +37,8 @@ test("member profile surfaces active-but-expired records without offering a dupl
   assert.match(layout, /!current && !hasExpiredActiveMembership/);
   assert.match(layout, /membershipDisplayLabel/);
   assert.match(layout, /product\.isLifetime/);
-  assert.match(linkedPage, /selectPrimaryClubMembership/);
-  assert.match(customerPage, /selectPrimaryClubMembership/);
+  assert.match(linkedPage, /selectMembershipForManagement/);
+  assert.match(customerPage, /selectMembershipForManagement/);
   assert.match(linkedPage, /hasExpiredActiveMembership/);
   assert.match(customerPage, /hasExpiredActiveMembership/);
 });
@@ -46,9 +46,9 @@ test("member profile surfaces active-but-expired records without offering a dupl
 test("create-order action appears once beside Payments & Purchases, not in Current Membership", () => {
   const layout = read("components/club-member-profile-layout.tsx");
   const membership = layout.slice(layout.indexOf("CURRENT MEMBERSHIP"), layout.indexOf("Membership history"));
-  const payments = layout.slice(layout.indexOf("PAYMENTS &amp; PURCHASES"));
+  const payments = layout.slice(layout.indexOf("Purchase history"));
   assert.doesNotMatch(membership, /Create order for this member/);
-  assert.match(payments, /PAYMENTS &amp; PURCHASES[\s\S]*canManageOrders[\s\S]*Create order for this member/);
+  assert.match(payments, /Purchase history[\s\S]*canManageOrders[\s\S]*Create order for this member/);
   assert.equal((layout.match(/Create order for this member/g) ?? []).length, 1);
 });
 

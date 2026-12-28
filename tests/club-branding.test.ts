@@ -35,7 +35,7 @@ test("Club shared authentication uses the approved emblem and light presentation
   assert.equal(hash("../public/brand/r12-club-emblem.png"), "c3260ddbad15a09d540b3e4e6bf0c4dbe3c69c4893ab18cd79274b25358d08ab");
   assert.match(authApps, /club: .*markSrc: "\/brand\/r12-club-emblem\.png"/);
   assert.match(authBrand, /app === "club" \? null : <span>\{brand\.name\}<\/span>/);
-  assert.match(account, /`Sign in to \$\{authApps\[authApp\]\.name\}`/);
+  assert.match(account, /`Sign in to \$\{displayName\}`/);
   assert.match(account, /signInWithPassword/);
   assert.match(account, /resetPasswordForEmail/);
   assert.match(account, /supabase\.auth\.signUp/);

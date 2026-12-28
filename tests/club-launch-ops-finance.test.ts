@@ -23,31 +23,30 @@ test("Glow Zone finance reporting uses an organisation and capability guarded pr
   assert.ok(manifest.indexOf("club-glow-management-report-rpc.sql") < manifest.indexOf("club-glow-finance-report-rpc.sql"));
 });
 
-test("finance headline shows the known verified subtotal and retains diagnostics", async () => {
+test("finance overview keeps primary income and member metrics separate from technical diagnostics", async () => {
   const page = await read("app/club/payments/page.tsx");
   assert.match(page, /R12_FINANCE_READ_FAILED/);
-  assert.match(page, /Total received income/);
-  assert.match(page, /Classified revenue/);
+  assert.match(page, /Total income/);
+  assert.doesNotMatch(page, /Classified revenue/);
   assert.doesNotMatch(page, /title: "Franchise income"/);
   assert.match(page, /Total active members/);
-  assert.match(page, /provisional historical membership classification/);
+  assert.match(page, /Open membership arrears/);
+  assert.match(page, /Spendable Madhouse Balance/);
+  assert.match(page, /Glow Zone minutes/);
   assert.match(page, /Classification and date exceptions/);
-  assert.match(page, /title: "Glow Zone sales"/);
-  assert.match(page, /Joining fees/);
-  assert.match(page, /Day and week passes/);
   assert.match(page, /club_finance_member_counts_secure/);
   assert.match(page, /Previous equivalent period/);
 });
 
-test("Glow Zone is a headline KPI and is excluded from commerce income without an orphan summary", async () => {
+test("Glow Zone is a distinct overview income metric and remains separate from commerce income", async () => {
   const [page, styles] = await Promise.all([read("app/club/payments/page.tsx"), read("app/globals.css")]);
-  assert.match(page, /title: "Glow Zone sales", value: glowSalesUnavailable \? "Unavailable" : `£\$\{\(glowSalesMinor \/ 100\)\.toFixed\(2\)\}`/);
+  assert.match(page, /<span>Glow Zone income<\/span>/);
   assert.match(page, /Products & Services net sales/);
   assert.match(page, /Historical GoCardless membership collections use the verified scheduled charge date/);
   assert.match(page, /GoCardless chargebacks/);
   assert.match(page, /goCardlessChargebackMinor/);
   assert.doesNotMatch(page, /Glow Zone sales · Products &amp; Services/);
-  assert.match(page, /title: "Classified revenue"/);
+  assert.match(page, /<span>Glow Zone income<\/span>/);
   assert.match(page, /\{!attemptsOnly \? <>.*club-profile-grid club-finance-kpis.*cards\.map\(card=>/s);
   assert.doesNotMatch(page, /Glow Zone sales are unavailable because their secure report did not load/);
   assert.match(styles, /\.club-finance-kpis>section\{min-width:0\}/);

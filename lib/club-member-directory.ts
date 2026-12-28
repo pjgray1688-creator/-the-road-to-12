@@ -11,7 +11,7 @@ export type ClubDirectoryRow = {
   homeName?: string;
   userId?: string;
   customerId?: string;
-  paymentMethod?: "cash" | "stripe" | "gocardless" | "bank_transfer" | "unconfirmed";
+  paymentMethod?: "cash" | "in_gym_card" | "stripe" | "gocardless" | "bank_transfer" | "unconfirmed";
   accessState?: string;
   membershipActive?: boolean;
   r12Linked?: boolean;

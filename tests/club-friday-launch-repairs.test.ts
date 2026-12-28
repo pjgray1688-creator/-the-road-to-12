@@ -9,11 +9,11 @@ const counterLedger = readFileSync("supabase/migrations/2027-01-27-club-counter-
 const preflight = readFileSync("supabase/verification/2027-02-10-madhouse-membership-status-preflight.sql", "utf8");
 const postflight = readFileSync("supabase/verification/2027-02-10-madhouse-membership-status-postflight.sql", "utf8");
 
-test("directory distinguishes recent lapses from former records after two months", () => {
+test("directory distinguishes recent expired memberships from old expired records and gives cancellation precedence", () => {
   const now = new Date("2026-11-19T12:00:00.000Z");
-  assert.equal(clubDirectoryMembershipStatus("expired", "2026-09-18T23:00:00Z", now), "former");
-  assert.equal(clubDirectoryMembershipStatus("expired", "2026-09-19T23:00:00Z", now), "lapsed");
-  assert.equal(clubDirectoryMembershipStatus("expired", "2026-11-19T23:00:00Z", now), "lapsed");
+  assert.equal(clubDirectoryMembershipStatus("expired", "2026-09-18T23:00:00Z", now), "expired");
+  assert.equal(clubDirectoryMembershipStatus("expired", "2026-09-19T23:00:00Z", now), "expired");
+  assert.equal(clubDirectoryMembershipStatus("expired", "2026-11-19T23:00:00Z", now), "expired");
   assert.equal(clubDirectoryMembershipStatus("cancelled", "2026-11-19T23:00:00Z", now), "cancelled");
   assert.equal(clubDirectoryMembershipStatus("active", "2025-01-01", now), "expired");
   assert.equal(clubDirectoryMembershipStatus("active", undefined, now, true), "lifetime");

@@ -7,11 +7,10 @@ const reconciliation = readFileSync("app/club/payments/gocardless-reconciliation
 const migration = readFileSync("supabase/migrations/2027-02-22-gocardless-read-reconciliation-privileges.sql", "utf8");
 
 test("webhook records signed observations but never reconciles synthetic dashboard payment IDs", () => {
+  const syntheticGuard = webhook.indexOf("if (account && isSyntheticGoCardlessPaymentEvent(event)) continue;");
   const observation = webhook.indexOf('admin.rpc("club_record_gocardless_account_event"');
-  const syntheticGuard = webhook.indexOf("isSyntheticGoCardlessPaymentEvent(event)) continue");
-  const paymentLookup = webhook.indexOf("payment_account_reference_lookup");
   const paymentMutation = webhook.indexOf('admin.rpc("club_reconcile_gocardless_collection_event"');
-  assert.ok(syntheticGuard >= 0 && observation > syntheticGuard && paymentLookup > syntheticGuard && paymentMutation > paymentLookup);
+  assert.ok(syntheticGuard >= 0 && observation > syntheticGuard && paymentMutation > observation);
   assert.match(webhook, /stage,\s*code: safeSqlState\(error\)/);
   assert.match(webhook, /resourceType: eventResourceType/);
   assert.match(webhook, /transportCode: safeTransportCode\(error\)/);

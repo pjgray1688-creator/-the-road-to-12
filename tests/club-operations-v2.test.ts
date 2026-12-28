@@ -44,7 +44,8 @@ test("Club V2 surfaces are role-aware and organisation-scoped", () => {
   const directory = read("components/club-members-directory.tsx");
   const locations = read("app/club/locations/page.tsx");
   assert.match(overview, /Operational alerts/);
-  assert.match(overview, /cash .*need verification/);
+  assert.match(overview, /Open payment arrears/);
+  assert.match(overview, /New members/);
   assert.match(overview, /No fake|No upcoming sessions are scheduled/);
   assert.match(directory, /Name, email, phone or reference/);
   assert.match(directory, /Filter (?:member )?access/);

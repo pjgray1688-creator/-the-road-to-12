@@ -65,5 +65,6 @@ test("finance classification keeps unpaid attempts out of sales", () => {
   const finance = read("app/club/payments/page.tsx");
   assert.match(finance, /ClubFinanceActivityHistory rows=\{financeExportRows\}/);
   assert.match(finance, /ClubFinanceTransactionTables organisationId=\{context\.organisation\.id\} sales=\{salesRows\} attempts=\{attemptRows\} showSales=\{false\} showAttempts/);
-  assert.doesNotMatch(finance, /CASH VERIFICATION|Cash collections/);
+  assert.match(finance, /financeView==="payments"[\s\S]*Cash collections/);
+  assert.doesNotMatch(finance.slice(finance.indexOf("{financeView===\"overview\""), finance.indexOf("{financeView===\"transactions\"")), /Cash collections/);
 });

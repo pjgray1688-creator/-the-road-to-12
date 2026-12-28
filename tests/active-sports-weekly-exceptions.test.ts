@@ -26,7 +26,8 @@ test("supplier exceptions come from manual imports, deduplicate by demand and re
  assert.ok(vercel.crons.some(cron=>cron.path==="/api/internal/active-sports-stock-worker"&&cron.schedule==="0 7,8 \* \* 6"));
  assert.match(route,/Record what was discussed or the next step/);
  assert.match(route,/Agreed alternative product/);
- assert.match(home,/supplier stock \$\{stockActionCount === 1 \? "exception" : "exceptions"\} need action/);
+ assert.doesNotMatch(home,/supplier stock \$\{stockActionCount === 1 \? "exception" : "exceptions"\} need action/);
+ assert.match(home,/Open payment arrears/);
  assert.doesNotMatch(migration,/send.*email|stripe.*charge|cancel.*order|issue.*refund/i);
 });
 

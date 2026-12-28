@@ -613,3 +613,35 @@ export async function confirmMadhouseCashPayerAction(input: { organisationId: st
     return { ok: true };
   } catch { return { ok: false, error: "Cash payer could not be confirmed. No external arrangement was changed." }; }
 }
+
+export async function confirmMadhouseExpectedPaymentMethodAction(input: { organisationId: string; membershipId: string; customerId: string; method: "cash" | "in_gym_card"; reason: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const supabase = await serverSupabase(); const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Sign in to confirm the expected payment method." };
+    const context = await resolveClubOperationalContext(supabase, user.id, input.organisationId);
+    if (!context || context.organisation.slug !== "madhouse-gym" || !(await context.repository.hasCapability(context.organisation.id, user.id, "payments.record_cash"))) return { ok: false, error: "Payment method confirmation is not authorised." };
+    if (![input.membershipId,input.customerId].every(value=>/^[0-9a-f-]{36}$/i.test(value)) || !["cash","in_gym_card"].includes(input.method) || input.reason.trim().length<8 || input.reason.trim().length>500) return { ok: false, error: "Choose a valid method and enter the confirmation evidence." };
+    const { error } = await supabase.rpc("club_confirm_madhouse_expected_payment_method",{p_organisation_id:context.organisation.id,p_membership_id:input.membershipId,p_customer_id:input.customerId,p_expected_method:input.method,p_reason:input.reason.trim()});
+    if (error) return { ok:false,error:error.code==="55000"?"A current provider arrangement needs review before changing the expected method.":"Payment method could not be confirmed. No payment or collection was created." };
+    revalidatePath("/club/members","layout"); revalidatePath(`/club/members/customer/${encodeURIComponent(input.customerId)}`);
+    return {ok:true};
+  } catch { return {ok:false,error:"Payment method could not be confirmed. No payment or collection was created."}; }
+}
+
+export async function createMadhouseManagedPaymentExceptionAction(input: { organisationId: string; membershipId: string; customerId: string; failedTransactionId: string; agreedPaymentDate: string; reason: string; collectionControlReview: string }): Promise<{ ok: true; hardAccessDeadline: string } | { ok: false; error: string }> {
+  try {
+    const supabase = await serverSupabase();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Sign in with authorised Club access." };
+    const context = await resolveClubOperationalContext(supabase, user.id, input.organisationId);
+    if (!context || context.organisation.slug !== "madhouse-gym" || !(await context.repository.hasCapability(context.organisation.id, user.id, "payments.extend_grace"))) return { ok: false, error: "Payment exception management is not authorised." };
+    if (![input.membershipId, input.customerId, input.failedTransactionId].every(value => /^[0-9a-f-]{36}$/i.test(value)) || !/^\d{4}-\d{2}-\d{2}$/.test(input.agreedPaymentDate) || input.reason.trim().length < 8 || input.collectionControlReview.trim().length < 20) return { ok: false, error: "Select verified failed payment evidence and record the agreed date and collection-control review." };
+    const { data, error } = await supabase.rpc("club_create_madhouse_management_payment_exception", { p_organisation_id: context.organisation.id, p_membership_id: input.membershipId, p_customer_id: input.customerId, p_failed_transaction_id: input.failedTransactionId, p_agreed_payment_date: input.agreedPaymentDate, p_reason: input.reason.trim(), p_collection_control_review: input.collectionControlReview.trim() });
+    if (error || !data || typeof data !== "object") return { ok: false, error: error?.code === "23505" ? "This membership already has verified coverage or an exception." : error?.code === "42501" ? "Payment exception management is not authorised." : "The exception was not recorded. No payment or collection was created." };
+    const deadline = (data as { hardAccessDeadline?: unknown }).hardAccessDeadline;
+    if (typeof deadline !== "string") return { ok: false, error: "The exception response was incomplete; refresh the profile before retrying." };
+    revalidatePath("/club/members", "layout");
+    revalidatePath(`/club/members/customer/${encodeURIComponent(input.customerId)}`);
+    return { ok: true, hardAccessDeadline: deadline };
+  } catch { return { ok: false, error: "The exception was not recorded. No payment or collection was created." }; }
+}

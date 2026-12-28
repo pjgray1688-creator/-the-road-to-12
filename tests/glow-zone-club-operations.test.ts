@@ -95,7 +95,7 @@ test("finance reports Glow Zone as its own headline category separate from comme
   assert.match(page, /Madhouse Balance redemptions are not new cash receipts/);
   assert.doesNotMatch(page, /Glow Zone sales · Products &amp; Services/);
   assert.match(page, /Total received income/);
-  assert.match(page, /title: "Classified revenue"/);
+  assert.match(page, /<span>Glow Zone income<\/span>/);
 });
 
 test("Glow Zone management reads activity and minute balances through the guarded projection", async () => {

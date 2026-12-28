@@ -166,9 +166,13 @@ test("production launch checklist documents canonical webhook, callback, and wor
   assert.deepEqual(vercel.crons, [
     { path: "/api/internal/membership-billing-worker", schedule: "0 6 * * *" },
     { path: "/api/internal/notification-worker", schedule: "15 6 * * *" },
+    { path: "/api/internal/madhouse-grace-evaluation", schedule: "45 6 * * *" },
     { path: "/api/internal/health-retention-worker", schedule: "30 6 * * *" },
+    { path: "/api/internal/madhouse-member-population-snapshot", schedule: "58 22,23 * * *" },
     { path: "/api/internal/active-sports-cycle-worker", schedule: "0 11,12 * * 2" },
     { path: "/api/internal/active-sports-stock-worker", schedule: "0 7,8 * * 6" },
+    { path: "/api/internal/stripe-legacy-payment-reconciliation", schedule: "*/15 * * * *" },
+    { path: "/api/internal/gocardless-legacy-payment-reconciliation", schedule: "7,22,37,52 * * * *" },
   ]);
   assert.ok(vercel.crons.slice(0, 2).every((cron: { schedule: string }) => /^\d{1,2} \d{1,2} \* \* \*$/.test(cron.schedule)), "existing billing and notification crons remain daily");
 });

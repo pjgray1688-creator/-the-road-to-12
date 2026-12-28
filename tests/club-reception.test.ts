@@ -12,16 +12,13 @@ test("reception composes the unified people search with authoritative workflows"
   assert.doesNotMatch(source, /Rotherham|Carlton|Golden Ticket/);
 });
 
-test("reception route is operationally protected and keeps organisation context", () => {
+test("legacy reception route forwards staff to the protected access route and preserves organisation context", () => {
   const route = readFileSync("app/club/reception/page.tsx", "utf8");
-  const overview = readFileSync("app/club/page.tsx", "utf8");
-  assert.match(route, /redirect\(`\/club/);
+  assert.match(route, /redirect\(`\/club\/access/);
   assert.match(route, /params\?\.org/);
   assert.match(route, /params\?\.location/);
-  assert.match(overview, /getServerUser/);
-  assert.match(overview, /listClubOrganisationContexts/);
-  assert.match(overview, /isClubStaffRole\(role\)/);
-  assert.match(overview, /listCashDeclarations\(context\.organisation\.id\)/);
+  assert.match(route, /query\.set\("org"/);
+  assert.match(route, /query\.set\("location"/);
 });
 
 test("customer creation and account linking use the audit boundary", () => {
