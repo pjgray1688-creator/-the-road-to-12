@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import type { ClubCommerceProduct } from "../lib/club-commerce";
-import { classifyMadhousePayPalBasket, MADHOUSE_PAYPAL_ORGANISATION_ID } from "../lib/madhouse-paypal-basket";
+import { classifyMadhousePayPalBasket, MADHOUSE_PAYPAL_ORGANISATION_ID, madhousePayPalRequestKind } from "../lib/madhouse-paypal-basket";
 import { renderMadhousePtPayPalRequestEmail } from "../lib/madhouse-transformation-email";
 
 function product(overrides: Partial<ClubCommerceProduct> = {}) {
@@ -30,6 +30,11 @@ test("PayPal basket excludes inactive, offline, stock and non-package products",
   assert.equal(classifyMadhousePayPalBasket(MADHOUSE_PAYPAL_ORGANISATION_ID, [{ product: product({ salesChannels: ["pos"] }), quantity: 1 }]), null);
   assert.equal(classifyMadhousePayPalBasket(MADHOUSE_PAYPAL_ORGANISATION_ID, [{ product: product({ stockTracked: true }), quantity: 1 }]), null);
   assert.equal(classifyMadhousePayPalBasket(MADHOUSE_PAYPAL_ORGANISATION_ID, [{ product: product({ sku: "MH-SVC-PT-10", serviceId: undefined }), quantity: 1 }]), null);
+});
+
+test("manual request response retains the selected product kind even when programme RPC omits labels", () => {
+  assert.equal(madhousePayPalRequestKind(true, { request_reference: "MH-P3-1" }), "transformation");
+  assert.equal(madhousePayPalRequestKind(false, { request_kind: "pt_package" }), "pt_package");
 });
 
 test("PT PayPal request email preserves package and quote while escaping customer text", () => {

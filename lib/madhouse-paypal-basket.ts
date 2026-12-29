@@ -3,6 +3,10 @@ import type { ClubCommerceProduct } from "@/lib/club-commerce";
 export const MADHOUSE_PAYPAL_ORGANISATION_ID = "fa44592a-1593-4ad3-a621-63a4a4bcbceb";
 export type MadhousePayPalBasketKind = "transformation" | "pt_package";
 
+export function madhousePayPalRequestKind(isTransformationProduct: boolean, response: Record<string, unknown>): MadhousePayPalBasketKind {
+  return isTransformationProduct ? "transformation" : response.request_kind === "transformation" ? "transformation" : "pt_package";
+}
+
 /** The member UI only offers the manual PayPal request for a single, unit
  * package. The database RPC independently checks the authoritative product,
  * package rule, price, member and order before it creates a request. */
