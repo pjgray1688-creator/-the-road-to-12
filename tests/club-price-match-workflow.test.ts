@@ -8,12 +8,11 @@ const provider = readFileSync(new URL("../lib/stripe-commerce-provider.ts", impo
 const panel = readFileSync(new URL("../components/club-price-match-request.tsx", import.meta.url), "utf8");
 const admin = readFileSync(new URL("../app/club/price-matches/page.tsx", import.meta.url), "utf8");
 
-test("Member price match request contains the approved wording and fields", () => {
-  for (const phrase of ["Found it cheaper elsewhere?", "Wherever possible, we'll try to match", "total price, including any applicable delivery charges", "we don't charge for delivery", "Additional discount codes, promotional offers and vouchers cannot be used"]) assert.ok(panel.includes(phrase));
-  assert.match(panel, /name|placeholder="Choose a product"/);
-  assert.match(panel, /Direct product website link/);
-  assert.match(panel, /Total price including delivery/);
-  assert.doesNotMatch(panel, /screenshot|delivery price/i);
+test("Member price match request takes an eligible basket product and delivered competitor quote", () => {
+  for (const phrase of ["Price match request", "Product and variant", "Retailer name", "Competing product URL", "Total competing price including delivery", "Additional information"]) assert.ok(panel.includes(phrase));
+  assert.match(panel, /basketProducts\.map\(item => <option/);
+  assert.match(panel, /Request a price match/);
+  assert.doesNotMatch(panel, /screenshot/i);
 });
 
 test("request and decision RPCs enforce caller, organisation, identity, stock and single-use checkout", () => {

@@ -15,6 +15,7 @@ import { validateStripeCommerceRecoveryEvidence } from "@/lib/stripe-commerce-re
 import { assertStripeLiveCheckoutEnabled } from "@/lib/stripe-routing-policy";
 import { assertMadhouseStripeEnvironment } from "@/lib/madhouse-payment-safety";
 import { isMadhouseSystemAdministrator } from "@/lib/club-system-administration";
+import { isMemberPriceMatchEligible } from "@/lib/club-price-match-eligibility";
 
 type Result = { ok: true; status: string; orderId: string } | { ok: false; error: string };
 
@@ -75,6 +76,24 @@ function paymentFailure(operation: "cash_sale" | "balance_sale", input: { organi
   return { ok: false, error: `${message} Ref: ${reference}` };
 }
 async function context(organisationId: string) { const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser(); if (!user) return undefined; const resolved = await resolveClubOrganisationContext(client, user.id, organisationId); return resolved ? { ...resolved, userId: user.id } : undefined; }
+/** Resolve the exact commerce→supplier-product→supplier chain from the trusted
+ * catalogue. Product display text and client-supplied supplier IDs are ignored. */
+async function hasActiveSportsTradeCatalogueLink(organisationId: string, productId: string): Promise<boolean> {
+  const admin = adminSupabase();
+  const { data: product, error: productError } = await admin.from("club_commerce_products")
+    .select("id,supplier_reference").eq("id", productId).eq("organisation_id", organisationId).maybeSingle();
+  if (productError || !product || typeof product.supplier_reference !== "string") return false;
+  const match = /^supplier_product:([0-9a-f-]{36})$/i.exec(product.supplier_reference);
+  if (!match) return false;
+  const { data: supplierProduct, error: supplierProductError } = await admin.from("club_supplier_products")
+    .select("id,organisation_id,supplier_id,club_product_id,active,sellable,discontinued")
+    .eq("id", match[1]).eq("organisation_id", organisationId).eq("club_product_id", productId).maybeSingle();
+  if (supplierProductError || !supplierProduct || supplierProduct.active !== true || supplierProduct.sellable !== true || supplierProduct.discontinued === true) return false;
+  const { data: supplier, error: supplierError } = await admin.from("club_suppliers")
+    .select("id,name,active").eq("id", supplierProduct.supplier_id).eq("organisation_id", organisationId).maybeSingle();
+  if (supplierError || !supplier) return false;
+  return supplier.active === true && supplier.name.trim().replace(/\s+/g, " ").toLocaleLowerCase() === "active sports trade";
+}
 type ShopContext = NonNullable<Awaited<ReturnType<typeof context>>>;
 async function reserveStaffOrderStock(value: ShopContext, orderId: string) { const { error } = await (await serverSupabase()).rpc("club_reserve_order_stock", { p_order_id: orderId }); if (!error) return; try { await value.repository.cancelStaffPendingOrder(value.organisation.id, orderId); } catch {} throw new Error("stock_unavailable"); }
 async function cleanupStaffSale(value: ShopContext | undefined, orderId: string | undefined) { if (!value || !orderId) return; try { await (await serverSupabase()).rpc("club_release_order_reservations", { p_order_id: orderId, p_status: "cancelled" }); } catch {} try { await value.repository.cancelStaffPendingOrder(value.organisation.id, orderId); } catch {} }
@@ -113,16 +132,29 @@ export async function evaluateCommercePromotionsAction(input: { organisationId: 
   }
 }
 
-export async function submitPriceMatchRequestAction(input: { organisationId: string; productId: string; variant?: string; retailerName: string; productUrl: string; totalPrice: string; additionalInformation?: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function submitPriceMatchRequestAction(input: { organisationId: string; productId: string; retailerName: string; productUrl: string; totalPrice: string; additionalInformation?: string }): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     const value = await context(input.organisationId);
     const totalMinor = parseMinorUnits(input.totalPrice);
     if (!value || !input.productId || totalMinor === undefined || totalMinor <= 0 || input.retailerName.trim().length < 2 || input.retailerName.length > 120 || input.additionalInformation && input.additionalInformation.length > 1000) return { ok: false, error: "Check the product, retailer, total price and optional information." };
     const url = new URL(input.productUrl);
     if (url.protocol !== "https:" || url.href.length > 1000) return { ok: false, error: "Enter a secure direct link to the product." };
-    const { error } = await (await serverSupabase()).rpc("club_submit_price_match_request", {
+    const client = await serverSupabase();
+    const { data: product, error: productError } = await client.from("club_commerce_products")
+      .select("id,organisation_id,sku,category,active,sell_price_minor,service_id,sales_channels,variant_options")
+      .eq("id", input.productId).eq("organisation_id", value.organisation.id).maybeSingle();
+    if (productError || !product || !isMemberPriceMatchEligible({ id: product.id, activeSportsTradeSupplied: await hasActiveSportsTradeCatalogueLink(value.organisation.id, input.productId), sku: product.sku ?? undefined,
+      category: product.category ?? undefined, active: product.active, sellPriceMinor: Number(product.sell_price_minor),
+      serviceId: product.service_id ?? undefined, isServiceProduct: Boolean(product.service_id) })
+      || !Array.isArray(product.sales_channels) || !product.sales_channels.includes("online")) {
+      return { ok: false, error: "Choose an eligible product from your current basket." };
+    }
+    const variantOptions = product.variant_options && typeof product.variant_options === "object" && !Array.isArray(product.variant_options)
+      ? product.variant_options as Record<string, unknown> : {};
+    const exactVariant = Object.entries(variantOptions).filter(([key, option]) => !["orderUnit", "packQuantity"].includes(key) && typeof option === "string" && option.trim()).map(([, option]) => String(option)).join(" · ");
+    const { error } = await client.rpc("club_submit_price_match_request", {
       p_organisation_id: value.organisation.id, p_product_id: input.productId,
-      p_variant: input.variant?.trim() ? { selected: input.variant.trim() } : {},
+      p_variant: exactVariant ? { selected: exactVariant } : {},
       p_retailer_name: input.retailerName.trim(), p_product_url: url.href,
       p_competitor_total_minor: totalMinor, p_additional_information: input.additionalInformation?.trim() || null,
     });
@@ -138,6 +170,11 @@ export async function decidePriceMatchRequestAction(input: { organisationId: str
     if (!value || !isMadhouseSystemAdministrator(value.userId, value.organisation.id)) return { ok: false, error: "Price match management is restricted." };
     const priceMinor = input.decision === "decline" ? null : parseMinorUnits(input.price);
     if (input.decision !== "decline" && (!priceMinor || priceMinor <= 0)) return { ok: false, error: "Enter a valid offer price." };
+    if (input.decision !== "decline") {
+      const { data: request, error: requestError } = await adminSupabase().from("club_price_match_requests")
+        .select("product_id").eq("id", input.requestId).eq("organisation_id", value.organisation.id).maybeSingle();
+      if (requestError || !request || !await hasActiveSportsTradeCatalogueLink(value.organisation.id, String(request.product_id))) return { ok: false, error: "Only products currently linked to the Active Sports Trade catalogue can be approved." };
+    }
     const { error } = await (await serverSupabase()).rpc("club_decide_price_match_request", { p_request_id: input.requestId, p_decision: input.decision, p_price_minor: priceMinor, p_competitor_available: input.competitorAvailable, p_explanation: input.explanation.trim() });
     if (error) return { ok: false, error: "The request could not be updated. Refresh the page and try again." };
     revalidatePath("/club"); revalidatePath("/club/price-matches"); revalidatePath("/member-hub/shop");
@@ -158,6 +195,9 @@ export async function beginApprovedPriceMatchCheckoutAction(input: { organisatio
     if (!value || !input.requestId || !input.locationId || !input.idempotencyKey || input.idempotencyKey.length > 160) return { ok: false, error: "This approved offer is unavailable." };
     const client = await serverSupabase(); const { data: { user } } = await client.auth.getUser();
     if (!user?.email || !user.email_confirmed_at) return { ok: false, error: "Sign in with a verified email to continue." };
+    const { data: request, error: requestError } = await adminSupabase().from("club_price_match_requests")
+      .select("product_id").eq("id", input.requestId).eq("organisation_id", value.organisation.id).eq("user_id", user.id).maybeSingle();
+    if (requestError || !request || !await hasActiveSportsTradeCatalogueLink(value.organisation.id, String(request.product_id))) return { ok: false, error: "This offer is no longer eligible for price-match checkout." };
     const { data, error } = await client.rpc("club_begin_price_match_checkout", { p_request_id: input.requestId, p_location_id: input.locationId, p_idempotency_key: input.idempotencyKey });
     if (error || !data || typeof data !== "object") return { ok: false, error: "This approved offer could not be used. It may have expired or already been redeemed." };
     const payload = data as Record<string, unknown>; const order = payload.order as Record<string, unknown>; const attempt = payload.attempt as Record<string, unknown>;

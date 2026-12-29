@@ -1,29 +1,78 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
+import { productImageUrl } from "../lib/club-product-image";
+import { activeSportsTradeCommerceProductIds, memberPriceMatchBasketProducts, isMemberPriceMatchEligible } from "../lib/club-price-match-eligibility";
+import type { ClubCommerceProduct } from "../lib/club-commerce";
 
 const shop = readFileSync("components/club-shop.tsx", "utf8");
 const selector = readFileSync("components/club-product-family-selector.tsx", "utf8");
-const css = readFileSync("app/globals.css", "utf8");
+const memberShop = readFileSync("components/club-member-shop.tsx", "utf8");
+const request = readFileSync("components/club-price-match-request.tsx", "utf8");
+const action = readFileSync("app/club/shop/actions.ts", "utf8");
 
-test("Member Shop product details put Add to basket before the restrained price-match action", () => {
-  const addIndex = selector.indexOf('className="primary full club-family-add"');
-  const priceMatchIndex = selector.indexOf('className="secondary club-family-price-match"');
-  assert.ok(addIndex >= 0 && priceMatchIndex > addIndex);
-  assert.match(selector, /onPriceMatch\(resolved, picked\.variants\)/);
-  assert.match(shop, /onPriceMatch=\{!demoMode && organisationId === MADHOUSE_SYSTEM_ADMIN_ORGANISATION_ID/);
+function product(overrides: Partial<ClubCommerceProduct> = {}): ClubCommerceProduct {
+  return { id: "tee-s", organisationId: "madhouse", name: "Madhouse tee", sku: "MH-TEE", category: "Apparel", active: true, stockTracked: true, sellPriceMinor: 2500, currency: "GBP", createdAt: "2026-12-01", updatedAt: "2026-12-01", ...overrides };
+}
+
+test("transformation uses the approved bundled campaign photo in the Member shop", () => {
+  const item = product({ sku: "MH-TRANSFORMATION-10W-2027", media: { url: "https://example.test/old-photo.jpg" } });
+  const image = productImageUrl(item);
+  assert.equal(image, "/madhouse-shop/madhouse-transformation-10-week.webp");
+  assert.equal(existsSync(`public${image}`), true);
+  assert.match(selector, /sharedProductImage\(card\.variants\)[\s\S]*?<ClubProductMedia/);
 });
 
-test("Member Shop price-match action retains product/variant prefill and mobile scrolling", () => {
-  assert.match(shop, /setPriceMatchPrefill\(\{ product, variants: variants\?\.filter/);
-  assert.match(css, /\.club-family-sheet\{[^}]*max-height:calc\(100dvh - 32px\);overflow:auto/);
-  assert.match(css, /\.club-family-detail-content\{gap:8px;padding:0 0 2px\}/);
-  assert.match(css, /\.club-family-price-match\{min-height:32px;padding:5px 10px;margin:0;font-size:12px/);
-  assert.doesNotMatch(css, /\.member-price-match-secondary/);
+test("only eligible goods already in the basket appear in price-match selection", () => {
+  const tee = product({ id: "tee", variantOptions: { size: "M" } });
+  const hoodie = product({ id: "hoodie", name: "Hoodie", variantOptions: { size: "L" } });
+  const pt = product({ id: "pt", sku: "MH-SVC-PT-10", isServiceProduct: true, serviceId: "pt-block" });
+  const programme = product({ id: "programme", sku: "MH-TRANSFORMATION-10W-2027", category: "Programmes" });
+  const pass = product({ id: "pass", sku: "DAY-PASS", category: "Passes" });
+  const membership = product({ id: "membership", sku: "STANDARD-MEMBERSHIP", category: "Memberships" });
+  const supplied = { ...tee, activeSportsTradeSupplied: true };
+  const notSupplied = { ...hoodie, activeSportsTradeSupplied: false };
+  assert.deepEqual(memberPriceMatchBasketProducts([supplied, notSupplied, { ...pt, activeSportsTradeSupplied: true }, { ...programme, activeSportsTradeSupplied: true }, { ...pass, activeSportsTradeSupplied: true }, { ...membership, activeSportsTradeSupplied: true }], { tee: 1, hoodie: 1, pt: 1, programme: 1, pass: 1, membership: 1 }), [supplied]);
+  assert.equal(isMemberPriceMatchEligible({ ...supplied, active: false }), false);
+  assert.equal(isMemberPriceMatchEligible({ ...supplied, sellPriceMinor: 0 }), false);
+  assert.equal(isMemberPriceMatchEligible({ ...supplied, sku: "MH-PASS-1", category: "Apparel" }), false);
+  assert.deepEqual(activeSportsTradeCommerceProductIds([
+    { supplierName: "Active Sports Trade", variants: [{ clubProductId: "ast-variant" }, {}] },
+    { supplierName: "Other Supplier", variants: [{ clubProductId: "other" }] },
+    { supplierName: "Active Sports Trade fake", variants: [{ clubProductId: "fake" }] },
+  ]), ["ast-variant"]);
 });
 
-test("Club staff shop and Madhouse public website do not receive the Member Shop price-match callback", () => {
-  assert.equal((shop.match(/onPriceMatch=/g) ?? []).length, 1);
-  assert.match(shop, /<ClubMemberShop[\s\S]*?onPriceMatch=\{!demoMode && organisationId === MADHOUSE_SYSTEM_ADMIN_ORGANISATION_ID/);
-  assert.doesNotMatch(shop, /madhousegym\.online/);
+test("price matching appears once in the basket and not on product cards or detail sheets", () => {
+  assert.equal((shop.match(/Found it cheaper\?/g) ?? []).length, 1);
+  assert.match(shop, /priceMatchProducts\.length \? <button[\s\S]*?>Found it cheaper\?/);
+  assert.doesNotMatch(selector, /Found it cheaper|onPriceMatch/);
+  assert.doesNotMatch(memberShop, /Found it cheaper|onPriceMatch/);
+  assert.match(shop, /memberPriceMatchBasketProducts\(products\.map\(item => \(\{ \.\.\.item, activeSportsTradeSupplied: activeSportsTradeIds\.has\(item\.id\) \}\)\), basket\)/);
+  assert.match(request, /basketProducts\.map\(item => <option/);
+  assert.match(request, /Competing product URL/);
+  assert.match(request, /Total competing price including delivery/);
+  assert.match(request, /Additional information/);
+});
+
+test("server price-match submission rechecks exact product eligibility from the organisation catalogue", () => {
+  const submit = action.slice(action.indexOf("export async function submitPriceMatchRequestAction"), action.indexOf("export async function decidePriceMatchRequestAction"));
+  assert.match(submit, /\.eq\("id", input\.productId\)\.eq\("organisation_id", value\.organisation\.id\)/);
+  assert.match(submit, /isMemberPriceMatchEligible/);
+  assert.match(submit, /sales_channels.*includes\("online"\)/);
+  assert.match(submit, /hasActiveSportsTradeCatalogueLink/);
+  assert.match(submit, /variant_options/);
+  assert.match(submit, /p_variant: exactVariant \? \{ selected: exactVariant \} : \{\}/);
+  assert.doesNotMatch(submit, /input\.variant/);
+  assert.match(action, /Only products currently linked to the Active Sports Trade catalogue can be approved/);
+  assert.match(action, /This offer is no longer eligible for price-match checkout/);
+});
+
+test("database RPCs recheck the Active Sports Trade relationship at submit, approval and checkout", () => {
+  const migration = readFileSync("supabase/migrations/2027-04-43-active-sports-price-match-eligibility.sql", "utf8");
+  assert.match(migration, /join public\.club_supplier_products sp[\s\S]*join public\.club_suppliers s/);
+  assert.match(migration, /lower\(regexp_replace\(btrim\(s\.name\)/);
+  assert.match(migration, /sp\.club_product_id=cp\.id[\s\S]*sp\.active and sp\.sellable and not sp\.discontinued/);
+  assert.equal((migration.match(/club_is_active_sports_trade_price_match_product\(/g) ?? []).length, 5);
+  assert.match(migration, /refusing unverified supplier eligibility patch/);
 });

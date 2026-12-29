@@ -62,4 +62,20 @@ test("PT request migration validates the product and records audited payment bef
   assert.match(confirmRpc, /club_capability_allowed\(org_id,auth\.uid\(\),'payments\.take'\)/);
   assert.match(confirmRpc, /club_finalize_paid_order\(r\.commerce_order_id,auth\.uid\(\)\)/);
   assert.match(confirmRpc, /club_payments/);
+  assert.match(confirmRpc, /if r\.payment_status='paid' then return jsonb_build_object\('duplicate',true/);
+  assert.match(confirmRpc, /if exists\(select 1 from public\.club_payments where organisation_id=org_id and external_reference=/);
+});
+
+test("manual PayPal confirmation stays unpaid until staff action and email worker targets the operator inbox", async () => {
+  const transformationSql = await readFile(new URL("../supabase/migrations/2027-04-41-madhouse-transformation-paypal-pay-in-3.sql", import.meta.url), "utf8");
+  const confirmSql = transformationSql.slice(transformationSql.indexOf("create or replace function public.club_confirm_madhouse_transformation_paypal"), transformationSql.indexOf("create or replace function public.club_list_madhouse_transformation_paypal_requests"));
+  const worker = await readFile(new URL("../app/api/internal/notification-worker/route.ts", import.meta.url), "utf8");
+  assert.match(transformationSql, /email_state text not null default 'queued'/);
+  assert.match(transformationSql, /payment_status text not null default 'awaiting_paypal'/);
+  assert.match(transformationSql, /club_create_commerce_order\(org_id,null,customer,'member_app'/);
+  assert.match(confirmSql, /payment_status='paid'/);
+  assert.match(confirmSql, /club_orders set status='paid'/);
+  assert.match(worker, /club_madhouse_transformation_paypal_requests/);
+  assert.match(worker, /recipientEmail: "contact@madhousegym\.online"/);
+  assert.match(worker, /club_madhouse_pt_paypal_requests/);
 });

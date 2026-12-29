@@ -34,17 +34,18 @@ test("price match is a compact product action with the exact product and variant
   const request = read("components/club-price-match-request.tsx");
   const selector = read("components/club-product-family-selector.tsx");
   const shop = read("components/club-shop.tsx");
-  assert.match(request, /Found it cheaper\?/);
-  assert.match(request, /prefill\?\.product\.id/);
-  assert.match(request, /variantLabel\(selectedProduct\)/);
+  assert.match(shop, /Found it cheaper\?/);
+  assert.match(request, /basketProducts\.find\(item => item\.id === selectedProductId\)/);
+  assert.match(request, /productLabel\(selectedProduct\)/);
   assert.match(request, /member-price-match-form/);
-  assert.match(request, /prefill\.variants && prefill\.variants\.length > 1/);
-  assert.match(request, /value=\{selectedProductId\}/);
+  assert.match(request, /basketProducts\.length > 1/);
+  assert.match(request, /value=\{selectedProduct\?\.id \?\? ""\}/);
   assert.doesNotMatch(request, /price-match-products|allProducts|catalogueProducts/);
-  assert.doesNotMatch(shop, /Found it cheaper\?/);
-  assert.match(selector, /onPriceMatch\(resolved, picked\.variants\)/);
-  assert.match(shop, /priceMatchPrefill/);
-  assert.match(request, /Additional discount codes, promotional offers and vouchers cannot be used/);
+  assert.equal((shop.match(/Found it cheaper\?/g) ?? []).length, 1);
+  assert.match(shop, /priceMatchProducts\.length \? <button/);
+  assert.doesNotMatch(selector, /Found it cheaper\?|onPriceMatch/);
+  assert.match(shop, /memberPriceMatchBasketProducts\(products\.map\(item => \(\{ \.\.\.item, activeSportsTradeSupplied: activeSportsTradeIds\.has\(item\.id\) \}\)\), basket\)/);
+  assert.match(request, /Total competing price including delivery/);
   assert.match(request, /beginApprovedPriceMatchCheckoutAction/);
 });
 
