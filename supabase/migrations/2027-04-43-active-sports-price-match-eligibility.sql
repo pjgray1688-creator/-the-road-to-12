@@ -1,5 +1,5 @@
 -- Price matching is restricted to active retail products linked through the
--- canonical Active Sports Trade supplier catalogue relationship.
+-- canonical Active Sports supplier UUID and catalogue relationship.
 begin;
 set local lock_timeout='5s';
 
@@ -26,10 +26,12 @@ returns boolean language sql stable security definer set search_path=pg_catalog,
     join public.club_suppliers s on s.id=sp.supplier_id and s.organisation_id=sp.organisation_id
     where cp.organisation_id=p_organisation_id and cp.id=p_product_id and cp.active
       and cp.sell_price_minor>0 and cp.service_id is null and 'online'=any(cp.sales_channels)
-      and lower(btrim(coalesce(cp.category,''))) not in ('membership','memberships','pass','passes','service','services')
+      and lower(btrim(coalesce(cp.category,''))) not in ('apparel','membership','memberships','pass','passes','service','services')
+      and lower(btrim(coalesce(sp.category,'')))<>'apparel'
       and lower(coalesce(cp.sku,''))<>'mh-transformation-10w-2027'
       and lower(coalesce(cp.sku,'')) !~ '(^|[-_])(pt|membership|pass)([-_]|$)'
-      and s.active and lower(regexp_replace(btrim(s.name),'\s+',' ','g'))='active sports trade'
+      and s.id='4596a9bf-0ce6-49f1-897e-8f0a6d08630c'::uuid and s.active
+      and sp.supplier_id='4596a9bf-0ce6-49f1-897e-8f0a6d08630c'::uuid
       and sp.active and sp.sellable and not sp.discontinued
   );
 $$;
@@ -42,8 +44,8 @@ declare
   patched text;
   occurrences integer;
   guards text[] := array[
-    'public.club_submit_price_match_request(uuid,uuid,jsonb,text,text,integer,text)|$needle$ if not found then raise exception ''Product is unavailable'' using errcode=''P0002''; end if;$needle$|$replace$ if not found then raise exception ''Product is unavailable'' using errcode=''P0002''; end if; if not public.club_is_active_sports_trade_price_match_product(p_organisation_id,p.id) then raise exception ''Only Active Sports Trade retail products can be price matched'' using errcode=''22023''; end if;$replace$',
-    'public.club_decide_price_match_request(uuid,text,integer,boolean,text)|$needle$ if p_decision in (''approve'',''counter'') then$needle$|$replace$ if p_decision in (''approve'',''counter'') and not public.club_is_active_sports_trade_price_match_product(r.organisation_id,r.product_id) then raise exception ''Only Active Sports Trade retail products can be approved for price matching'' using errcode=''22023''; end if; if p_decision in (''approve'',''counter'') then$replace$',
+    'public.club_submit_price_match_request(uuid,uuid,jsonb,text,text,integer,text)|$needle$ if not found then raise exception ''Product is unavailable'' using errcode=''P0002''; end if;$needle$|$replace$ if not found then raise exception ''Product is unavailable'' using errcode=''P0002''; end if; if not public.club_is_active_sports_trade_price_match_product(p_organisation_id,p.id) then raise exception ''Only Active Sports retail products can be price matched'' using errcode=''22023''; end if;$replace$',
+    'public.club_decide_price_match_request(uuid,text,integer,boolean,text)|$needle$ if p_decision in (''approve'',''counter'') then$needle$|$replace$ if p_decision in (''approve'',''counter'') and not public.club_is_active_sports_trade_price_match_product(r.organisation_id,r.product_id) then raise exception ''Only Active Sports retail products can be approved for price matching'' using errcode=''22023''; end if; if p_decision in (''approve'',''counter'') then$replace$',
     'public.club_begin_price_match_checkout(uuid,uuid,text)|$needle$ if not found then raise exception ''Product is not available for online purchase'' using errcode=''P0002''; end if;$needle$|$replace$ if not found then raise exception ''Product is not available for online purchase'' using errcode=''P0002''; end if; if not public.club_is_active_sports_trade_price_match_product(r.organisation_id,p.id) then raise exception ''This offer is no longer eligible for price-match checkout'' using errcode=''22023''; end if;$replace$'
   ];
 begin

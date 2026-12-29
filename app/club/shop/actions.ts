@@ -15,7 +15,7 @@ import { validateStripeCommerceRecoveryEvidence } from "@/lib/stripe-commerce-re
 import { assertStripeLiveCheckoutEnabled } from "@/lib/stripe-routing-policy";
 import { assertMadhouseStripeEnvironment } from "@/lib/madhouse-payment-safety";
 import { isMadhouseSystemAdministrator } from "@/lib/club-system-administration";
-import { isMemberPriceMatchEligible } from "@/lib/club-price-match-eligibility";
+import { ACTIVE_SPORTS_SUPPLIER_ID, isMemberPriceMatchEligible } from "@/lib/club-price-match-eligibility";
 
 type Result = { ok: true; status: string; orderId: string } | { ok: false; error: string };
 
@@ -86,13 +86,13 @@ async function hasActiveSportsTradeCatalogueLink(organisationId: string, product
   const match = /^supplier_product:([0-9a-f-]{36})$/i.exec(product.supplier_reference);
   if (!match) return false;
   const { data: supplierProduct, error: supplierProductError } = await admin.from("club_supplier_products")
-    .select("id,organisation_id,supplier_id,club_product_id,active,sellable,discontinued")
-    .eq("id", match[1]).eq("organisation_id", organisationId).eq("club_product_id", productId).maybeSingle();
-  if (supplierProductError || !supplierProduct || supplierProduct.active !== true || supplierProduct.sellable !== true || supplierProduct.discontinued === true) return false;
+    .select("id,organisation_id,supplier_id,club_product_id,category,active,sellable,discontinued")
+    .eq("id", match[1]).eq("organisation_id", organisationId).eq("club_product_id", productId).eq("supplier_id", ACTIVE_SPORTS_SUPPLIER_ID).maybeSingle();
+  if (supplierProductError || !supplierProduct || supplierProduct.active !== true || supplierProduct.sellable !== true || supplierProduct.discontinued === true || supplierProduct.category?.trim().toLocaleLowerCase() === "apparel") return false;
   const { data: supplier, error: supplierError } = await admin.from("club_suppliers")
-    .select("id,name,active").eq("id", supplierProduct.supplier_id).eq("organisation_id", organisationId).maybeSingle();
+    .select("id,active").eq("id", ACTIVE_SPORTS_SUPPLIER_ID).eq("organisation_id", organisationId).maybeSingle();
   if (supplierError || !supplier) return false;
-  return supplier.active === true && supplier.name.trim().replace(/\s+/g, " ").toLocaleLowerCase() === "active sports trade";
+  return supplier.active === true;
 }
 type ShopContext = NonNullable<Awaited<ReturnType<typeof context>>>;
 async function reserveStaffOrderStock(value: ShopContext, orderId: string) { const { error } = await (await serverSupabase()).rpc("club_reserve_order_stock", { p_order_id: orderId }); if (!error) return; try { await value.repository.cancelStaffPendingOrder(value.organisation.id, orderId); } catch {} throw new Error("stock_unavailable"); }
@@ -173,7 +173,7 @@ export async function decidePriceMatchRequestAction(input: { organisationId: str
     if (input.decision !== "decline") {
       const { data: request, error: requestError } = await adminSupabase().from("club_price_match_requests")
         .select("product_id").eq("id", input.requestId).eq("organisation_id", value.organisation.id).maybeSingle();
-      if (requestError || !request || !await hasActiveSportsTradeCatalogueLink(value.organisation.id, String(request.product_id))) return { ok: false, error: "Only products currently linked to the Active Sports Trade catalogue can be approved." };
+      if (requestError || !request || !await hasActiveSportsTradeCatalogueLink(value.organisation.id, String(request.product_id))) return { ok: false, error: "Only products currently linked to the Active Sports catalogue can be approved." };
     }
     const { error } = await (await serverSupabase()).rpc("club_decide_price_match_request", { p_request_id: input.requestId, p_decision: input.decision, p_price_minor: priceMinor, p_competitor_available: input.competitorAvailable, p_explanation: input.explanation.trim() });
     if (error) return { ok: false, error: "The request could not be updated. Refresh the page and try again." };
