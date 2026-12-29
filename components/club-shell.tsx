@@ -6,7 +6,7 @@ import { useState } from "react";
 import type { ClubRole, Organisation } from "@/lib/club";
 import styles from "./club-shell.module.css";
 
-type NavigationAccess = { members: boolean; payments: boolean; management?: boolean; finance?: boolean; memberships?: boolean; promotions?: boolean; suppliers?: boolean; staff?: boolean; venues?: boolean; reports?: boolean; services?: boolean };
+type NavigationAccess = { members: boolean; payments: boolean; management?: boolean; finance?: boolean; memberships?: boolean; programmes?: boolean; coachDiary?: boolean; promotions?: boolean; suppliers?: boolean; staff?: boolean; venues?: boolean; reports?: boolean; services?: boolean };
 type ClubContextOption = { organisation: Organisation; role: ClubRole; navigation?: NavigationAccess };
 type NavigationGroup = "Overview" | "Members" | "Shop" | "Classes & PT" | "Daily Operations" | "Management";
 type NavigationLink = { label: string; href: string; group: NavigationGroup };
@@ -20,7 +20,7 @@ function groupForPath(pathname: string): NavigationGroup {
   if (path.startsWith("/club/members") || path.startsWith("/club/join")) return "Members";
   if (path.startsWith("/club/payments") || path.startsWith("/club/reports") || path.startsWith("/club/membership-billing") || path.startsWith("/club/products") || path.startsWith("/club/promotions") || path.startsWith("/club/website-shop") || path.startsWith("/club/suppliers") || path.startsWith("/club/staff") || path.startsWith("/club/locations") || path.startsWith("/club/stations") || path.startsWith("/club/services") || path.startsWith("/club/launch-readiness")) return "Management";
   if (path.startsWith("/club/shop")) return "Shop";
-  if (path.startsWith("/club/classes") || path.startsWith("/club/schedule")) return "Classes & PT";
+  if (path.startsWith("/club/classes") || path.startsWith("/club/schedule") || path.startsWith("/club/programmes/transformation")) return "Classes & PT";
   if (["/club/check-in", "/club/access", "/club/reception", "/club/induction", "/club/checks", "/club/sunbeds", "/club/lock", "/club/station", "/club/work"].some(route => path.startsWith(route))) return "Daily Operations";
   return "Management";
 }
@@ -59,6 +59,8 @@ export function ClubSectionNav({ organisation, role, contexts = [], locations = 
       { label: "Classes", href: `/club/classes${query()}`, group: "Classes & PT" },
       { label: "Schedule", href: `/club/schedule${query()}`, group: "Classes & PT" },
       { label: "My work", href: `/club/work${query()}`, group: "Classes & PT" },
+      ...(navigation?.coachDiary ? [{ label: "PT diary", href: `/club/classes/diary${query()}`, group: "Classes & PT" as const }] : []),
+      ...(navigation?.programmes && organisation.slug === "madhouse-gym" ? [{ label: "Transformations", href: `/club/programmes/transformation${query()}`, group: "Classes & PT" as const }] : []),
     ],
     "Daily Operations": [
       { label: "Check-in", href: `/club/check-in${query()}`, group: "Daily Operations" },
@@ -76,7 +78,10 @@ export function ClubSectionNav({ organisation, role, contexts = [], locations = 
   } : {};
   const secondaryLinks = secondaryByGroup[activeGroup] ?? [];
   const renderPrimary = (mobile = false) => primaryLinks.map(link => <Link href={link.href} key={link.group} aria-current={link.group === activeGroup ? "page" : undefined} className={link.group === activeGroup ? styles.active : undefined} onClick={() => mobile && setMobileOpen(false)}>{link.label}</Link>);
-  const renderSecondary = (mobile = false) => secondaryLinks.map(link => <Link href={link.href} key={`${link.label}-${link.href}`} onClick={() => mobile && setMobileOpen(false)}>{link.label}</Link>);
+  const renderSecondary = (mobile = false) => secondaryLinks.map(link => {
+    const active = link.label === "Transformations" ? pathname.startsWith("/club/programmes/transformation") : pathname === link.href.split("?")[0];
+    return <Link href={link.href} key={`${link.label}-${link.href}`} aria-current={active ? "page" : undefined} className={active ? styles.active : undefined} onClick={() => mobile && setMobileOpen(false)}>{link.label}</Link>;
+  });
 
   return <nav className={styles.nav} aria-label="Club navigation">
     <div className={styles.identity}>

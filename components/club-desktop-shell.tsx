@@ -154,7 +154,6 @@ export function ClubDesktopShell({ contexts, locationsByOrganisation, identityCo
     { label: "Membership Administration", items: [
       ...(access.memberships ? [{ label: "Membership administration", href: `/club/memberships${q}`, icon: "members", match: (path: string) => path.startsWith("/club/memberships") }] : []),
       ...(access.memberMessages && selected.organisation.slug === "madhouse-gym" ? [{ label: "Message members", href: `/club/members/messages${q}`, icon: "members", match: (path: string) => path.startsWith("/club/members/messages") }] : []),
-      ...(access.programmes && selected.organisation.slug === "madhouse-gym" ? [{ label: "Transformation programme", href: `/club/programmes/transformation${q}`, icon: "members", match: (path: string) => path.startsWith("/club/programmes/transformation") }] : []),
       ...(access.memberImports && selected.organisation.slug !== "madhouse-gym" ? [{ label: "Member imports", href: `/club/members/import${q}`, icon: "members", match: (path: string) => path.startsWith("/club/members/import") }] : []),
     ] },
     { label: "Shop Administration", items: [
@@ -227,6 +226,7 @@ export function ClubDesktopShell({ contexts, locationsByOrganisation, identityCo
   const classesNavigation: Item[] = [
     { label: "Timetable & bookings", href: `/club/classes${q}`, icon: "classes", match: path => path === "/club/classes" || path.startsWith("/club/classes/") && !path.startsWith("/club/classes/diary") && !path.startsWith("/club/classes/reports") && !path.startsWith("/club/classes/setup") },
     ...(access.coachDiary ? [{ label: "PT diary", href: `/club/classes/diary${q}`, icon: "classes", match: (path: string) => path.startsWith("/club/classes/diary") }] : []),
+    ...(access.programmes && selected.organisation.slug === "madhouse-gym" ? [{ label: "Transformations", href: `/club/programmes/transformation${q}`, icon: "members", match: (path: string) => path.startsWith("/club/programmes/transformation") }] : []),
     ...(access.classReports ? [{ label: "Cancellation & credit reports", href: `/club/classes/reports${q}`, icon: "finance", match: (path: string) => path.startsWith("/club/classes/reports") }] : []),
   ];
   const staffOperationsNavigation: Item[] = [
@@ -237,10 +237,8 @@ export function ClubDesktopShell({ contexts, locationsByOrganisation, identityCo
   ];
   const mobileNavigation = [
     ...links.filter(item => ["Overview", "Members", "Classes & PT", "Shop & Stock", "Staff Operations"].includes(item.label)),
-    ...(access.coachDiary ? [{ label: "PT Diary", href: `/club/classes/diary${q}`, icon: "classes", match: (path: string) => path.startsWith("/club/classes/diary") }] : []),
-    ...(access.classReports ? [{ label: "Cancellation & credit reports", href: `/club/classes/reports${q}`, icon: "finance", match: (path: string) => path.startsWith("/club/classes/reports") }] : []),
   ];
-  const isGroupOpen = (name: string, routeActive: boolean) => expandedGroups[name] ?? routeActive;
+  const isGroupOpen = (name: string, routeActive: boolean) => routeActive || expandedGroups[name] === true;
 
   function toggleGroup(name: string, routeActive: boolean) {
     if (collapsed) writeSidebarState(false);
@@ -283,6 +281,14 @@ export function ClubDesktopShell({ contexts, locationsByOrganisation, identityCo
               return <div className={styles.operationalGroup} key={item.label}>
                 <div className={styles.groupRow}><Link href={item.href} onClick={() => setMobileOpenPath(null)} className={activePath(pathname, item) ? styles.active : undefined} aria-current={activePath(pathname, item) ? "page" : undefined} title={item.label}><Icon name={item.icon} /><span>{item.label}</span></Link><button type="button" aria-label={`${open ? "Collapse" : "Expand"} Staff Operations links`} aria-expanded={open} onClick={() => toggleGroup(item.label, active)}>⌄</button></div>
                 {open ? renderSubnav(staffOperationsNavigation, () => setMobileOpenPath(null)) : null}
+              </div>;
+            }
+            if (item.label === "Classes & PT") {
+              const active = activePath(pathname, item) || classesNavigation.some(child => activePath(pathname, child));
+              const open = isGroupOpen(item.label, active);
+              return <div className={styles.operationalGroup} key={item.label}>
+                <div className={styles.groupRow}><Link href={item.href} onClick={() => setMobileOpenPath(null)} className={active ? styles.active : undefined} aria-current={activePath(pathname, item) ? "page" : undefined} title={item.label}><Icon name={item.icon} /><span>{item.label}</span></Link><button type="button" aria-label={`${open ? "Collapse" : "Expand"} Classes & PT links`} aria-expanded={open} onClick={() => toggleGroup(item.label, active)}>⌄</button></div>
+                {open ? renderSubnav(classesNavigation, () => setMobileOpenPath(null)) : null}
               </div>;
             }
             return <Link key={item.label} href={item.href} onClick={() => setMobileOpenPath(null)} className={activePath(pathname, item) ? styles.active : undefined} aria-current={activePath(pathname, item) ? "page" : undefined} title={item.label}><Icon name={item.icon} /><span>{item.label}</span></Link>;
