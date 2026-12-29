@@ -29,10 +29,10 @@ export default async function TransformationProgrammePage({ searchParams }: { se
   const ptRequests = Array.isArray(ptRequestResult.data) ? ptRequestResult.data as Array<Record<string, unknown>> : [];
 
   return <AppShell className={`module-page club-page ${styles.page}`}>
-    <PageHeader title="Transformations" description="January 2027 intake · programme payments and participants."/>
+    <PageHeader title="Transformations" description="Programme payments and participants."/>
     <ClubSectionNav organisation={context.organisation} role={context.role} contexts={context.availableContexts}/>
     <header className={styles.intakeHeader}>
-      <div><span className={styles.intakeLabel}>Madhouse programme workspace</span><h2>January 2027 Intake</h2><p>25 January – 4 April 2027 <span aria-hidden="true">·</span> 10 weeks</p></div>
+      <div><h2>January 2027</h2><p>Intake · 25 January – 4 April 2027 · 10 weeks</p></div>
       <div className={styles.actions}><Link className="secondary" href={`/club/classes/diary?org=${encodeURIComponent(context.organisation.id)}`}>Open PT Diary</Link><Link className="secondary" href={`/club/classes?org=${encodeURIComponent(context.organisation.id)}`}>Open Class Timetable</Link></div>
     </header>
     {dataAvailable ? null : <p className={styles.loadWarning} role="status">Some programme records could not be loaded. Summary totals are withheld; retry the page before confirming a payment.</p>}
