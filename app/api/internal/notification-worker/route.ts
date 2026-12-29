@@ -11,7 +11,7 @@ import { renderMadhouseApparelEmail } from "@/lib/madhouse-apparel-email";
 import { deriveMemberInvitationToken, maskInvitationEmail, validInvitationSecret, verifyMemberInvitationToken, memberInvitationUrl } from "@/lib/madhouse-member-invitation-token";
 import { isMadhouseAcceptanceRecipient, madhouseInvitationDeliveryMode } from "@/lib/madhouse-acceptance";
 import { MADHOUSE_PRODUCTION_ORGANISATION_ID } from "@/lib/madhouse-catalogue";
-import { renderMadhouseTransformationPayPalRequestEmail } from "@/lib/madhouse-transformation-email";
+import { renderMadhousePtPayPalRequestEmail, renderMadhouseTransformationPayPalRequestEmail } from "@/lib/madhouse-transformation-email";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -103,6 +103,33 @@ export async function GET(request: NextRequest) {
         const delivery = await deliverNotification({ id: `madhouse-transformation-paypal:${candidate.id}`, recipientEmail: "contact@madhousegym.online", sender: "apparel", senderName: "Madhouse Gym", senderAddress: "contact@madhousegym.online", replyTo: { name: "Madhouse Gym", address: "contact@madhousegym.online" }, ...message });
         const retry = !delivery.ok && delivery.state === "failed" && shouldRetry(attempt, delivery.retryable);
         await client.from("club_madhouse_transformation_paypal_requests").update({ email_state: delivery.ok ? "sent" : delivery.state === "unavailable" ? "suppressed" : retry ? "queued" : "failed", email_sent_at: delivery.ok ? new Date().toISOString() : null, email_provider_reference: delivery.ok ? delivery.reference : null, email_error_code: delivery.ok ? null : delivery.code, email_next_attempt_at: retry ? new Date(Date.now() + retryDelaySeconds(attempt) * 1000).toISOString() : null }).eq("id", candidate.id).eq("email_state", "sending");
+      }
+      operation = "pt_paypal_request_email";
+      const { data: ptRequests, error: ptRequestError } = await client.from("club_madhouse_pt_paypal_requests")
+        .select("id,request_reference,user_id,customer_id,commerce_order_id,product_name,quoted_amount_minor,email_attempts,email_state")
+        .in("email_state", ["queued", "failed", "sending"]).lt("email_attempts", NOTIFICATION_MAX_ATTEMPTS)
+        .or(`email_next_attempt_at.is.null,email_next_attempt_at.lte.${new Date().toISOString()}`).order("created_at", { ascending: true }).limit(20);
+      if (ptRequestError && ptRequestError.code !== "42P01" && ptRequestError.code !== "PGRST205") throw ptRequestError;
+      if (ptRequestError) console.warn("[notification-worker] PT PayPal outbox is unavailable; apply the guarded PT PayPal migration before enabling these requests.");
+      for (const candidate of ptRequests ?? []) {
+        const attempt = Number(candidate.email_attempts ?? 0) + 1;
+        const { data: claimed, error: claimError } = await client.from("club_madhouse_pt_paypal_requests")
+          .update({ email_state: "sending", email_attempts: attempt, email_next_attempt_at: new Date(Date.now() + 15 * 60_000).toISOString() })
+          .eq("id", candidate.id).eq("email_state", candidate.email_state).lt("email_attempts", NOTIFICATION_MAX_ATTEMPTS)
+          .or(`email_next_attempt_at.is.null,email_next_attempt_at.lte.${new Date().toISOString()}`).select("id").maybeSingle();
+        if (claimError || !claimed) continue;
+        const { data: account } = await client.auth.admin.getUserById(String(candidate.user_id));
+        const { data: customer } = candidate.customer_id ? await client.from("club_customers").select("display_name").eq("id", candidate.customer_id).eq("organisation_id", MADHOUSE_PRODUCTION_ORGANISATION_ID).maybeSingle() : { data: null };
+        const memberEmail = account.user?.email?.trim() ?? "";
+        if (!memberEmail) {
+          await client.from("club_madhouse_pt_paypal_requests").update({ email_state: "failed", email_error_code: "member_email_unavailable", email_next_attempt_at: null }).eq("id", candidate.id).eq("email_state", "sending");
+          continue;
+        }
+        const memberName = String(customer?.display_name ?? account.user?.user_metadata?.full_name ?? memberEmail);
+        const message = renderMadhousePtPayPalRequestEmail({ memberName, memberEmail, productName: String(candidate.product_name), amountMinor: Number(candidate.quoted_amount_minor), reference: String(candidate.request_reference), orderId: String(candidate.commerce_order_id) });
+        const delivery = await deliverNotification({ id: `madhouse-pt-paypal:${candidate.id}`, recipientEmail: "contact@madhousegym.online", sender: "apparel", senderName: "Madhouse Gym", senderAddress: "contact@madhousegym.online", replyTo: { name: "Madhouse Gym", address: "contact@madhousegym.online" }, ...message });
+        const retry = !delivery.ok && delivery.state === "failed" && shouldRetry(attempt, delivery.retryable);
+        await client.from("club_madhouse_pt_paypal_requests").update({ email_state: delivery.ok ? "sent" : delivery.state === "unavailable" ? "suppressed" : retry ? "queued" : "failed", email_sent_at: delivery.ok ? new Date().toISOString() : null, email_provider_reference: delivery.ok ? delivery.reference : null, email_error_code: delivery.ok ? null : delivery.code, email_next_attempt_at: retry ? new Date(Date.now() + retryDelaySeconds(attempt) * 1000).toISOString() : null }).eq("id", candidate.id).eq("email_state", "sending");
       }
     }
     if (r12TransportReady) {
