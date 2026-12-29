@@ -14,7 +14,7 @@ export function MadhouseCouplesApplicant({ screening }: { screening: ReadinessSc
     <h3 id="couple-applicant-heading">Second member details</h3>
     <p>Enter the other member’s own details. They must personally review the agreement, privacy notice and health screening before you continue.</p>
     <div className="mhp-grid"><label>First name<input name="secondFirstName" autoComplete="given-name" required /></label><label>Surname<input name="secondLastName" autoComplete="family-name" required /></label></div>
-    <div className="mhp-grid"><label>Email<input name="secondEmail" type="email" autoComplete="email" required /></label><label>Mobile<input name="secondPhone" type="tel" autoComplete="tel" required pattern="^(?:\\+44|0)\\s?7(?:\\d\\s?){9}$" /></label></div>
+    <div className="mhp-grid"><label>Email<input name="secondEmail" type="email" autoComplete="email" required /></label><label>Mobile<input name="secondPhone" type="tel" autoComplete="tel" required pattern={"^(?:\\+44|0)\\s?7(?:\\d\\s?){9}$"} title="Enter a UK mobile number, for example 07700 900123 or +44 7700 900123." /></label></div>
     <input type="hidden" name="secondScreeningVersionId" value={screening.id} />
     <input type="hidden" name="secondDeclarationVersionId" value={screening.declarationId} />
     <input type="hidden" name="secondScreeningComplete" value={complete && (!needsAdvice || adviceAcknowledged) ? "true" : "false"} />
