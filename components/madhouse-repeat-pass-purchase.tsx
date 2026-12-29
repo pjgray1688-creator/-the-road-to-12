@@ -20,6 +20,7 @@ export function MadhouseRepeatPassPurchase({organisationId,options,questions,scr
   const idempotencyKey=useRef<string|undefined>(undefined);
   if((!renewalOnly&&!options.length)||!questions.length||!screeningVersionId||!declarationVersionId)return null;
   const parsedAnswers=parseMadhouseScreeningAnswers(answers);
+  if(completed)return <section className={`surface ${styles.completed}`} aria-live="polite"><strong>Screening saved</strong><p>Your updated exercise readiness screening is recorded privately.</p></section>;
   const submit=()=>start(async()=>{
     if(!parsedAnswers)return;
     setError("");

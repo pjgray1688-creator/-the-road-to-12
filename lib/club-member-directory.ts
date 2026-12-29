@@ -151,8 +151,11 @@ export function matchesClubMemberDirectoryFilters(row: ClubDirectoryRow, filters
     || (filters.access === "linked" && row.r12Linked === true)
     || (filters.access === "credential_issued" && row.credentialIssued === true)
     || (filters.access === "access_eligible" && row.accessEligible === true);
+  // A global search intentionally spans lifecycle states; the status selector
+  // remains the default browsing filter when the search field is empty.
+  const statusFilter = term ? "all" : filters.status;
   return (!term || searchable.includes(term) || (digits.length >= 4 && phoneDigits.includes(digits)))
-    && clubMembershipStatusMatches(row.status, filters.status, row.userId, filters.arrearsUserIds, row.customerId, filters.arrearsCustomerIds, filters.graceUserIds, filters.graceCustomerIds, row.projectedAccessAllowed)
+    && clubMembershipStatusMatches(row.status, statusFilter, row.userId, filters.arrearsUserIds, row.customerId, filters.arrearsCustomerIds, filters.graceUserIds, filters.graceCustomerIds, row.projectedAccessAllowed)
     && accessMatches
     && (filters.home === "all" || row.homeId === filters.home)
     && (filters.plan === "all" || row.plan === filters.plan)

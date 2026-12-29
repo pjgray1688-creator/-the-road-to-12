@@ -8,11 +8,12 @@ const checkout = readFileSync("lib/stripe-join-provider.ts", "utf8");
 
 test("introductory Stripe membership schedules use paid invoice coverage, not the payment timestamp", () => {
   assert.match(finance, /billing_reason='subscription_create'[\s\S]*coverage_start_at[\s\S]*paid_e\.period_end/);
-  assert.match(migration, /o\.state='paid'[\s\S]*o\.last_payment_reference=coalesce\(paid_e\.invoice_id,paid_e\.payment_intent_id\)/);
+  assert.match(migration, /set state=case when state in \('failed','grace','retry_scheduled','overdue'\) then 'recovered' else 'paid' end,[\s\S]*o\.last_payment_reference=coalesce\(paid_e\.invoice_id,paid_e\.payment_intent_id\)/);
   assert.match(migration, /initial_paid_through_at=greatest\(coalesce\(initial_paid_through_at,o\.coverage_end_at\),o\.coverage_end_at\)/);
   assert.match(migration, /coverage_paid_through_at=greatest\(coalesce\(coverage_paid_through_at,o\.coverage_end_at\),o\.coverage_end_at\)/);
   assert.match(migration, /next_due_at=greatest\(coalesce\(next_due_at,o\.coverage_end_at\),o\.coverage_end_at\)/);
   assert.match(migration, /provider_subscription_reference=r\.stripe_subscription_id/);
+  assert.match(migration, /r\.stripe_current_period_end>v_start then r\.stripe_current_period_end else public\.club_membership_anniversary/);
 });
 
 test("schedule correction is idempotent and does not create or collect another payment", () => {

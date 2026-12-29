@@ -6,6 +6,7 @@ import test from "node:test";
 import { MemberNotificationNavLink } from "../components/member-notification-centre";
 import { memberMembershipDisplayStatus, mergeCanonicalMemberAccess, selectMemberMembership } from "../lib/member-membership-selection";
 import { splitMemberProfileMemberships } from "../lib/member-profile-view";
+import { matchesClubMemberDirectoryFilters } from "../lib/club-member-directory";
 import { MADHOUSE_READINESS_QUESTIONS } from "../lib/madhouse-health-screening-content";
 import { parseMadhouseScreeningAnswers } from "../lib/madhouse-screening-submission";
 
@@ -61,4 +62,21 @@ test("profile DOB migration adds only the existing customer field to the secure 
   assert.match(migration, /date_of_birth'',case when p_organisation_id=.*auth\.uid\(\)=p_user_id then c\.date_of_birth end/);
   assert.match(migration, /raise exception 'Member profile customer response changed'/);
   assert.doesNotMatch(migration, /update public\.club_customers|alter table public\.club_customers/i);
+});
+
+test("saved DOB is read-first and completed screening replaces the form", () => {
+  const dob = read("components/member-date-of-birth-form.tsx");
+  assert.match(dob, /if \(current && !editing\)/);
+  assert.match(dob, /Date of birth/);
+  assert.match(dob, />Edit</);
+  const screening = read("components/madhouse-repeat-pass-purchase.tsx");
+  assert.match(screening, /if\(completed\)return <section/);
+  assert.match(screening, /aria-live="polite"/);
+});
+
+test("member directory global search includes cancelled and expired rows while empty browsing remains Active", () => {
+  const common = { displayName: "Sam Tolley", ref: "MAD10638", imported: false, status: "cancelled" } as const;
+  const filters = { query: "Sam", status: "active", access: "all", home: "all", plan: "all", arrearsUserIds: new Set<string>() };
+  assert.equal(matchesClubMemberDirectoryFilters(common, filters), true);
+  assert.equal(matchesClubMemberDirectoryFilters(common, { ...filters, query: "" }), false);
 });
