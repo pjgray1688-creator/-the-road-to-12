@@ -400,15 +400,16 @@
 
 .summary { grid-column:1/-1; gap:10px; padding:14px 16px!important; background:#fcfaff!important; }
 .summaryHeading { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 10px; }
-.summaryHeading strong { color:#302338; font-size:18px; }
 .summaryHeading span { color:#6e6476; font-size:12px; }
 .summaryFacts { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }
 .summaryFacts span { display:grid; gap:3px; min-width:0; padding:8px 9px; border:1px solid #ece5f1; border-radius:9px; background:#fff; }
 .summaryFacts small,.summaryHousehold small { color:#776c80; font-size:10px; }
 .summaryFacts b { color:#34263e; font-size:12px; overflow-wrap:anywhere; }
 .summaryHousehold { display:grid; gap:5px; border-top:1px solid #eee8f2; padding-top:8px; }
-.summaryHousehold>div { display:flex; flex-wrap:wrap; gap:6px 12px; }
+.summaryHousehold>div { display:flex; flex-wrap:wrap; gap:8px 16px; }
+.summaryHousehold>div>span { display:grid; gap:3px; min-width:0; }
 .summaryHousehold a { color:#563277; font-size:12px; font-weight:700; }
+.summaryHousehold>div>span>small { color:#776c80; font-size:10px; }
 .profileTabs { grid-column:1/-1; position:sticky; top:8px; z-index:3; display:flex; gap:6px; overflow-x:auto; padding:7px; border:1px solid #e7e1ec; border-radius:11px; background:#fff; }
 .profileTabs a { flex:0 0 auto; padding:7px 10px; border-radius:7px; color:#563277; font-size:11px; font-weight:750; text-decoration:none; }
 .profileTabs a:hover,.profileTabs a:focus-visible { background:#f3eafa; outline:2px solid #ad7bdd; outline-offset:1px; }

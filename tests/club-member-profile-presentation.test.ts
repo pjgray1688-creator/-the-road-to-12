@@ -73,6 +73,17 @@ test("linked and imported customer routes share the same member management prese
   assert.match(layout, /Account activity/);
 });
 
+test("member name is not repeated in the compact profile summary and shared contract facts are visible", () => {
+  const layout = read("components/club-member-profile-layout.tsx");
+  const summary = layout.slice(layout.indexOf('aria-label="Member summary"'), layout.indexOf('aria-label="Member profile sections"'));
+  assert.doesNotMatch(summary, /profile\.customer\?\.displayName/);
+  assert.match(layout, /shared_contract_terms\?\.amount_minor \?\? sharedContract\?\.billing_arrangement\?\.amount_minor/);
+  assert.match(summary, /sharedAmountMinor == null \? "price not recorded"/);
+  assert.match(layout, /sharedPaidThrough = sharedContract\?\.shared_contract_terms\?\.paid_through_date/);
+  assert.match(summary, /person\.accountLinked \? "R12 linked"/);
+  assert.match(summary, /person\.accessAllowed == null \? "Access unavailable"/);
+});
+
 test("profile reads avoid organisation-wide activation and load scoped management details for every membership", () => {
   const member = read("app/club/members/[userId]/page.tsx");
   const customer = read("app/club/members/customer/[customerId]/page.tsx");
