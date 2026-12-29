@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { paidSupplierDemand, supplierRequirementLines } from "../lib/club-supplier-workflow";
 import { isActionableOrder } from "../lib/club-order-operations";
+import { collectionReadyLabel } from "../lib/club-collection-display";
 
 const migration = readFileSync("supabase/migrations/2026-12-02-club-customer-orders-workflow.sql", "utf8");
 const supplierMigration = readFileSync("supabase/migrations/2026-09-22-club-supplier-commerce.sql", "utf8");
@@ -65,6 +66,15 @@ test("manual orders stay functional behind an explicit create action", () => {
   assert.match(ui, /createOrderOpen/);
   assert.match(ui, /createOrderOpen\?\s*</);
   assert.match(ui, /createManagementOrderAction/);
+});
+
+test("collection screen uses a readable UK timestamp, avoids invalid-date text, and refreshes after state changes", () => {
+  assert.equal(collectionReadyLabel(undefined), "Awaiting shelf placement");
+  assert.equal(collectionReadyLabel("not-a-date"), "Time unavailable");
+  assert.equal(collectionReadyLabel("2026-12-29T12:00:00Z"), "29 Dec 2026, 12:00");
+  assert.match(collectionUi, /useRouter/);
+  assert.match(collectionUi, /router\.refresh\(\)/);
+  assert.doesNotMatch(collectionUi, /· \$\{String\(item\.collection_location/);
 });
 
 test("realistic ABE customer orders consolidate by exact supplier variant only after payment", () => {

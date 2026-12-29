@@ -131,6 +131,37 @@
   text-align: right;
 }
 
+.replenishmentCard {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid #e6deeb;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.replenishmentCard > header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(130px, 180px);
+  align-items: end;
+  gap: 10px 16px;
+}
+
+.replenishmentCard > header > div { display: grid; gap: 4px; min-width: 0; }
+.replenishmentCard small { color: #756c7d; font-size: 11px; }
+.destinationRows { display: grid; gap: 8px; }
+.destinationRows > strong { color: #403249; font-size: 12px; }
+.destinationRows > small { justify-self: end; }
+.destinationRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, 130px) auto; align-items: end; gap: 8px; padding: 9px; border: 1px solid #eeeaf1; border-radius: 9px; background: #fcfaff; }
+.destinationRow label,
+.replenishmentCard header label { display: grid; gap: 4px; min-width: 0; color: #5a5062; font-size: 11px; font-weight: 700; }
+.destinationRow input,
+.destinationRow select,
+.replenishmentCard header input { width: 100%; min-width: 0; min-height: 40px; }
+.saveRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.saveRow > small { color: #765e35; }
+
 .root :global(.club-catalogue-row) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -158,4 +189,9 @@
   .orderLinks > div { grid-template-columns: minmax(0, 1fr); }
   .root :global(.club-catalogue-row) { grid-template-columns: minmax(0, 1fr); }
   .root :global(.club-catalogue-row > button) { width: 100%; }
+  .replenishmentCard > header { grid-template-columns: minmax(0, 1fr); }
+  .destinationRow { grid-template-columns: minmax(0, 1fr) minmax(72px, .45fr); }
+  .destinationRow > button { grid-column: 1 / -1; }
+  .saveRow { align-items: stretch; flex-direction: column; }
+  .saveRow > button { width: 100%; }
 }
