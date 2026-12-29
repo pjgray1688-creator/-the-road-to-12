@@ -14,7 +14,7 @@ import { MADHOUSE_DAY_PASS_ACCEPTANCE_RECIPIENT, madhousePublicJoiningAcceptance
 import { readMadhouseMembershipAgreement } from "@/lib/madhouse-membership-agreement";
 import { authVerificationHref } from "@/lib/auth-return";
 
-export default async function GymJoinPage({ params, searchParams }: { params: Promise<{ clubSlug: string }>; searchParams?: Promise<{ billing?: string; request_id?: string; product?: string }> }) {
+export default async function GymJoinPage({ params, searchParams }: { params: Promise<{ clubSlug: string }>; searchParams?: Promise<{ billing?: string; request_id?: string; product?: string; programme?: string }> }) {
   const slug = (await params).clubSlug;
   if (slug === "madhouse-gym" && !madhousePublicJoiningEnabled()) return <AppShell className={`module-page ${styles.joinPage}`}>
     <Image className={styles.availabilityLogo} src="/club-branding/madhouse-club-wide.png" alt="Madhouse Gym" width={1200} height={240} priority />
@@ -49,7 +49,7 @@ export default async function GymJoinPage({ params, searchParams }: { params: Pr
     user?.email_confirmed_at ? supabase.rpc("club_get_current_join_health_declaration", { p_organisation_id: org.id }) : Promise.resolve({ data: null }),
     user?.email_confirmed_at && org.slug === "madhouse-gym" ? supabase.rpc("club_get_current_madhouse_health_screening", { p_organisation_id: org.id }) : Promise.resolve({ data: null }),
   ]);
-  const productRows = (Array.isArray(productData) ? productData : []).map(value => { const item = value as Record<string, unknown>; const name = String(item.name); const fixedTermUnit = item.fixed_term_unit === "day" || item.fixed_term_unit === "week" || item.fixed_term_unit === "month" ? item.fixed_term_unit as "day" | "week" | "month" : undefined; return { id: String(item.id), name, priceMinor: Number(item.price_minor), joiningFeeMinor: Number(item.joining_fee_minor ?? 0), joiningFeeConfigured: item.joining_fee_configured !== false, checkoutKind: String(item.checkout_kind ?? "one_off"), billing: String(item.billing), terms: membershipRuleSummary(name), promotionTitle: typeof item.promotion_title === "string" ? item.promotion_title : undefined, promotionFirstPeriodMinor: item.promotion_first_period_minor == null ? undefined : Number(item.promotion_first_period_minor), promotionStartsAt: typeof item.promotion_starts_at === "string" ? item.promotion_starts_at : undefined, promotionEndsAt: typeof item.promotion_ends_at === "string" ? item.promotion_ends_at : undefined, promotionAvailable: item.promotion_available === true, promotionGoodieBagUntil: typeof item.promotion_goodie_bag_until === "string" ? item.promotion_goodie_bag_until : undefined, ...(item.duration_days != null ? { durationDays: Number(item.duration_days) } : {}), ...(item.fixed_term_value != null ? { fixedTermValue: Number(item.fixed_term_value) } : {}), ...(fixedTermUnit ? { fixedTermUnit } : {}) }; });
+  const productRows = (Array.isArray(productData) ? productData : []).map(value => { const item = value as Record<string, unknown>; const name = String(item.name); const fixedTermUnit = item.fixed_term_unit === "day" || item.fixed_term_unit === "week" || item.fixed_term_unit === "month" ? item.fixed_term_unit as "day" | "week" | "month" : undefined; return { id: String(item.id), name, kind: String(item.kind ?? "membership"), priceMinor: Number(item.price_minor), joiningFeeMinor: Number(item.joining_fee_minor ?? 0), joiningFeeConfigured: item.joining_fee_configured !== false, checkoutKind: String(item.checkout_kind ?? "one_off"), billing: String(item.billing), terms: membershipRuleSummary(name), promotionTitle: typeof item.promotion_title === "string" ? item.promotion_title : undefined, promotionFirstPeriodMinor: item.promotion_first_period_minor == null ? undefined : Number(item.promotion_first_period_minor), promotionStartsAt: typeof item.promotion_starts_at === "string" ? item.promotion_starts_at : undefined, promotionEndsAt: typeof item.promotion_ends_at === "string" ? item.promotion_ends_at : undefined, promotionAvailable: item.promotion_available === true, promotionGoodieBagUntil: typeof item.promotion_goodie_bag_until === "string" ? item.promotion_goodie_bag_until : undefined, ...(item.duration_days != null ? { durationDays: Number(item.duration_days) } : {}), ...(item.fixed_term_value != null ? { fixedTermValue: Number(item.fixed_term_value) } : {}), ...(fixedTermUnit ? { fixedTermUnit } : {}) }; });
   const paypalReadyIds = await listPayPalCheckoutReadyProductIds(org.id, productRows.map(product => product.id));
   const products = productRows.map(product => ({ ...product, paypalCheckoutAvailable: paypalReadyIds.has(product.id) }));
   const locations = (Array.isArray(locationData) ? locationData : []).map(value => ({ id: String(value.id), name: String(value.name) }));
@@ -61,15 +61,16 @@ export default async function GymJoinPage({ params, searchParams }: { params: Pr
   const screening = screeningValue && typeof screeningValue.id === "string" && typeof screeningValue.declaration_id === "string" && Array.isArray(screeningValue.questions)
     ? { id: screeningValue.id, version: String(screeningValue.version ?? ""), title: String(screeningValue.title ?? ""), questions: screeningValue.questions.filter((q): q is { key: string; text: string } => Boolean(q && typeof q === "object" && typeof (q as { key?: unknown }).key === "string" && typeof (q as { text?: unknown }).text === "string")), declarationId: String(screeningValue.declaration_id), sourceReference: String(screeningValue.source_reference ?? ""), storageAllowed: screeningValue.encrypted_answer_storage_enabled === true }
     : undefined;
+  const publicSearch = await searchParams;
   if (org.slug === "madhouse-gym" && madhousePublicJoiningEnabled()) {
-    const publicProducts = productRows.filter(product => acceptanceOnly
+    const programmeContinuation = publicSearch?.programme === "transformation-2027";
+    const publicProducts = productRows.filter(product => programmeContinuation && org.slug === "madhouse-gym" ? product.kind === "membership" && !["day_pass", "week_pass"].includes(product.checkoutKind) && !/family/i.test(product.name) : acceptanceOnly
       ? product.priceMinor === 500 && product.durationDays === 1 && product.checkoutKind !== "monthly_recurring" && !/family/i.test(product.name)
       : !/family/i.test(product.name));
     if (acceptanceOnly && publicProducts.length !== 1) return <AppShell className={`module-page ${styles.joinPage}`}>
       <Image className={styles.availabilityLogo} src="/club-branding/madhouse-club-wide.png" alt="Madhouse Gym" width={1200} height={240} priority />
       <PageHeader title="Day Pass acceptance is unavailable" description="The approved £5 Day Pass is not available in the current Production catalogue. No payment can be started." />
     </AppShell>;
-    const publicSearch = await searchParams;
     const current = stateResult.data && typeof stateResult.data === "object" ? stateResult.data as Record<string, unknown> : null;
     const currentState = current && (!publicSearch?.request_id || current.id === publicSearch.request_id) ? {
       id: String(current.id ?? ""), status: String(current.status ?? ""), payment_state: String(current.payment_state ?? ""), product_name: String(current.product_name ?? ""),
@@ -81,7 +82,7 @@ export default async function GymJoinPage({ params, searchParams }: { params: Pr
       lastName: typeof user.user_metadata?.last_name === "string" ? user.user_metadata.last_name : "",
     } : undefined;
     const membershipTerms = readMadhouseMembershipAgreement() ?? undefined;
-    return <MadhousePublicJoin organisationId={org.id} products={publicProducts} locations={locations} initialState={currentState} initialProductId={publicSearch?.product} billing={publicSearch?.billing} account={account} healthDeclaration={healthDeclaration} screening={screening} membershipTerms={membershipTerms} />;
+    return <MadhousePublicJoin organisationId={org.id} products={publicProducts} locations={locations} initialState={currentState} initialProductId={publicSearch?.product} billing={publicSearch?.billing} account={account} programmeContinuation={programmeContinuation} healthDeclaration={healthDeclaration} screening={screening} membershipTerms={membershipTerms} />;
   }
   if (user?.email_confirmed_at) await autoLinkVerifiedMadhouseMember(supabase, org, user);
   const returnTo = `/join/${encodeURIComponent(org.slug)}`;

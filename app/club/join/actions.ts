@@ -342,7 +342,7 @@ async function storeProviderResource(input: { requestId: string; provider: "stri
   if (error) throw new Error("The provider session could not be linked to this joining attempt.");
 }
 
-export async function startJoinCardCheckoutAction(requestId: string): Promise<ProviderActionResult> {
+export async function startJoinCardCheckoutAction(requestId: string, continuation?: "transformation-2027"): Promise<ProviderActionResult> {
   try {
     if (madhousePublicJoiningRequested() && !madhousePublicJoiningEnabled()) throw new Error("Madhouse joining is unavailable until this environment is configured.");
     if (madhousePublicJoiningAcceptanceOnly()) {
@@ -398,8 +398,8 @@ export async function startJoinCardCheckoutAction(requestId: string): Promise<Pr
       firstPeriodMinor: context.first_period_minor, recurringAmountMinor: context.recurring_amount_minor ?? context.first_period_minor,
       recurringStartsAt: context.recurring_starts_at ?? undefined,
       upfrontAmountMinor: context.upfront_amount_minor, currency: context.currency,
-      successUrl: context.organisation_slug === "madhouse-gym" ? `${base}/join/madhouse-gym?billing=card-returned` : `${base}/join/${encodeURIComponent(context.organisation_slug)}?billing=card-returned`,
-      cancelUrl: context.organisation_slug === "madhouse-gym" ? `${base}/join/madhouse-gym?billing=card-cancelled` : `${base}/join/${encodeURIComponent(context.organisation_slug)}?billing=card-cancelled`,
+      successUrl: context.organisation_slug === "madhouse-gym" ? `${base}/join/madhouse-gym?billing=card-returned${continuation ? "&programme=transformation-2027" : ""}` : `${base}/join/${encodeURIComponent(context.organisation_slug)}?billing=card-returned`,
+      cancelUrl: context.organisation_slug === "madhouse-gym" ? `${base}/join/madhouse-gym?billing=card-cancelled${continuation ? "&programme=transformation-2027" : ""}` : `${base}/join/${encodeURIComponent(context.organisation_slug)}?billing=card-cancelled`,
     });
     if (!session.id || !session.url || session.amount_total !== context.upfront_amount_minor) throw new Error("Stripe returned an invalid checkout session.");
     await storeProviderResource({ requestId, provider: "stripe", primaryReference: session.id, paymentReference: session.payment_intent, customerReference: session.customer, mandateReference: session.subscription });
@@ -454,6 +454,6 @@ export async function startJoinDirectDebitAction(requestId: string): Promise<Pro
   }
 }
 
-export async function retryJoinPaymentAction(requestId: string, step: "card" | "direct_debit" = "card") {
-  return step === "card" ? startJoinCardCheckoutAction(requestId) : startJoinDirectDebitAction(requestId);
+export async function retryJoinPaymentAction(requestId: string, step: "card" | "direct_debit" = "card", continuation?: "transformation-2027") {
+  return step === "card" ? startJoinCardCheckoutAction(requestId, continuation) : startJoinDirectDebitAction(requestId);
 }

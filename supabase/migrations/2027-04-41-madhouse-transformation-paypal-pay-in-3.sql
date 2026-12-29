@@ -1,85 +1,121 @@
--- Reuse the verified PayPal order/capture/webhook pipeline for the one-off
--- programme while reconciling settlement into the canonical commerce ledger.
+-- Manual PayPal Pay in 3 request flow. This does not call PayPal, create a
+-- provider order, or change the member's recurring gym payment arrangement.
 begin;
 set local lock_timeout='5s';
 do $preflight$
 begin
- if to_regclass('public.club_paypal_pay_in_3_orders') is null or to_regprocedure('public.club_reconcile_paypal_pay_in_3_event(text,text,text,text,integer,text,text,timestamptz)') is null
-   or not exists(select 1 from public.club_commerce_products where organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb' and sku='MH-TRANSFORMATION-10W-2027') then
-  raise exception 'Madhouse PayPal programme prerequisites changed';
+ if to_regprocedure('public.club_create_commerce_order(uuid,uuid,uuid,text,text,jsonb,text)') is null
+   or to_regclass('public.club_madhouse_transformation_intakes') is null
+   or to_regclass('public.club_madhouse_transformation_enrolments') is null
+   or to_regclass('public.club_madhouse_apparel_email_outbox') is null then
+  raise exception 'Transformation manual PayPal request prerequisites changed';
  end if;
 end; $preflight$;
 
-alter table public.club_paypal_pay_in_3_orders alter column product_id drop not null;
-alter table public.club_paypal_pay_in_3_orders add column if not exists commerce_order_id uuid;
-alter table public.club_paypal_pay_in_3_orders add column if not exists commerce_product_id uuid;
-do $constraints$
-begin
- if not exists(select 1 from pg_constraint where conrelid='public.club_paypal_pay_in_3_orders'::regclass and conname='club_paypal_programme_order_fk') then
-  alter table public.club_paypal_pay_in_3_orders add constraint club_paypal_programme_order_fk
-   foreign key(commerce_order_id,organisation_id) references public.club_orders(id,organisation_id) on delete restrict;
- end if;
- if not exists(select 1 from pg_constraint where conrelid='public.club_paypal_pay_in_3_orders'::regclass and conname='club_paypal_programme_product_fk') then
-  alter table public.club_paypal_pay_in_3_orders add constraint club_paypal_programme_product_fk
-   foreign key(commerce_product_id,organisation_id) references public.club_commerce_products(id,organisation_id) on delete restrict;
- end if;
-end; $constraints$;
-alter table public.club_paypal_pay_in_3_orders drop constraint if exists club_paypal_pay_in_3_orders_canonical_product_code_check;
-alter table public.club_paypal_pay_in_3_orders add constraint club_paypal_pay_in_3_orders_canonical_product_code_check check(canonical_product_code in (
- 'madhouse.transformation.bronze.v1','madhouse.transformation.silver.v1','madhouse.transformation.gold.v1',
- 'madhouse.transformation.10-week-2027.v1','madhouse.membership.yearly.v1','madhouse.membership.golden-ticket-lifetime.v1'));
-create unique index if not exists club_paypal_programme_open_order_uq on public.club_paypal_pay_in_3_orders(organisation_id,buyer_user_id,commerce_product_id)
- where commerce_product_id is not null and status in ('prepared','created','approved');
+create table if not exists public.club_madhouse_transformation_paypal_requests(
+ id uuid primary key default gen_random_uuid(),
+ organisation_id uuid not null references public.club_organisations(id) on delete restrict,
+ intake_code text not null references public.club_madhouse_transformation_intakes(intake_code) on delete restrict,
+ user_id uuid not null references auth.users(id) on delete restrict,
+ customer_id uuid,
+ commerce_order_id uuid not null unique,
+ request_reference text not null unique default ('MH-P3-'||upper(substr(replace(gen_random_uuid()::text,'-',''),1,10))),
+ quoted_amount_minor integer not null check(quoted_amount_minor>0), currency text not null check(currency='GBP'),
+ payment_status text not null default 'awaiting_paypal' check(payment_status in ('awaiting_paypal','paid','cancelled')),
+ payment_method text not null default 'paypal_pay_in_3_manual' check(payment_method='paypal_pay_in_3_manual'),
+ email_state text not null default 'queued' check(email_state in ('queued','sending','sent','failed','suppressed')),
+ email_attempts integer not null default 0 check(email_attempts>=0), email_next_attempt_at timestamptz,
+ email_error_code text, email_sent_at timestamptz, email_provider_reference text,
+ confirmed_by uuid references auth.users(id) on delete restrict, confirmed_at timestamptz,
+ created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
+ foreign key(commerce_order_id,organisation_id) references public.club_orders(id,organisation_id) on delete restrict,
+ foreign key(customer_id,organisation_id) references public.club_customers(id,organisation_id) on delete restrict,
+ unique(user_id,intake_code)
+);
+create index if not exists club_madhouse_transformation_paypal_email_retry_idx
+ on public.club_madhouse_transformation_paypal_requests(email_next_attempt_at,created_at)
+ where email_state in ('queued','failed','sending');
+alter table public.club_madhouse_transformation_paypal_requests enable row level security;
+revoke all on public.club_madhouse_transformation_paypal_requests from public,anon,authenticated;
 
-create or replace function public.club_prepare_madhouse_transformation_paypal(p_idempotency_key text)
+create or replace function public.club_request_madhouse_transformation_paypal(p_idempotency_key text)
 returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
-declare org_id uuid:='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid; product_row public.club_commerce_products%rowtype; settings_row public.club_paypal_pay_in_3_settings%rowtype; commerce jsonb; commerce_id uuid; result public.club_paypal_pay_in_3_orders%rowtype;
+declare org_id uuid:='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid; auth_email text; customer uuid;
+ product_row public.club_commerce_products%rowtype; intake public.club_madhouse_transformation_intakes%rowtype;
+ prior public.club_madhouse_transformation_paypal_requests%rowtype; order_result jsonb; order_id uuid; quoted integer;
 begin
- if auth.uid() is null or length(btrim(coalesce(p_idempotency_key,'')))<16 or length(p_idempotency_key)>160 then raise exception 'Programme PayPal checkout requires a signed-in buyer and idempotency key' using errcode='42501'; end if;
- if not exists(select 1 from public.club_organisations where id=org_id and slug='madhouse-gym' and active) then raise exception 'Madhouse programme checkout is unavailable'; end if;
+ if auth.uid() is null or length(btrim(coalesce(p_idempotency_key,'')))<16 or length(p_idempotency_key)>160 then
+  raise exception 'A confirmed member account and valid request key are required' using errcode='42501';
+ end if;
+ select lower(btrim(email)) into auth_email from auth.users where id=auth.uid() and email_confirmed_at is not null;
+ if auth_email is null then raise exception 'Confirm your R12 email before requesting PayPal Pay in 3' using errcode='42501'; end if;
  select * into product_row from public.club_commerce_products where organisation_id=org_id and sku='MH-TRANSFORMATION-10W-2027' and active and 'online'=any(sales_channels) for share;
- select * into settings_row from public.club_paypal_pay_in_3_settings where organisation_id=org_id for share;
- if product_row.id is null or settings_row.enabled is distinct from true or settings_row.paypal_approved is distinct from true or settings_row.accountant_approved is distinct from true
-   or settings_row.legal_entity_number<>'17383077' or nullif(btrim(settings_row.merchant_account_id),'') is null then raise exception 'PayPal Pay in 3 is not available for this programme or merchant' using errcode='22023'; end if;
- select * into result from public.club_paypal_pay_in_3_orders where organisation_id=org_id and buyer_user_id=auth.uid() and commerce_product_id=product_row.id and status in ('prepared','created','approved') for update;
- if found then return to_jsonb(result); end if;
- commerce:=public.club_create_commerce_order(org_id,null,null,'member_app','GBP',jsonb_build_array(jsonb_build_object('product_id',product_row.id,'quantity',1)),'madhouse-transform-paypal:'||btrim(p_idempotency_key));
- commerce_id:=(commerce->'order'->>'id')::uuid;
- insert into public.club_paypal_pay_in_3_orders(organisation_id,requesting_user_id,buyer_user_id,product_id,commerce_order_id,commerce_product_id,
-   canonical_product_code,amount_minor,currency,merchant_account_id,idempotency_key)
- values(org_id,auth.uid(),auth.uid(),null,commerce_id,product_row.id,'madhouse.transformation.10-week-2027.v1',
-   (commerce->'order'->>'total_minor')::integer,'GBP',settings_row.merchant_account_id,btrim(p_idempotency_key)) returning * into result;
- return to_jsonb(result);
+ select * into intake from public.club_madhouse_transformation_intakes where organisation_id=org_id and product_id=product_row.id and active order by programme_start desc limit 1 for share;
+ if product_row.id is null or intake.intake_code is null then raise exception 'The programme is not accepting purchase requests' using errcode='22023'; end if;
+ select c.id into customer from public.club_customers c where c.organisation_id=org_id and c.user_id=auth.uid() order by c.created_at desc limit 1;
+ if not exists(select 1 from public.club_membership_holders h join public.club_memberships m on m.id=h.membership_id and m.organisation_id=h.organisation_id
+   join public.club_products mp on mp.id=m.product_id and mp.organisation_id=m.organisation_id and mp.kind='membership'
+   join public.club_customers c on c.organisation_id=h.organisation_id and (c.id=h.customer_id or (h.customer_id is null and h.user_id is not null and c.user_id=h.user_id))
+   join public.club_member_access_projection ap on ap.organisation_id=m.organisation_id and ap.customer_id=c.id and ap.membership_id=m.id and ap.access_allowed
+   where h.organisation_id=org_id and coalesce(h.user_id,c.user_id)=auth.uid() and m.status='active' and m.starts_at<=now()
+     and (ap.valid_until is null or ap.valid_until>now())) then
+  raise exception 'An active Madhouse gym membership is required before programme purchase' using errcode='42501';
+ end if;
+ select * into prior from public.club_madhouse_transformation_paypal_requests where user_id=auth.uid() and intake_code=intake.intake_code for update;
+ if found then
+  if prior.payment_status='awaiting_paypal' then return jsonb_build_object('request_id',prior.id,'request_reference',prior.request_reference,'amount_minor',prior.quoted_amount_minor,'status',prior.payment_status,'duplicate',true); end if;
+  raise exception 'A programme request or payment already exists for this intake' using errcode='23505';
+ end if;
+ quoted:=public.club_madhouse_commerce_effective_price(org_id,product_row.id,product_row.sell_price_minor);
+ order_result:=public.club_create_commerce_order(org_id,customer,null,'member_app','GBP',jsonb_build_array(jsonb_build_object('product_id',product_row.id,'quantity',1)),'madhouse-programme-paypal:'||btrim(p_idempotency_key));
+ order_id:=nullif(order_result->'order'->>'id','')::uuid;
+ if order_id is null or coalesce((order_result->'order'->>'total_minor')::integer,0)<>quoted then raise exception 'Programme quote changed; refresh the shop and retry' using errcode='40001'; end if;
+ insert into public.club_madhouse_transformation_paypal_requests(organisation_id,intake_code,user_id,customer_id,commerce_order_id,quoted_amount_minor)
+ values(org_id,intake.intake_code,auth.uid(),customer,order_id,quoted) returning * into prior;
+ insert into public.club_audit_events(organisation_id,actor_user_id,actor_role,action,target_type,target_id,metadata)
+ values(org_id,auth.uid(),'member','madhouse.transformation.paypal_requested','programme_payment_request',prior.id,
+   jsonb_build_object('request_reference',prior.request_reference,'intake_code',prior.intake_code,'quoted_amount_minor',prior.quoted_amount_minor,'currency',prior.currency));
+ return jsonb_build_object('request_id',prior.id,'request_reference',prior.request_reference,'amount_minor',prior.quoted_amount_minor,'status',prior.payment_status,'duplicate',false);
 end; $$;
-revoke all on function public.club_prepare_madhouse_transformation_paypal(text) from public,anon;
-grant execute on function public.club_prepare_madhouse_transformation_paypal(text) to authenticated;
+revoke all on function public.club_request_madhouse_transformation_paypal(text) from public,anon;
+grant execute on function public.club_request_madhouse_transformation_paypal(text) to authenticated;
 
-do $patch$
-declare d text; anchor text; insert_at text;
+create or replace function public.club_confirm_madhouse_transformation_paypal(p_request_id uuid,p_payment_reference text)
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
+declare r public.club_madhouse_transformation_paypal_requests%rowtype; payment_id uuid; org_id uuid:='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid;
 begin
- d:=pg_get_functiondef('public.club_reconcile_paypal_pay_in_3_event(text,text,text,text,integer,text,text,timestamptz)'::regprocedure);
- anchor:='  if p_event_type=''capture_completed'' then';
- if position(anchor in d)=0 or position('o public.club_paypal_pay_in_3_orders%rowtype' in d)=0 then raise exception 'PayPal reconciler definition changed; refusing commerce branch'; end if;
- insert_at:=$branch$
-  if o.commerce_order_id is not null then
-    if p_event_type='capture_completed' then
-      if p_capture_id is null or p_capture_id='' or p_amount_minor is distinct from o.amount_minor or p_currency is distinct from o.currency or p_merchant_account_id is distinct from o.merchant_account_id then raise exception 'PayPal capture does not match its commerce order'; end if;
-      if o.status='captured' then if o.provider_capture_id<>p_capture_id then raise exception 'PayPal capture reference conflicts'; end if; return jsonb_build_object('duplicate',true,'order_id',o.commerce_order_id); end if;
-      insert into public.club_payments(order_id,organisation_id,method,external_reference,amount_minor,currency,status,metadata)
-       values(o.commerce_order_id,o.organisation_id,'other','paypal:'||p_capture_id,o.amount_minor,o.currency,'paid',jsonb_build_object('provider','paypal','paypal_order_id',o.provider_order_id,'paypal_capture_id',p_capture_id,'pay_in_3',true))
-       on conflict(organisation_id,external_reference) where external_reference is not null do nothing;
-      if not exists(select 1 from public.club_payments where organisation_id=o.organisation_id and order_id=o.commerce_order_id and external_reference='paypal:'||p_capture_id and status='paid' and amount_minor=o.amount_minor) then raise exception 'PayPal capture was not recorded against the commerce order'; end if;
-      update public.club_orders set status='paid',updated_at=now() where id=o.commerce_order_id and organisation_id=o.organisation_id and status='pending_payment';
-      update public.club_paypal_pay_in_3_orders set status='captured',provider_capture_id=p_capture_id,provider_webhook_event_id=p_provider_event_id,captured_at=coalesce(p_occurred_at,now()) where id=o.id;
-      insert into public.club_audit_events(organisation_id,actor_user_id,actor_role,action,target_type,target_id,metadata) values(o.organisation_id,o.buyer_user_id,'member','payment.paypal_pay_in_3_captured','commerce_order',o.commerce_order_id,jsonb_build_object('amount_minor',o.amount_minor,'currency',o.currency,'capture_id',p_capture_id)) on conflict do nothing;
-      return jsonb_build_object('duplicate',false,'order_id',o.commerce_order_id,'payment_status','paid');
-    end if;
-    if p_event_type='capture_failed' then update public.club_paypal_pay_in_3_orders set status='failed',provider_webhook_event_id=p_provider_event_id where id=o.id and status not in ('captured','refunded','partially_refunded'); update public.club_orders set status='cancelled',updated_at=now() where id=o.commerce_order_id and organisation_id=o.organisation_id and status='pending_payment';
-    else update public.club_paypal_pay_in_3_orders set status='cancelled',provider_webhook_event_id=p_provider_event_id where id=o.id and status not in ('captured','refunded','partially_refunded'); update public.club_orders set status='cancelled',updated_at=now() where id=o.commerce_order_id and organisation_id=o.organisation_id and status='pending_payment'; end if;
-    return jsonb_build_object('duplicate',false,'order_id',o.commerce_order_id,'status',p_event_type);
-  end if;
-$branch$;
- d:=replace(d,anchor,insert_at||anchor);
- execute d;
-end; $patch$;
+ if auth.uid() is null or not public.club_capability_allowed(org_id,auth.uid(),'payments.take') then raise exception 'Payment confirmation is not permitted' using errcode='42501'; end if;
+ if nullif(btrim(p_payment_reference),'') is null or length(p_payment_reference)>200 then raise exception 'Enter the verified PayPal payment reference' using errcode='22023'; end if;
+ select * into r from public.club_madhouse_transformation_paypal_requests where id=p_request_id and organisation_id=org_id for update;
+ if r.id is null then raise exception 'Programme payment request not found' using errcode='P0002'; end if;
+ if r.payment_status='paid' then return jsonb_build_object('duplicate',true,'request_id',r.id,'payment_status','paid'); end if;
+ if r.payment_status<>'awaiting_paypal' then raise exception 'This PayPal request is no longer payable' using errcode='22023'; end if;
+ if exists(select 1 from public.club_payments where organisation_id=org_id and external_reference='paypal-manual:'||lower(btrim(p_payment_reference))) then raise exception 'This PayPal reference is already recorded' using errcode='23505'; end if;
+ insert into public.club_payments(order_id,organisation_id,method,external_reference,amount_minor,currency,status,metadata)
+ values(r.commerce_order_id,org_id,'other','paypal-manual:'||lower(btrim(p_payment_reference)),r.quoted_amount_minor,r.currency,'paid',
+   jsonb_build_object('provider','paypal','payment_plan','pay_in_3','provider_reference',btrim(p_payment_reference),'request_reference',r.request_reference,'intake_code',r.intake_code)) returning id into payment_id;
+ update public.club_orders set status='paid',updated_at=now() where id=r.commerce_order_id and organisation_id=org_id and status='pending_payment';
+ if not found then raise exception 'The programme order is no longer pending; payment was not confirmed' using errcode='40001'; end if;
+ update public.club_madhouse_transformation_paypal_requests set payment_status='paid',confirmed_by=auth.uid(),confirmed_at=now(),updated_at=now() where id=r.id;
+ insert into public.club_audit_events(organisation_id,actor_user_id,actor_role,action,target_type,target_id,metadata)
+ values(org_id,auth.uid(),'staff','madhouse.transformation.paypal_confirmed','programme_payment_request',r.id,
+   jsonb_build_object('request_reference',r.request_reference,'payment_reference',btrim(p_payment_reference),'amount_minor',r.quoted_amount_minor,'payment_id',payment_id,'order_id',r.commerce_order_id));
+ return jsonb_build_object('duplicate',false,'request_id',r.id,'payment_status','paid','payment_id',payment_id);
+end; $$;
+revoke all on function public.club_confirm_madhouse_transformation_paypal(uuid,text) from public,anon;
+grant execute on function public.club_confirm_madhouse_transformation_paypal(uuid,text) to authenticated;
+
+create or replace function public.club_list_madhouse_transformation_paypal_requests(p_organisation_id uuid)
+returns jsonb language plpgsql stable security definer set search_path=pg_catalog,public as $$
+begin
+ if auth.uid() is null or p_organisation_id<>'fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid
+   or not public.club_capability_allowed(p_organisation_id,auth.uid(),'payments.take') then raise exception 'Programme payment management is not permitted' using errcode='42501'; end if;
+ return coalesce((select jsonb_agg(jsonb_build_object('id',r.id,'reference',r.request_reference,'intake_code',r.intake_code,
+   'member_name',coalesce(c.display_name,u.email),'email',u.email,'amount_minor',r.quoted_amount_minor,'payment_status',r.payment_status,
+   'email_state',r.email_state,'created_at',r.created_at,'commerce_order_id',r.commerce_order_id) order by r.created_at desc)
+   from public.club_madhouse_transformation_paypal_requests r join auth.users u on u.id=r.user_id
+   left join public.club_customers c on c.id=r.customer_id and c.organisation_id=r.organisation_id where r.organisation_id=p_organisation_id),'[]'::jsonb);
+end; $$;
+revoke all on function public.club_list_madhouse_transformation_paypal_requests(uuid) from public,anon;
+grant execute on function public.club_list_madhouse_transformation_paypal_requests(uuid) to authenticated;
 commit;

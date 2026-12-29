@@ -22,6 +22,21 @@ create table if not exists public.club_madhouse_member_broadcasts(
 alter table public.club_madhouse_member_broadcasts enable row level security;
 revoke all on public.club_madhouse_member_broadcasts from public,anon,authenticated;
 
+-- The core notification intent requires an auth user. This delivery outbox
+-- covers active, verified-email members who have not linked an R12 login yet.
+create table if not exists public.club_madhouse_member_broadcast_email_outbox(
+ id uuid primary key default gen_random_uuid(), organisation_id uuid not null references public.club_organisations(id) on delete restrict,
+ broadcast_id uuid not null,
+ customer_id uuid not null, target_email text not null, title text not null, body text not null, app_path text not null,
+ state text not null default 'queued' check(state in ('queued','sending','sent','failed','suppressed')),
+ attempts integer not null default 0 check(attempts>=0), next_attempt_at timestamptz, error_code text, provider_reference text,
+ created_at timestamptz not null default now(), sent_at timestamptz,
+ unique(broadcast_id,customer_id), foreign key(customer_id,organisation_id) references public.club_customers(id,organisation_id) on delete restrict
+);
+alter table public.club_madhouse_member_broadcast_email_outbox enable row level security;
+revoke all on public.club_madhouse_member_broadcast_email_outbox from public,anon,authenticated;
+create index if not exists club_madhouse_broadcast_email_retry_idx on public.club_madhouse_member_broadcast_email_outbox(next_attempt_at,created_at) where state in ('queued','failed','sending');
+
 create or replace function public.club_madhouse_broadcast_recipients(p_organisation_id uuid,p_audience text,p_location_id uuid,p_customer_ids uuid[])
 returns table(customer_id uuid,user_id uuid,display_name text,email text,home_location_id uuid)
 language sql stable security definer set search_path=pg_catalog,public as $$
@@ -85,11 +100,17 @@ begin
  if p_audience='all' and not public.club_has_active_role(p_organisation_id,array['owner','gym_admin']) then raise exception 'All-venue messaging is not permitted' using errcode='42501'; end if;
  if p_audience='venue' and not public.club_location_authorized(p_organisation_id,p_location_id) then raise exception 'Venue access is not permitted' using errcode='42501'; end if;
  for r in select * from public.club_madhouse_broadcast_recipients(p_organisation_id,p_audience,p_location_id,p_customer_ids) loop
-  insert into public.club_member_notification_intents(organisation_id,user_id,target_email,category,template_key,state,idempotency_key,not_before,sender_purpose,payload,related_type,related_id)
-   values(p_organisation_id,r.user_id,lower(btrim(r.email)),'member_service','gym_announcement','pending',
-    'madhouse-broadcast:'||broadcast_id::text||':'||r.customer_id::text,now(),'members',
-    jsonb_build_object('title',btrim(p_title),'body',btrim(p_body),'href',p_app_path,'broadcastId',broadcast_id,'customerId',r.customer_id),'customer',r.customer_id)
-   on conflict(organisation_id,idempotency_key) do nothing;
+  if r.user_id is not null then
+   insert into public.club_member_notification_intents(organisation_id,user_id,target_email,category,template_key,state,idempotency_key,not_before,sender_purpose,payload,related_type,related_id)
+    values(p_organisation_id,r.user_id,lower(btrim(r.email)),'member_service','gym_announcement','pending',
+     'madhouse-broadcast:'||broadcast_id::text||':'||r.customer_id::text,now(),'members',
+     jsonb_build_object('title',btrim(p_title),'body',btrim(p_body),'href',p_app_path,'broadcastId',broadcast_id,'customerId',r.customer_id),'customer',r.customer_id)
+    on conflict(organisation_id,idempotency_key) do nothing;
+  else
+   insert into public.club_madhouse_member_broadcast_email_outbox(organisation_id,broadcast_id,customer_id,target_email,title,body,app_path)
+    values(p_organisation_id,broadcast_id,r.customer_id,lower(btrim(r.email)),btrim(p_title),btrim(p_body),p_app_path)
+    on conflict(broadcast_id,customer_id) do nothing;
+  end if;
   count_sent:=count_sent+1;
   snapshot:=snapshot||jsonb_build_array(jsonb_build_object('customer_id',r.customer_id,'name',r.display_name,'home_location_id',r.home_location_id));
  end loop;

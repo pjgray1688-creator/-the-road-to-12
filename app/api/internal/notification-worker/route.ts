@@ -11,6 +11,7 @@ import { renderMadhouseApparelEmail } from "@/lib/madhouse-apparel-email";
 import { deriveMemberInvitationToken, maskInvitationEmail, validInvitationSecret, verifyMemberInvitationToken, memberInvitationUrl } from "@/lib/madhouse-member-invitation-token";
 import { isMadhouseAcceptanceRecipient, madhouseInvitationDeliveryMode } from "@/lib/madhouse-acceptance";
 import { MADHOUSE_PRODUCTION_ORGANISATION_ID } from "@/lib/madhouse-catalogue";
+import { renderMadhouseTransformationPayPalRequestEmail } from "@/lib/madhouse-transformation-email";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -74,6 +75,58 @@ export async function GET(request: NextRequest) {
           next_attempt_at: retry ? new Date(Date.now() + retryDelaySeconds(attempt) * 1000).toISOString() : null,
           last_error_code: "apparel_email_processing_failed" }).eq("id", candidate.id).eq("state", "sending");
         apparelFailed++;
+      }
+    }
+    if (apparelSenderReady) {
+      operation = "transformation_paypal_request_email";
+      const { data: requests, error: requestError } = await client.from("club_madhouse_transformation_paypal_requests")
+        .select("id,request_reference,intake_code,user_id,customer_id,commerce_order_id,quoted_amount_minor,email_attempts,email_state")
+        .in("email_state", ["queued", "failed", "sending"]).lt("email_attempts", NOTIFICATION_MAX_ATTEMPTS)
+        .or(`email_next_attempt_at.is.null,email_next_attempt_at.lte.${new Date().toISOString()}`).order("created_at", { ascending: true }).limit(20);
+      if (requestError) throw requestError;
+      for (const candidate of requests ?? []) {
+        const attempt = Number(candidate.email_attempts ?? 0) + 1;
+        const { data: claimed, error: claimError } = await client.from("club_madhouse_transformation_paypal_requests")
+          .update({ email_state: "sending", email_attempts: attempt, email_next_attempt_at: new Date(Date.now() + 15 * 60_000).toISOString() })
+          .eq("id", candidate.id).eq("email_state", candidate.email_state).lt("email_attempts", NOTIFICATION_MAX_ATTEMPTS)
+          .or(`email_next_attempt_at.is.null,email_next_attempt_at.lte.${new Date().toISOString()}`).select("id").maybeSingle();
+        if (claimError || !claimed) continue;
+        const { data: account } = await client.auth.admin.getUserById(String(candidate.user_id));
+        const { data: customer } = candidate.customer_id ? await client.from("club_customers").select("display_name").eq("id", candidate.customer_id).eq("organisation_id", MADHOUSE_PRODUCTION_ORGANISATION_ID).maybeSingle() : { data: null };
+        const memberEmail = account.user?.email?.trim() ?? "";
+        if (!memberEmail) {
+          await client.from("club_madhouse_transformation_paypal_requests").update({ email_state: "failed", email_error_code: "member_email_unavailable", email_next_attempt_at: null }).eq("id", candidate.id).eq("email_state", "sending");
+          continue;
+        }
+        const memberName = String(customer?.display_name ?? account.user?.user_metadata?.full_name ?? memberEmail);
+        const message = renderMadhouseTransformationPayPalRequestEmail({ memberName, memberEmail, intakeCode: String(candidate.intake_code), amountMinor: Number(candidate.quoted_amount_minor), reference: String(candidate.request_reference) });
+        const delivery = await deliverNotification({ id: `madhouse-transformation-paypal:${candidate.id}`, recipientEmail: "contact@madhousegym.online", sender: "apparel", senderName: "Madhouse Gym", senderAddress: "contact@madhousegym.online", replyTo: { name: "Madhouse Gym", address: "contact@madhousegym.online" }, ...message });
+        const retry = !delivery.ok && delivery.state === "failed" && shouldRetry(attempt, delivery.retryable);
+        await client.from("club_madhouse_transformation_paypal_requests").update({ email_state: delivery.ok ? "sent" : delivery.state === "unavailable" ? "suppressed" : retry ? "queued" : "failed", email_sent_at: delivery.ok ? new Date().toISOString() : null, email_provider_reference: delivery.ok ? delivery.reference : null, email_error_code: delivery.ok ? null : delivery.code, email_next_attempt_at: retry ? new Date(Date.now() + retryDelaySeconds(attempt) * 1000).toISOString() : null }).eq("id", candidate.id).eq("email_state", "sending");
+      }
+    }
+    if (r12TransportReady) {
+      operation = "member_broadcast_email_outbox";
+      const { data: broadcastRows, error: broadcastError } = await client.from("club_madhouse_member_broadcast_email_outbox")
+        .select("id,target_email,title,body,app_path,attempts,state")
+        .in("state", ["queued", "failed", "sending"]).lt("attempts", NOTIFICATION_MAX_ATTEMPTS)
+        .or(`next_attempt_at.is.null,next_attempt_at.lte.${new Date().toISOString()}`).order("created_at", { ascending: true }).limit(30);
+      if (broadcastError) throw broadcastError;
+      for (const candidate of broadcastRows ?? []) {
+        const attempt = Number(candidate.attempts ?? 0) + 1;
+        const { data: claimedRow, error: claimError } = await client.from("club_madhouse_member_broadcast_email_outbox")
+          .update({ state: "sending", attempts: attempt, next_attempt_at: new Date(Date.now() + 15 * 60_000).toISOString() })
+          .eq("id", candidate.id).eq("state", candidate.state).lt("attempts", NOTIFICATION_MAX_ATTEMPTS)
+          .or(`next_attempt_at.is.null,next_attempt_at.lte.${new Date().toISOString()}`).select("id").maybeSingle();
+        if (claimError || !claimedRow) continue;
+        const base = notificationConfig().appBaseUrl.replace(/\/$/, "");
+        const href = typeof candidate.app_path === "string" && candidate.app_path.startsWith("/member-hub/") && !candidate.app_path.startsWith("//") ? `${base}${candidate.app_path}` : `${base}/member-hub/notifications`;
+        const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[character]!);
+        const title = String(candidate.title); const body = String(candidate.body);
+        const html = `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(body).replace(/\n/g,"<br>")}</p><p><a href="${escapeHtml(href)}">Open in R12 Member</a></p>`;
+        const delivery = await deliverNotification({ id: String(candidate.id), recipientEmail: String(candidate.target_email), sender: "members", subject: title, text: `${body}\n\nOpen in R12 Member: ${href}`, html });
+        const retry = !delivery.ok && delivery.state === "failed" && shouldRetry(attempt, delivery.retryable);
+        await client.from("club_madhouse_member_broadcast_email_outbox").update({ state: delivery.ok ? "sent" : delivery.state === "unavailable" ? "suppressed" : retry ? "queued" : "failed", provider_reference: delivery.ok ? delivery.reference : null, sent_at: delivery.ok ? new Date().toISOString() : null, error_code: delivery.ok ? null : delivery.code, next_attempt_at: retry ? new Date(Date.now() + retryDelaySeconds(attempt) * 1000).toISOString() : null }).eq("id", candidate.id).eq("state", "sending");
       }
     }
     if (!r12TransportReady) return NextResponse.json({ apparelSent, apparelSuppressed, apparelFailed, apparelBlocked: !apparelSenderReady, error: "R12 notification delivery adapter is unavailable." }, { status: 503 });
