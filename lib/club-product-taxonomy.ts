@@ -136,7 +136,7 @@ export function filterMemberShopProducts<T extends ClubCommerceProduct>(products
   });
 }
 
-export type ProductAvailability = { localAvailable?: boolean; supplierAvailable?: boolean };
+export type ProductAvailability = { localAvailable?: boolean; supplierAvailable?: boolean; programmeAvailable?: boolean };
 
 /** Sort the catalogue by useful fulfilment state, then stable relevance/name. */
 export function sortMemberShopProducts<T extends ClubCommerceProduct>(products: T[], availability: Map<string, ProductAvailability> | Record<string, ProductAvailability> = new Map(), query = ""): T[] {
@@ -144,7 +144,7 @@ export function sortMemberShopProducts<T extends ClubCommerceProduct>(products: 
   const info = (id: string) => availability instanceof Map ? availability.get(id) : availability[id];
   const rank = (product: T) => {
     const state = info(product.id);
-    return state?.localAvailable ? 0 : state?.supplierAvailable ? 1 : 2;
+    return state?.programmeAvailable ? -1 : state?.localAvailable ? 0 : state?.supplierAvailable ? 1 : 2;
   };
   const relevance = (product: T) => {
     if (!search) return 0;

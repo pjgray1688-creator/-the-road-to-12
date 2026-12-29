@@ -94,7 +94,7 @@ export function groupProductFamilies(products: ClubCommerceProduct[], families: 
   for (const product of ungrouped.sort((a, b) => a.name.localeCompare(b.name) || stable(a, b))) cards.push({ variants: [product], label: product.name, priceLabel: availableVariantPriceLabel([product], availability) });
   const finalCards = Object.keys(availability).length ? filterRenderableFamilyCards(cards, availability) : cards;
   const sortedCards = finalCards.sort((a, b) => {
-    const priority = (card: FamilyCard) => card.variants.some(v => availability[v.id] === "IN_GYM") ? 0 : card.variants.some(v => availability[v.id] === "OTHER_GYM") ? 1 : card.variants.some(v => availability[v.id] === "SUPPLIER_ORDER") ? 2 : 3;
+    const priority = (card: FamilyCard) => card.variants.some(v => availability[v.id] === "PROGRAMME") ? -1 : card.variants.some(v => availability[v.id] === "IN_GYM") ? 0 : card.variants.some(v => availability[v.id] === "OTHER_GYM") ? 1 : card.variants.some(v => availability[v.id] === "SUPPLIER_ORDER") ? 2 : 3;
     return priority(a) - priority(b) || a.label.localeCompare(b.label);
   });
   const packageOrder = new Map([["transformation gold", 0], ["transformation silver", 1], ["transformation bronze", 2]]);

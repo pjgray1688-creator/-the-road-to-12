@@ -1,6 +1,6 @@
 import { isProductOnChannel, type ClubCommerceProduct } from "./club-commerce";
 
-export type MemberAvailabilityState = "IN_GYM" | "OTHER_GYM" | "SUPPLIER_ORDER" | "UNAVAILABLE";
+export type MemberAvailabilityState = "IN_GYM" | "PROGRAMME" | "OTHER_GYM" | "SUPPLIER_ORDER" | "UNAVAILABLE";
 
 /** Resolves customer-visible fulfilment without exposing operational stock values. */
 export function resolveMemberProductAvailability(input: {
@@ -12,7 +12,7 @@ export function resolveMemberProductAvailability(input: {
 }
 
 export function memberAvailabilityLabel(state: MemberAvailabilityState): string {
-  return state === "IN_GYM" ? "In gym now" : state === "OTHER_GYM" ? "Available at another gym" : state === "SUPPLIER_ORDER" ? "Available to order" : "Unavailable";
+  return state === "IN_GYM" ? "In gym now" : state === "PROGRAMME" ? "Available to enrol" : state === "OTHER_GYM" ? "Available at another gym" : state === "SUPPLIER_ORDER" ? "Available to order" : "Unavailable";
 }
 
 export function memberProductFulfilmentLabel(state: MemberAvailabilityState, madeToOrder = false): string {

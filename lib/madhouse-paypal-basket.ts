@@ -1,7 +1,25 @@
 import type { ClubCommerceProduct } from "@/lib/club-commerce";
+import type { MemberAvailabilityState } from "@/lib/club-member-availability";
 
 export const MADHOUSE_PAYPAL_ORGANISATION_ID = "fa44592a-1593-4ad3-a621-63a4a4bcbceb";
 export type MadhousePayPalBasketKind = "transformation" | "pt_package";
+
+export function authoritativeMadhouseProgrammeOffer(organisationId: string, offer: unknown): { productId: string; priceMinor: number } | null {
+  if (organisationId !== MADHOUSE_PAYPAL_ORGANISATION_ID || !offer || typeof offer !== "object") return null;
+  const value = offer as Record<string, unknown>;
+  const productId = typeof value.product_id === "string" ? value.product_id : "";
+  const priceMinor = Number(value.price_minor);
+  if (value.available !== true || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(productId) || !Number.isSafeInteger(priceMinor) || priceMinor <= 0) return null;
+  return { productId, priceMinor };
+}
+
+export function isAuthoritativelyAvailableMadhouseProgramme(product: Pick<ClubCommerceProduct, "id" | "sku">, organisationId: string, offerProductId?: string): boolean {
+  return organisationId === MADHOUSE_PAYPAL_ORGANISATION_ID && product.sku === "MH-TRANSFORMATION-10W-2027" && Boolean(offerProductId) && product.id === offerProductId;
+}
+
+export function madhouseProgrammeMemberAvailability(product: Pick<ClubCommerceProduct, "id" | "sku">, organisationId: string, offerProductId?: string): MemberAvailabilityState | null {
+  return isAuthoritativelyAvailableMadhouseProgramme(product, organisationId, offerProductId) ? "PROGRAMME" : null;
+}
 
 export function madhousePayPalRequestKind(isTransformationProduct: boolean, response: Record<string, unknown>): MadhousePayPalBasketKind {
   return isTransformationProduct ? "transformation" : response.request_kind === "transformation" ? "transformation" : "pt_package";
