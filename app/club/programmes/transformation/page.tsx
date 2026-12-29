@@ -1,0 +1,13 @@
+import { redirect } from "next/navigation";
+import { serverSupabase } from "@/lib/supabase-server";
+import { resolveClubOperationalContext } from "@/lib/club-server-context";
+import { AppShell, EmptyState, PageHeader } from "@/components/ui";
+import { ClubTransformationEnrolments } from "@/components/club-transformation-enrolments";
+export default async function TransformationProgrammePage({searchParams}:{searchParams?:Promise<{org?:string}>}) {
+ const client=await serverSupabase();const{data:{user}}=await client.auth.getUser();if(!user)redirect("/account?app=club&mode=signIn&next=%2Fclub%2Fprogrammes%2Ftransformation");
+ const params=await searchParams;const context=await resolveClubOperationalContext(client,user.id,params?.org);
+ if(!context?.navigation.programmes||context.organisation.slug!=="madhouse-gym")return <AppShell className="module-page club-page"><PageHeader title="Transformation programme"/><EmptyState title="Programme management access required">Choose an authorised Madhouse organisation.</EmptyState></AppShell>;
+ const [result,coachResult]=await Promise.all([client.rpc("club_list_madhouse_transformation_enrolments",{p_organisation_id:context.organisation.id}),client.rpc("club_list_madhouse_transformation_coaches",{p_organisation_id:context.organisation.id})]);
+ const rows=Array.isArray(result.data)?result.data as Array<Record<string,unknown>>:[];const coachRows=Array.isArray(coachResult.data)?coachResult.data as Array<Record<string,unknown>>:[];const coaches=coachRows.map(member=>({userId:String(member.user_id),name:String(member.name??"Coach")}));
+ return <AppShell className="module-page club-page"><PageHeader title="10 Week Transformation Programme" description="Paid participants and coach assignments · 25 January–4 April 2027"/><section className="club-card"><h2>Programme details</h2><p>£325 through 10 January inclusive, then £400. Twenty one-to-one PT sessions, ten optional weekly classes, diet and training plans, weekly check-ins and daily support. Best transformation wins £250 cash and free entry to the next programme.</p><p>Participants appear here only after Stripe or PayPal confirms full payment. No gym membership is created.</p></section><ClubTransformationEnrolments organisationId={context.organisation.id} rows={rows.map(row=>({id:String(row.id),order_id:String(row.order_id),member_name:String(row.member_name),member_email:String(row.member_email),payment_status:String(row.payment_status),amount_minor:Number(row.amount_minor),assigned_coach_user_id:typeof row.assigned_coach_user_id==="string"?row.assigned_coach_user_id:null,coach_name:typeof row.coach_name==="string"?row.coach_name:null,created_at:String(row.created_at)}))} coaches={coaches}/></AppShell>;
+}

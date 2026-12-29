@@ -31,6 +31,7 @@ export type NotificationTemplateInput = { templateKey: NotificationTemplateKey; 
 const text = (value: unknown, fallback = "") => typeof value === "string" ? value : fallback;
 const html = (value: string) => value.replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character] ?? character);
 const link = (path: string) => `${notificationConfig().appBaseUrl}${path.startsWith("/") ? path : `/${path}`}`;
+const memberAppPath = (value: unknown, fallback = "/member-hub/notifications") => typeof value === "string" && value.startsWith("/member-hub/") && !value.startsWith("//") ? value : fallback;
 const madhouseSupport = "contact@madhousegym.online";
 const appLinks = APP_DOWNLOAD_LINKS.training;
 const appStoreBadge = "https://tools.applemediaservices.com/api/badges/download-on-the-app-store/black/en-us?size=250x83";
@@ -245,7 +246,7 @@ export function renderNotification(input: NotificationTemplateInput) {
     case "membership_access_suspended": sender = "billing"; subject = "Your Madhouse gym access is suspended"; body = "The membership payment remains outstanding after the applicable grace period. Review the outstanding payment and secure recovery option in your Member Area."; cta = "PAY NOW"; path = "/member-hub/profile?section=payments"; break;
     case "class_booking_confirmation": subject = "Your class booking has changed"; body = "Sign in to review your class booking and the latest session details."; path = "/member-hub/classes"; break;
     case "coaching_update": subject = "A coaching update is ready"; body = "A coaching plan or update is available in your R12 account."; path = "/member-hub"; break;
-    case "gym_announcement": subject = text(p.title, "Important gym announcement"); body = text(p.body, "There is an important update from your gym."); path = "/member-hub/notifications"; break;
+    case "gym_announcement": subject = text(p.title, "Important gym announcement"); body = text(p.body, "There is an important update from your gym."); path = memberAppPath(p.href); break;
     case "maintenance_escalation": sender = "staff"; subject = `${organisation} maintenance issue needs review`; body = `A ${text(p.priority, "reported")} issue${p.assetName ? ` with ${text(p.assetName)}` : ""} has been reported at ${text(p.locationName, "a venue")}.`; path = `/club/checks?org=${encodeURIComponent(text(p.organisationId))}`; break;
     case "schedule_update": {
       const action = text(p.eventType, "updated"); const verb = action === "cancelled" ? "cancelled" : action === "booked" ? "booked" : "updated";

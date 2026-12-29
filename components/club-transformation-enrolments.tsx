@@ -1,0 +1,9 @@
+"use client";
+import { useState, useTransition } from "react";
+import { assignTransformationCoach } from "@/app/club/programmes/transformation/actions";
+type Enrolment = { id: string; order_id: string; member_name: string; member_email: string; payment_status: string; amount_minor: number; assigned_coach_user_id: string | null; coach_name?: string | null; created_at: string };
+type Coach = { userId: string; name: string };
+export function ClubTransformationEnrolments({ organisationId, rows, coaches }: { organisationId: string; rows: Enrolment[]; coaches: Coach[] }) {
+ const [status,setStatus]=useState(""); const [pending,startTransition]=useTransition();
+ return <section className="club-card"><h2>Paid programme participants ({rows.length})</h2>{!rows.length?<p>No verified programme purchases yet.</p>:<div className="club-table-wrap"><table><thead><tr><th>Participant</th><th>Payment</th><th>Purchase</th><th>Assigned coach</th></tr></thead><tbody>{rows.map(row=><tr key={row.id}><td><strong>{row.member_name}</strong><br/><small>{row.member_email}</small></td><td>{row.payment_status === "paid" ? `Paid · £${(row.amount_minor/100).toFixed(2)}` : "Refunded"}</td><td>{new Date(row.created_at).toLocaleDateString("en-GB")}</td><td>{row.coach_name ? <small>Assigned: {row.coach_name}</small> : null}<select aria-label={`Coach for ${row.member_name}`} value={row.assigned_coach_user_id??""} disabled={pending||row.payment_status!=="paid"} onChange={event=>startTransition(async()=>{const result=await assignTransformationCoach({organisationId,enrolmentId:row.id,coachUserId:event.target.value});setStatus(result.ok?"Coach assignment saved.":result.error);})}><option value="">Unassigned</option>{coaches.map(coach=><option value={coach.userId} key={coach.userId}>{coach.name}</option>)}</select></td></tr>)}</tbody></table></div>}{status?<p role="status">{status}</p>:null}</section>;
+}

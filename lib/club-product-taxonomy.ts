@@ -1,7 +1,7 @@
 import { catalogueSearchMatches, type ClubCommerceProduct } from "./club-commerce";
 
 /** Presentation-only member categories; supplier/category records remain untouched. */
-export const MEMBER_SHOP_CATEGORIES = ["Services", "Apparel", "Deals", "Protein", "Performance", "Health & Wellness", "Food & Drink", "Accessories"] as const;
+export const MEMBER_SHOP_CATEGORIES = ["Programmes", "Services", "Apparel", "Deals", "Protein", "Performance", "Health & Wellness", "Food & Drink", "Accessories"] as const;
 export type MemberShopCategory = (typeof MEMBER_SHOP_CATEGORIES)[number];
 
 export const FEATURED_MEMBER_BRANDS = [
@@ -40,6 +40,7 @@ const includesAny = (value: string, words: string[]) => words.some(word => value
 export function inferMemberShopCategory(input: ProductCategoryInput): MemberShopCategory | undefined {
   const explicit = [input.category, input.supplierCategory, input.productType].map(text).find(value => MEMBER_SHOP_CATEGORIES.some(category => value === category.toLocaleLowerCase()));
   const explicitCategory = explicit ? MEMBER_SHOP_CATEGORIES.find(category => category.toLocaleLowerCase() === explicit) : undefined;
+  if (explicitCategory === "Programmes") return "Programmes";
   const genericCategories = new Set(["food", "food & drink", "food & drinks", "drinks", "drinks and bars", "supplements", "protein"]);
   const categoryTerms = [input.category, input.subcategory, input.supplierCategory].map(text).filter(value => value && !genericCategories.has(value));
   const identity = [input.name, input.parentName, ...categoryTerms, input.productType, input.format, input.memberOrderableUnit, ...(input.tags ?? [])].map(text).filter(Boolean).join(" ");

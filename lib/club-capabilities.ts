@@ -1,7 +1,7 @@
 import type { ClubRole } from "./club";
 
 export const clubCapabilities = [
-  "members.view", "members.create", "members.link_account", "memberships.assign",
+  "members.view", "members.communicate", "members.create", "members.link_account", "memberships.assign",
   "memberships.end_immediately", "payments.take", "payments.record_cash", "refunds.issue",
   "refunds.approve", "cash.reconcile", "inventory.adjust", "commerce.stock_remove",
   "members.import", "staff.permissions_manage", "induction.manage_policy", "induction.perform",

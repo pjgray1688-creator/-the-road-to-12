@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSPro
 import type { ClubRole, Organisation } from "@/lib/club";
 import styles from "./club-desktop-shell.module.css";
 
-type NavAccess = { members: boolean; payments: boolean; management?: boolean; finance?: boolean; cashControls?: boolean; cashTill?: boolean; balanceTopUp?: boolean; collections?: boolean; classSetup?: boolean; memberships?: boolean; memberImports?: boolean; promotions?: boolean; suppliers?: boolean; supplierOrders?: boolean; staff?: boolean; stationAdmin?: boolean; venues?: boolean; reports?: boolean; services?: boolean; workSubmit?: boolean; workReview?: boolean; dailyChecks?: boolean; glowZone?: boolean; classReports?: boolean; coachDiary?: boolean; induction?: boolean; doorAccess?: boolean };
+type NavAccess = { members: boolean; memberMessages?: boolean; payments: boolean; management?: boolean; finance?: boolean; cashControls?: boolean; cashTill?: boolean; balanceTopUp?: boolean; collections?: boolean; classSetup?: boolean; memberships?: boolean; programmes?: boolean; memberImports?: boolean; promotions?: boolean; suppliers?: boolean; supplierOrders?: boolean; staff?: boolean; stationAdmin?: boolean; venues?: boolean; reports?: boolean; services?: boolean; workSubmit?: boolean; workReview?: boolean; dailyChecks?: boolean; glowZone?: boolean; classReports?: boolean; coachDiary?: boolean; induction?: boolean; doorAccess?: boolean };
 export type DesktopClubContext = { organisation: Organisation; role: ClubRole; navigation: NavAccess; accent?: string; systemAdministrator?: boolean };
 export type DesktopClubLocation = { id: string; name: string; active: boolean };
 type Props = { contexts: DesktopClubContext[]; locationsByOrganisation: Record<string, DesktopClubLocation[]>; identityControl?: ReactNode; children: ReactNode };
@@ -153,6 +153,8 @@ export function ClubDesktopShell({ contexts, locationsByOrganisation, identityCo
     ] },
     { label: "Membership Administration", items: [
       ...(access.memberships ? [{ label: "Membership administration", href: `/club/memberships${q}`, icon: "members", match: (path: string) => path.startsWith("/club/memberships") }] : []),
+      ...(access.memberMessages && selected.organisation.slug === "madhouse-gym" ? [{ label: "Message members", href: `/club/members/messages${q}`, icon: "members", match: (path: string) => path.startsWith("/club/members/messages") }] : []),
+      ...(access.programmes && selected.organisation.slug === "madhouse-gym" ? [{ label: "Transformation programme", href: `/club/programmes/transformation${q}`, icon: "members", match: (path: string) => path.startsWith("/club/programmes/transformation") }] : []),
       ...(access.memberImports && selected.organisation.slug !== "madhouse-gym" ? [{ label: "Member imports", href: `/club/members/import${q}`, icon: "members", match: (path: string) => path.startsWith("/club/members/import") }] : []),
     ] },
     { label: "Shop Administration", items: [
