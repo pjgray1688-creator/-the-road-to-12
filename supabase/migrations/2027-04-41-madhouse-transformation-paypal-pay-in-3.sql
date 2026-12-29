@@ -67,7 +67,7 @@ begin
   raise exception 'A programme request or payment already exists for this intake' using errcode='23505';
  end if;
  quoted:=public.club_madhouse_commerce_effective_price(org_id,product_row.id,product_row.sell_price_minor);
- order_result:=public.club_create_commerce_order(org_id,customer,null,'member_app','GBP',jsonb_build_array(jsonb_build_object('product_id',product_row.id,'quantity',1)),'madhouse-programme-paypal:'||btrim(p_idempotency_key));
+ order_result:=public.club_create_commerce_order(org_id,null,customer,'member_app','GBP',jsonb_build_array(jsonb_build_object('product_id',product_row.id,'quantity',1)),'madhouse-programme-paypal:'||btrim(p_idempotency_key));
  order_id:=nullif(order_result->'order'->>'id','')::uuid;
  if order_id is null or coalesce((order_result->'order'->>'total_minor')::integer,0)<>quoted then raise exception 'Programme quote changed; refresh the shop and retry' using errcode='40001'; end if;
  insert into public.club_madhouse_transformation_paypal_requests(organisation_id,intake_code,user_id,customer_id,commerce_order_id,quoted_amount_minor)

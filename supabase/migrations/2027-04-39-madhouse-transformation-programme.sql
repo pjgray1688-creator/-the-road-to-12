@@ -114,12 +114,10 @@ returns trigger language plpgsql security definer set search_path=pg_catalog,pub
 declare programme_item boolean; selected_intake text;
 begin
   if new.organisation_id<>'fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid then return new; end if;
-  select i.intake_code into selected_intake from public.club_order_items oi join public.club_commerce_products p on p.id=oi.product_id and p.organisation_id=oi.organisation_id
-    where oi.order_id=new.id and oi.organisation_id=new.organisation_id and p.sku='MH-TRANSFORMATION-10W-2027' and oi.quantity=1 limit 1;
-  programme_item:=selected_intake is not null;
+  select exists(select 1 from public.club_order_items oi join public.club_commerce_products p on p.id=oi.product_id and p.organisation_id=oi.organisation_id
+    where oi.order_id=new.id and oi.organisation_id=new.organisation_id and p.sku='MH-TRANSFORMATION-10W-2027' and oi.quantity=1) into programme_item;
   selected_intake:=new.madhouse_programme_intake_code;
-  programme_item:=programme_item and selected_intake is not null;
-  if not programme_item then return new; end if;
+  if not programme_item or selected_intake is null then return new; end if;
   if new.status in ('paid','fulfilled') then
     if new.user_id is null then raise exception 'Programme enrolment requires a signed-in member'; end if;
     insert into public.club_madhouse_transformation_enrolments(organisation_id,order_id,user_id,customer_id,programme_code,intake_code,programme_start,programme_end,payment_status)
@@ -209,7 +207,8 @@ begin
   if position(old in d)=0 then raise exception 'Stripe checkout authorization expression changed'; end if;
   d:=replace(d,old,'  if p_balance_amount_minor>0 and exists(select 1 from jsonb_array_elements(p_items) x join public.club_commerce_products p on p.id=(x->>''product_id'')::uuid and p.organisation_id=p_organisation_id where p.sku=''MH-TRANSFORMATION-10W-2027'') then raise exception ''The transformation programme must be paid in full'' using errcode=''22023''; end if;
 '||old);
-  if position('p.stripe_product_id is not null' in d)=0 or position('p.stripe_price_id is not null' in d)=0
+  if position('p.stripe_merchant_entity=''madhouse_products_services''' in d)=0
+     or position('p.stripe_product_id is not null' in d)=0 or position('p.stripe_price_id is not null' in d)=0
      or position('p.sell_price_minor*item.quantity' in d)=0 then raise exception 'Stripe commerce route changed; refusing programme checkout patch'; end if;
   d:=replace(d,'p.stripe_product_id is not null','(p.sku=''MH-TRANSFORMATION-10W-2027'' or p.stripe_product_id is not null)');
   d:=replace(d,'p.stripe_price_id is not null','(p.sku=''MH-TRANSFORMATION-10W-2027'' or p.stripe_price_id is not null)');
