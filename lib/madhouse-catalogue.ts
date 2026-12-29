@@ -68,7 +68,7 @@ export function membershipRuleSummary(productName: string): string {
   const rule = madhouseMembershipRules[productName];
   if (!rule) return "Access includes both Madhouse gyms; home gym is a preference only.";
   if (rule.accessWindows) return "Both gyms · Monday–Friday, 10am–3pm and 10pm–3am the following morning · Europe/London.";
-  if (rule.eligibilityVerificationRequired) return "Both gyms · eligibility must be verified by Madhouse before checkout.";
+  if (rule.eligibilityVerificationRequired) return "Both gyms · concession eligibility is checked by Madhouse staff in the gym after joining.";
   if (rule.maximumHolders === 2) return "Both gyms · covers two linked people on one membership.";
   if (rule.shared) return "Both gyms · covers the people recorded on one existing family contract.";
   return "Access includes both Madhouse gyms; home gym is a preference only.";

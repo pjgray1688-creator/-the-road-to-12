@@ -112,7 +112,19 @@ begin
   end if;
   select * into r from public.club_membership_join_requests
     where id=p_join_request_id and organisation_id=p_organisation_id for update;
-  if not found or r.membership_id is not null or r.status in ('payment_pending','active','completed','cancelled') then
+  if not found or r.status='cancelled' then
+    raise exception 'Joining request is not available' using errcode='P0002';
+  end if;
+  -- Madhouse concession evidence is collected in person after joining. Keep
+  -- the legacy pre-checkout workflow for other organisations and allow the
+  -- authorised staff profile action only after a paid membership is active.
+  if r.membership_id is not null and not (
+    p_organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid
+    and r.status in ('active','completed') and r.upfront_payment_state='confirmed'
+    and exists(select 1 from public.club_products p where p.id=r.product_id
+      and p.organisation_id=r.organisation_id and p.name='Concession Monthly')
+  ) then raise exception 'Joining request is not available' using errcode='P0002'; end if;
+  if r.membership_id is null and r.status in ('payment_pending','active','completed') then
     raise exception 'Joining request is not available' using errcode='P0002';
   end if;
   if not exists(
@@ -135,8 +147,17 @@ language plpgsql security definer set search_path=pg_catalog,public as $$
 begin
   if new.status='payment_pending' and old.status is distinct from new.status
     and exists(select 1 from public.club_membership_product_rules r where r.product_id=new.product_id and r.organisation_id=new.organisation_id and r.eligibility_verification_required)
-    and not exists(select 1 from public.club_membership_eligibility_verifications v where v.organisation_id=new.organisation_id and v.join_request_id=new.id and v.status='approved')
-  then raise exception 'Membership eligibility must be verified before checkout' using errcode='22023'; end if;
+    and (
+      exists(select 1 from public.club_membership_eligibility_verifications v where v.organisation_id=new.organisation_id and v.join_request_id=new.id and v.status='rejected')
+      or (
+        not (new.organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid and exists(
+          select 1 from public.club_products p where p.id=new.product_id
+            and p.organisation_id=new.organisation_id and p.name='Concession Monthly'
+        ))
+        and not exists(select 1 from public.club_membership_eligibility_verifications v where v.organisation_id=new.organisation_id and v.join_request_id=new.id and v.status='approved')
+      )
+    )
+  then raise exception 'Membership eligibility is not approved for checkout' using errcode='22023'; end if;
   return new;
 end $$;
 drop trigger if exists club_membership_checkout_eligibility on public.club_membership_join_requests;
