@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AkuvoxOfflineAuthorizationCache } from "../gateway/akuvox-a02/offline-cache";
@@ -32,5 +32,20 @@ test("cache rejects missing policy and a rolled-back clock", () => {
     assert.equal(cache.authorize(fingerprint, Date.parse("2026-12-28T11:59:59Z")), false);
     cache.forget(fingerprint);
     assert.equal(cache.authorize(fingerprint, Date.parse("2026-12-28T12:00:01Z")), false);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("encrypted backup snapshot recovers the last synced grants when the primary cache is damaged", () => {
+  const directory = mkdtempSync(join(tmpdir(), "r12-door-cache-"));
+  const path = join(directory, "cache.json");
+  const issued = Date.parse("2026-12-28T12:00:00.000Z");
+  try {
+    const cache = new AkuvoxOfflineAuthorizationCache(path, deviceId, secret, () => issued);
+    assert.equal(cache.remember(fingerprint, policy, issued), true);
+    assert.equal(existsSync(`${path}.bak`), true);
+    assert.equal(readFileSync(`${path}.bak`, "utf8").includes(fingerprint), false);
+    writeFileSync(path, "damaged snapshot");
+    const recovered = new AkuvoxOfflineAuthorizationCache(path, deviceId, secret, () => issued + 60_000);
+    assert.equal(recovered.authorize(fingerprint, issued + 60_000), true);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

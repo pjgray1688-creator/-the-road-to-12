@@ -1,5 +1,5 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 export type OfflineAccessPolicy = {
@@ -75,16 +75,22 @@ export class AkuvoxOfflineAuthorizationCache {
   }
 
   private load() {
-    try {
-      const envelope = JSON.parse(readFileSync(this.filePath, "utf8")) as { iv: string; tag: string; data: string };
-      const decipher = createDecipheriv("aes-256-gcm", this.key, Buffer.from(envelope.iv, "base64"));
-      decipher.setAuthTag(Buffer.from(envelope.tag, "base64"));
-      const clear = Buffer.concat([decipher.update(Buffer.from(envelope.data, "base64")), decipher.final()]).toString("utf8");
-      const loaded = JSON.parse(clear) as State;
-      if (Number.isFinite(loaded.lastSeenAt) && loaded.entries && typeof loaded.entries === "object") this.state = loaded;
-    } catch {
-      this.state = { lastSeenAt: 0, entries: {} };
+    for (const path of [this.filePath, `${this.filePath}.bak`]) {
+      try {
+        const envelope = JSON.parse(readFileSync(path, "utf8")) as { iv: string; tag: string; data: string };
+        const decipher = createDecipheriv("aes-256-gcm", this.key, Buffer.from(envelope.iv, "base64"));
+        decipher.setAuthTag(Buffer.from(envelope.tag, "base64"));
+        const clear = Buffer.concat([decipher.update(Buffer.from(envelope.data, "base64")), decipher.final()]).toString("utf8");
+        const loaded = JSON.parse(clear) as State;
+        if (Number.isFinite(loaded.lastSeenAt) && loaded.entries && typeof loaded.entries === "object") {
+          this.state = loaded;
+          return;
+        }
+      } catch {
+        // Try the encrypted backup when the primary file is missing or damaged.
+      }
     }
+    this.state = { lastSeenAt: 0, entries: {} };
   }
 
   private persist() {
@@ -93,8 +99,15 @@ export class AkuvoxOfflineAuthorizationCache {
     const cipher = createCipheriv("aes-256-gcm", this.key, iv);
     const encrypted = Buffer.concat([cipher.update(JSON.stringify(this.state)), cipher.final()]);
     const envelope = JSON.stringify({ iv: iv.toString("base64"), tag: cipher.getAuthTag().toString("base64"), data: encrypted.toString("base64") });
-    const temporary = `${this.filePath}.${process.pid}.tmp`;
-    writeFileSync(temporary, envelope, { mode: 0o600 });
-    renameSync(temporary, this.filePath);
+    const atomicWrite = (target: string) => {
+      const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
+      writeFileSync(temporary, envelope, { mode: 0o600, flag: "wx" });
+      renameSync(temporary, target);
+    };
+    const backupPath = `${this.filePath}.bak`;
+    if (existsSync(this.filePath)) atomicWrite(backupPath);
+    atomicWrite(this.filePath);
+    // Keep the recovery copy aligned with the durable primary snapshot too.
+    atomicWrite(backupPath);
   }
 }
