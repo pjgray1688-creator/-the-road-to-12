@@ -220,7 +220,7 @@ export default async function ClubPaymentsPage({ searchParams }: { searchParams?
   const membershipPaymentMethodTotals=membershipCashTransactions.reduce<Record<string,number>>((totals,row)=>{const method=row.payment_method??"cash";totals[method]=(totals[method]??0)+(row.currency==="GBP"?Number(row.amount_minor):0);return totals;},{});
   const membershipIncomeMinor=sumKnown([stripeMembershipMinor,goCardlessPaidOutMinor===undefined||goCardlessRefundMinor===undefined||goCardlessChargebackMinor===undefined?undefined:goCardlessPaidOutMinor-goCardlessRefundMinor-goCardlessChargebackMinor,commerceMembershipMinor,verifiedMembershipCashMinor]);
   const dayWeekPassesMinor=sumKnown([stripePassesMinor,commercePassesMinor]);
-  const successfulProviderTotalMinor = stripeSuccessfulPaymentsMinor===undefined||goCardlessProviderPaidOutMinor===undefined?undefined:stripeSuccessfulPaymentsMinor+goCardlessProviderPaidOutMinor;
+  const successfulProviderTotalMinor = stripeSuccessfulPaymentsMinor===undefined||goCardlessPaidOutMinor===undefined?undefined:stripeSuccessfulPaymentsMinor+goCardlessPaidOutMinor;
   const recordedCustomerPayments=calculateRecordedCustomerPaymentsMinor({providerReceiptsMinor:successfulProviderTotalMinor,r12ReceiptsMinor:commercePaymentSummary?.receivedMinor,membershipCashReceiptsMinor:verifiedMembershipCashMinor});
   const providerHistoryExpected=Number(goCardlessPayload?.total_count??0)+Number(locationId?0:stripePayload?.total_count??0)+Number(membershipCashPayload?.total_count??0);
   const providerHistoryLoaded=scopedProviderTransactions.length+(locationId?0:stripeTransactions.length)+membershipCashTransactions.length;
