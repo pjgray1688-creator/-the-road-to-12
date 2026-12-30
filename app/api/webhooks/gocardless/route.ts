@@ -42,7 +42,23 @@ async function accountOwnsPayment(admin: ReturnType<typeof adminSupabase>, accou
     .select("id").eq("organisation_id", MADHOUSE_ORGANISATION_ID).eq("provider_type", "gocardless")
     .eq("provider_payment_reference", paymentId).eq("provider_account_key", account).maybeSingle();
   if (error) throw error;
-  return !!data;
+  if (data) return true;
+  const { data: unassigned, error: unassignedError } = await admin.from("club_membership_billing_obligations")
+    .select("id").eq("organisation_id", MADHOUSE_ORGANISATION_ID).eq("provider_type", "gocardless")
+    .eq("provider_payment_reference", paymentId).is("provider_account_key", null).maybeSingle();
+  if (unassignedError) throw unassignedError;
+  if (!unassigned) return false;
+  // Legacy obligation materialization omitted provider_account_key. The signed
+  // event has already been recorded and synced to the provider ledger above;
+  // let SQL bind only when all account-scoped identity and payment evidence
+  // uniquely match, then process the same signed lifecycle event.
+  const { data: binding, error: bindingError } = await admin.rpc("club_bind_madhouse_gocardless_obligation_account", {
+    p_provider_payment_reference: paymentId,
+    p_account_key: account,
+  });
+  if (bindingError) throw bindingError;
+  const result = binding && typeof binding === "object" ? binding as Record<string, unknown> : null;
+  return result?.bound === true;
 }
 
 export async function POST(request: NextRequest) {
