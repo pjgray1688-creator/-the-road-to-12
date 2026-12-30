@@ -85,7 +85,7 @@ export function ClubAkuvoxDeviceAdmin({ organisationId, location, devices, durat
   const modeLabel = location?.accessMode === "DOOR_CONTROLLED" ? "Door controlled" : location?.accessMode === "CHECKIN_ONLY" ? "Check-in only" : location?.accessMode === "DISABLED" ? "Disabled" : "Unavailable";
   return <section className={styles.panel} aria-labelledby="akuvox-devices-title">
     <div className={styles.heading}><div><span className="eyebrow">MANAGEMENT · ROTHERHAM</span><h2 id="akuvox-devices-title">Akuvox gateway</h2></div><span className={styles.mode}>Venue mode: {modeLabel}</span></div>
-    <p className={styles.intro}>Provision the existing R12 access-device record for the on-site gateway. New devices start disabled. PIN eligibility remains decided by R12. If the gateway cannot reach R12, the request is denied; offline authorization is not configured.</p>
+    <p className={styles.intro}>Provision the existing R12 access-device record for the on-site gateway. New devices start disabled. PIN eligibility remains decided by R12. The gateway can use a previously authorized encrypted cache for up to 24 hours only when its local cache is configured; Club cannot inspect or report that host setting.</p>
     {!location ? <p className={styles.notice} role="status">The Madhouse Rotherham location is not available in this organisation.</p> : <>
       {location.accessMode === "DOOR_CONTROLLED" ? <p className={styles.notice} role="alert">Rotherham is currently marked Door controlled. Device activation is blocked unless the location is returned to Check-in only first.</p> : null}
       <form className={styles.form} onSubmit={provision}>

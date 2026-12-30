@@ -61,6 +61,7 @@ never commit a populated env file:
 | `R12_DEVICE_ID` | UUID of the pre-registered Rotherham row in `club_access_devices` |
 | `R12_DEVICE_SECRET` | Secret corresponding to that row's existing SHA-256 `secret_hash` |
 | `AKUVOX_GATEWAY_PORT` | Optional HTTPS listener port; default `8443` |
+| `AKUVOX_OFFLINE_CACHE_FILE` | Optional encrypted cache path. When set, successful online authorizations refresh credential-specific grants; without it, connectivity failures deny access. |
 
 The Akuvox hardware identifier and R12 device UUID are separate values. Set
 `AKUVOX_DEVICE_ID` to the exact identifier the installed keypad sends in
@@ -213,16 +214,25 @@ physical lock.
 
 ## Offline authorization status
 
-Automatic offline member/staff authorization is **not implemented**. When the
-gateway cannot reach the authenticated R12 decision endpoint, it denies the
-request; it does not consult a local credential cache. Do not describe or
-configure the installation as offline-capable. Enabling offline decisions
-requires a separately reviewed authenticated sync, protected local key
-provisioning, rollback-resistant freshness state, bounded revocation policy,
-and local emergency-revocation procedure. Those pieces are not provisioned by
-the current gateway. A stale offline copy could otherwise continue to admit a
-revoked member or staff account. No local emergency credential or permanent
-backdoor is configured.
+The gateway has an optional encrypted, credential-specific offline cache. It
+is active only when `AKUVOX_OFFLINE_CACHE_FILE` is configured on the gateway
+host. R12 supplies the effective membership validity and access-window policy
+only after an online allow; that credential's cache entry then expires at the
+earlier of its policy end or 24 hours after that online decision. A later
+online deny removes the entry. Unknown credentials, expired entries, invalid
+policy, damaged cache/key material, and requests without an enabled cache
+fail closed. The cache is refreshed on successful credential use; it is not a
+bulk list synchronisation service, and Club cannot report its host-side
+configuration or health.
+
+An outage can still permit a previously allowed credential until its bounded
+entry expires, so a revocation made after the last online decision may take
+up to 24 hours to reach an offline gateway. Protect the host and cache file,
+keep its clock synchronized, and use the online path to apply current policy.
+The encrypted backup snapshot is for local file recovery, not a second access
+authority. No emergency credential or permanent backdoor is configured. If
+the cache is not deliberately configured and tested at the site, treat
+connectivity failure as deny and do not claim offline operation.
 
 Online attendance is already recorded by the authoritative R12 access-decision
 transaction and its attendance trigger. It uses the actual registered device
