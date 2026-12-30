@@ -59,7 +59,7 @@ begin
   elsif candidate_count<>1 then
     raise exception 'The member account link is ambiguous; resolve the identity before messaging' using errcode='23505';
   end if;
-  if not exists(select 1 from public.club_members m where m.organisation_id=p_organisation_id and m.user_id=target_user and m.active and m.role='member') then
+  if not exists(select 1 from public.club_members m where m.organisation_id=p_organisation_id and m.user_id=target_user and m.active) then
     raise exception 'The linked account is not an active member account' using errcode='42501';
   end if;
   select role into staff_role from public.club_members where organisation_id=p_organisation_id and user_id=auth.uid() and active;
