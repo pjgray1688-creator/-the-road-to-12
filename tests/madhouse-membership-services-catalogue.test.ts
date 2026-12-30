@@ -56,8 +56,14 @@ test("discount checkout fails closed until an authorised verification exists", (
   assert.equal(madhouseMembershipRules["Concession Monthly"].eligibilityVerificationRequired, true);
   assert.match(compatibilitySql, /club_membership_eligibility_verifications/);
   assert.match(compatibilitySql, /club_capability_allowed\(p_organisation_id,auth\.uid\(\),'memberships\.assign'\)/);
-  assert.match(compatibilitySql, /Membership eligibility must be verified before checkout/);
+  assert.match(compatibilitySql, /Membership eligibility is not approved for checkout/);
   assert.match(compatibilitySql, /status='approved'/);
+  const postJoin = readFileSync("supabase/migrations/2027-04-48-madhouse-concession-post-join-verification-and-owner-access.sql", "utf8");
+  assert.match(postJoin, /if new\.status='payment_pending' and old\.status is distinct from new\.status/);
+  assert.match(postJoin, /new\.organisation_id<>'fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid and not exists/);
+  assert.match(postJoin, /new\.organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid and exists/);
+  assert.match(postJoin, /status='rejected'/);
+  assert.match(postJoin, /club_verify_membership_eligibility/);
   assert.match(eligibility, /Approve eligibility/);
   assert.match(memberActions, /club_verify_membership_eligibility/);
 });

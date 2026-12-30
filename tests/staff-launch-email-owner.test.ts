@@ -55,11 +55,11 @@ test("owner transfer is current-owner-only, organisation-scoped, atomic and pres
   assert.match(migration, /The new Owner must already be an active member of this organisation' using errcode='22023'/);
 });
 
-test("notification cron is daily and both internal worker schedules use the existing Vercel config", () => {
+test("notification outbox is polled every five minutes and billing remains daily", () => {
   const notification = vercel.crons.find(cron => cron.path === "/api/internal/notification-worker");
   assert.ok(notification);
-  assert.match(notification.schedule, /^\d+ \d+ \* \* \*$/);
-  assert.ok(vercel.crons.some(cron => cron.path === "/api/internal/membership-billing-worker"));
+  assert.equal(notification.schedule, "*/5 * * * *");
+  assert.equal(vercel.crons.find(cron => cron.path === "/api/internal/membership-billing-worker")?.schedule, "0 6 * * *");
   assert.match(harness, /tests\/sql\/notification-outbox-launch\.sql/);
   assert.match(harness, /2026-12-25-notification-generator-null-safe-auth-lookup\.sql/);
   assert.match(harness, /2026-12-26-notification-generator-record-alias-safety\.sql/);

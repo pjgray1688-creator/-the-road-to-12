@@ -26,6 +26,10 @@ test("verified in-person recurring receipts create one manual future schedule, n
   assert.match(scheduleSql, /collection_control,collection_status,provider_authority_state/);
   assert.match(scheduleSql, /'r12','blocked','unknown'/);
   assert.match(scheduleSql, /new\.paid_through_date/);
+  const backfill = scheduleSql.slice(scheduleSql.indexOf("do $backfill$"), scheduleSql.indexOf("$backfill$;", scheduleSql.indexOf("do $backfill$")));
+  assert.match(backfill, /join public\.club_memberships cm on cm\.id=counter\.membership_id/);
+  assert.match(backfill, /and cm\.status='active'/);
+  assert.doesNotMatch(backfill, /join public\.club_memberships membership\s/);
   assert.match(scheduleSql, /coalesce\(shared\.agreed_amount_minor,product\.price_minor,new\.amount_minor\)/);
   assert.match(scheduleSql, /membership\.status<>'active'/);
   assert.match(scheduleSql, /arrangement\.collection_control<>'r12'/);

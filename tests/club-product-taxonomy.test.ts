@@ -5,8 +5,8 @@ import type { ClubCommerceProduct } from "../lib/club-commerce";
 
 const product = (id: string, name: string): ClubCommerceProduct => ({ id, organisationId: "org", name, active: true, stockTracked: true, sellPriceMinor: 100, currency: "GBP", createdAt: "", updatedAt: "" });
 
-test("member category buttons use the required eight-category order", () => {
-  assert.deepEqual(MEMBER_SHOP_CATEGORIES, ["Services", "Apparel", "Deals", "Protein", "Performance", "Health & Wellness", "Food & Drink", "Accessories"]);
+test("member category buttons include Programmes and retain the existing shop order", () => {
+  assert.deepEqual(MEMBER_SHOP_CATEGORIES, ["Programmes", "Services", "Apparel", "Deals", "Protein", "Performance", "Health & Wellness", "Food & Drink", "Accessories"]);
 });
 
 test("presentation mapping classifies representative products without changing catalogue values", () => {

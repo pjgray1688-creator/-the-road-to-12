@@ -136,13 +136,15 @@ begin
   for payment in
     select distinct on (counter.membership_id) counter.*
     from public.club_membership_counter_payments counter
-    join public.club_memberships membership on membership.id=counter.membership_id and membership.organisation_id=counter.organisation_id
-      and membership.product_id=counter.product_id
+    -- Production applied this backfill with `cm` because `membership` is also
+    -- the PL/pgSQL row variable declared by this DO block (42702 otherwise).
+    join public.club_memberships cm on cm.id=counter.membership_id and cm.organisation_id=counter.organisation_id
+      and cm.product_id=counter.product_id
     join public.club_products current_product on current_product.id=counter.product_id and current_product.organisation_id=counter.organisation_id
     where counter.organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid
       and counter.state='confirmed' and counter.reconciliation_state='verified' and counter.verified_by is not null
       and counter.verified_at is not null and counter.membership_id is not null and current_product.kind='membership'
-      and current_product.billing='recurring' and membership.status='active'
+      and current_product.billing='recurring' and cm.status='active'
       and not exists(select 1 from public.club_membership_billing_arrangements existing
         where existing.organisation_id=counter.organisation_id and existing.membership_id=counter.membership_id)
     order by counter.membership_id,counter.payment_received_at desc,counter.id desc

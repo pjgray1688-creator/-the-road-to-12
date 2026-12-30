@@ -153,11 +153,11 @@ test("SMTP authentication credentials must be paired and sender addresses valida
 test("production launch checklist documents canonical webhook, callback, and worker URLs", async () => {
   const { readFile } = await import("node:fs/promises");
   const checklist = await readFile("docs/r12-launch-configuration.md", "utf8");
-  for (const route of ["/api/webhooks/stripe", "/api/webhooks/stripe/products-services", "/api/webhooks/gocardless", "/api/club/join/gocardless/complete", "/api/internal/membership-billing-worker", "/api/internal/supplier-import-worker", "/api/internal/notification-worker", "/api/internal/health-retention-worker", "/api/internal/active-sports-cycle-worker", "/api/internal/active-sports-stock-worker", "0 6 * * *", "15 6 * * *", "30 6 * * *", "0 11,12 * * 2", "0 7,8 * * 6"]) assert.ok(checklist.includes(route));
+  for (const route of ["/api/webhooks/stripe", "/api/webhooks/stripe/products-services", "/api/webhooks/gocardless", "/api/club/join/gocardless/complete", "/api/internal/membership-billing-worker", "/api/internal/supplier-import-worker", "/api/internal/notification-worker", "/api/internal/health-retention-worker", "/api/internal/active-sports-cycle-worker", "/api/internal/active-sports-stock-worker", "0 6 * * *", "*/5 * * * *", "30 6 * * *", "0 11,12 * * 2", "0 7,8 * * 6"]) assert.ok(checklist.includes(route));
   assert.match(checklist, /Generic supplier-import jobs have no automatic schedule/);
   assert.match(checklist, /does not fetch supplier stock/);
   assert.match(checklist, /imports synchronously/);
-  assert.match(checklist, /billing, notification, and health-retention Cron schedules run daily/i);
+  assert.match(checklist, /Membership billing and health retention run daily[\s\S]*notification worker polls every five minutes/i);
   assert.match(checklist, /Vercel plan supports multiple daily cron invocations/i);
   assert.match(checklist, /Site URL/);
   assert.match(checklist, /https:\/\/app\.r12\.live/);
@@ -165,7 +165,7 @@ test("production launch checklist documents canonical webhook, callback, and wor
   const vercel = JSON.parse(await readFile("vercel.json", "utf8"));
   assert.deepEqual(vercel.crons, [
     { path: "/api/internal/membership-billing-worker", schedule: "0 6 * * *" },
-    { path: "/api/internal/notification-worker", schedule: "15 6 * * *" },
+    { path: "/api/internal/notification-worker", schedule: "*/5 * * * *" },
     { path: "/api/internal/madhouse-grace-evaluation", schedule: "45 6 * * *" },
     { path: "/api/internal/health-retention-worker", schedule: "30 6 * * *" },
     { path: "/api/internal/madhouse-member-population-snapshot", schedule: "58 22,23 * * *" },
@@ -174,5 +174,6 @@ test("production launch checklist documents canonical webhook, callback, and wor
     { path: "/api/internal/stripe-legacy-payment-reconciliation", schedule: "*/15 * * * *" },
     { path: "/api/internal/gocardless-legacy-payment-reconciliation", schedule: "7,22,37,52 * * * *" },
   ]);
-  assert.ok(vercel.crons.slice(0, 2).every((cron: { schedule: string }) => /^\d{1,2} \d{1,2} \* \* \*$/.test(cron.schedule)), "existing billing and notification crons remain daily");
+  assert.equal(vercel.crons.find((cron: { path: string }) => cron.path === "/api/internal/membership-billing-worker")?.schedule, "0 6 * * *");
+  assert.equal(vercel.crons.find((cron: { path: string }) => cron.path === "/api/internal/notification-worker")?.schedule, "*/5 * * * *");
 });

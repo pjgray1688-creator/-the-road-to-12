@@ -9,7 +9,7 @@ type StaffRole = "owner" | "gym_staff" | "trainer" | "gym_admin";
 type Override = { capability: string; decision: "allow" | "deny" };
 type Group = { label: string; capabilities: readonly string[] };
 const groups: Group[] = [
-  { label: "Members & memberships", capabilities: ["members.view", "members.create", "members.link_account", "memberships.assign", "memberships.end_immediately"] },
+  { label: "Members & memberships", capabilities: ["members.view", "members.communicate", "members.create", "members.link_account", "memberships.assign", "memberships.end_immediately"] },
   { label: "Membership management & verification", capabilities: ["memberships.manage", "memberships.pricing_sensitive", "membership_payments.verify"] },
   { label: "Payments & cash", capabilities: ["payments.take", "payments.record_cash", "payments.extend_grace", "refunds.issue", "refunds.approve", "cash.reconcile"] },
   { label: "Inventory & commerce", capabilities: ["inventory.adjust", "commerce.stock_remove", "supplier.catalogue_manage", "supplier.orders_manage", "supplier.receive", "commerce.pricing_manage", "commerce.collections_manage"] },
@@ -18,7 +18,7 @@ const groups: Group[] = [
   { label: "Finance", capabilities: ["finance.view", "finance.manage", "finance.export"] },
 ];
 const capabilityLabels: Record<string, string> = {
-  "members.view": "View members", "members.create": "Add members", "members.link_account": "Link member accounts",
+  "members.view": "View members", "members.communicate": "Message members", "members.create": "Add members", "members.link_account": "Link member accounts",
   "memberships.assign": "Assign memberships", "memberships.end_immediately": "End memberships immediately",
   "memberships.manage": "Manage membership administration", "memberships.pricing_sensitive": "Manage sensitive membership pricing", "membership_payments.verify": "Verify membership payments",
   "payments.take": "Take payments", "payments.record_cash": "Record cash", "payments.extend_grace": "Extend payment grace", "refunds.issue": "Issue refunds",

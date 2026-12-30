@@ -40,7 +40,7 @@ test("shared product detail image is bounded on desktop and compact on mobile wi
 test("family image selection and variant checkout path remain unchanged", () => {
   assert.match(familySelector, /const cardImage = card\.variants\.find\(variant => productImageUrl\(variant\)\) \?\? card\.variants\[0\]/);
   assert.match(familySelector, /const image = preview\?\.variantImageReference/);
-  assert.match(familySelector, /onAdd\(resolved, quantity\)/);
+  assert.match(familySelector, /onAdd\(resolved, detailIsTransformation \? 1 : quantity\)/);
 });
 
 test("member and staff use one current supplier-image resolver while local imagery keeps precedence", () => {
