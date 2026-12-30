@@ -33,7 +33,7 @@ export function buildExistingMemberSetupCheckoutBody(input: { setupId: string; m
   const expiresAt = Math.floor((Date.now() + 12 * 60 * 60 * 1000) / 1000);
   const amount = new Intl.NumberFormat("en-GB", { style: "currency", currency: input.currency }).format(input.amountMinor / 100);
   const cadence = ({ weekly: "week", monthly: "month", quarterly: "3 months", annual: "year" } as const)[input.frequency];
-  const nextDue = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(input.nextDueAt));
+  const nextDue = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Europe/London" }).format(new Date(input.nextDueAt));
   const consent = `Save card to authorise ${amount} each ${cadence}; first collection ${nextDue}. Existing membership only.`.slice(0, 120);
   return new URLSearchParams({
     mode: "setup", success_url: input.successUrl, cancel_url: input.cancelUrl,

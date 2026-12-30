@@ -38,6 +38,30 @@ export async function initiateMembershipCounterPaymentAction(input: { organisati
   } catch { return { ok: false, error: "Payment evidence could not be recorded. No membership was activated." }; }
 }
 
+export async function recordMadhouseGoldenTicketCounterSaleAction(input: { organisationId: string; customerId: string; locationId: string; method: "cash" | "bank_transfer" | "external_card"; externalReference?: string; terminalSuccessConfirmed?: boolean; paymentReceivedAt: string; evidenceNote: string; idempotencyKey: string }): Promise<ActionResult> {
+  try {
+    const supabase = await serverSupabase();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Sign in to record a Golden Ticket sale." };
+    const context = await resolveClubOperationalContext(supabase, user.id, input.organisationId);
+    if (!context || context.organisation.id !== "fa44592a-1593-4ad3-a621-63a4a4bcbceb" || !(await context.hasCapability("memberships.assign")) || !(await context.hasCapability("payments.take")) || input.method === "cash" && !(await context.hasCapability("payments.record_cash"))) return { ok: false, error: "Authorised Madhouse membership and payment access is required." };
+    if (!input.customerId || !input.locationId || !Number.isFinite(Date.parse(input.paymentReceivedAt)) || input.evidenceNote.trim().length < 8 || input.evidenceNote.trim().length > 500 || input.method === "bank_transfer" && !input.externalReference?.trim() || input.method === "external_card" && input.terminalSuccessConfirmed !== true) return { ok: false, error: "Record the actual receipt method, reference where required and payment evidence." };
+    const { data, error } = await supabase.rpc("club_record_madhouse_golden_ticket_counter_sale", {
+      p_organisation_id: context.organisation.id, p_customer_id: input.customerId, p_location_id: input.locationId,
+      p_method: input.method, p_external_reference: input.externalReference?.trim() || null,
+      p_terminal_success_confirmed: input.terminalSuccessConfirmed === true, p_payment_received_at: new Date(input.paymentReceivedAt).toISOString(),
+      p_evidence_note: input.evidenceNote.trim(), p_idempotency_key: input.idempotencyKey,
+    });
+    if (error) return { ok: false, error: error.code === "23505" ? "This Golden Ticket or payment reference is already recorded." : "The in-person lifetime sale could not be recorded; no payment or membership was created." };
+    const payload = data && typeof data === "object" ? data as { membership_id?: unknown } : {};
+    if (typeof payload.membership_id !== "string") return { ok: false, error: "The sale response could not be verified. Ask an administrator to inspect the payment history before retrying." };
+    revalidatePath("/club/members", "layout");
+    revalidatePath(`/club/members/customer/${encodeURIComponent(input.customerId)}`);
+    revalidatePath("/club/payments");
+    return { ok: true, membershipId: payload.membership_id };
+  } catch { return { ok: false, error: "The in-person lifetime sale could not be recorded; no payment or membership was created." }; }
+}
+
 export async function verifyMembershipCounterPaymentAction(input: { organisationId: string; paymentId: string; decision: "confirmed" | "rejected"; verificationNote: string }): Promise<{ ok: boolean; error?: string }> {
   try {
     const supabase = await serverSupabase(); const { data: { user } } = await supabase.auth.getUser();

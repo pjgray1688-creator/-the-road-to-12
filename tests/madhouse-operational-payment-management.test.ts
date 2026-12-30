@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const setupSql = readFileSync("supabase/migrations/2027-04-46-madhouse-member-recurring-stripe-setup.sql", "utf8");
+const scheduleSql = readFileSync("supabase/migrations/2027-04-48-madhouse-counter-sale-recurring-schedules.sql", "utf8");
+const queueSql = readFileSync("supabase/migrations/2027-04-49-madhouse-recurring-payment-setup-queue.sql", "utf8");
+const bacsSql = readFileSync("supabase/migrations/2027-04-50-madhouse-bank-transfer-confirmation-constraint.sql", "utf8");
+const lifetimeSql = readFileSync("supabase/migrations/2027-04-51-madhouse-golden-ticket-counter-sale.sql", "utf8");
+const memberControl = readFileSync("components/member-stripe-payment-method.tsx", "utf8");
+const clubAction = readFileSync("app/club/members/actions.ts", "utf8");
+
+test("member card setup is a future authorization and repeated authorized flow does not stage another checkout", () => {
+  assert.match(setupSql, /where organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid\s+and action_kind='card_setup' and state in \('pending','method_authorized','subscription_pending'\)/);
+  assert.match(setupSql, /'immediate_charge',false/);
+  assert.match(memberControl, /canSetup && !authorisedFlow/);
+  assert.match(memberControl, /Use this card for future payments|Authorise.*from/);
+});
+
+test("verified in-person recurring receipts create one manual future schedule, not a provider collection", () => {
+  assert.match(scheduleSql, /after insert or update on public\.club_membership_counter_payments/);
+  assert.match(scheduleSql, /new\.state<>'confirmed'/);
+  assert.match(scheduleSql, /collection_control,collection_status,provider_authority_state/);
+  assert.match(scheduleSql, /'r12','manual','not_applicable'/);
+  assert.match(scheduleSql, /'collection_created',false,'provider_authority_created',false/);
+  assert.match(scheduleSql, /on conflict \(arrangement_id,period_key\) do nothing/);
+});
+
+test("Club payment queue is server-authorized, venue-scoped, and opens profile setup controls", () => {
+  assert.match(queueSql, /'payments\.take'/);
+  assert.match(queueSql, /club_location_authorized\(p_organisation_id,payer\.preferred_location_id\)/);
+  assert.match(queueSql, /coalesce\(arrangement\.customer_id,shared\.responsible_payer_customer_id,membership\.customer_id\)/);
+  assert.match(queueSql, /join public\.club_products product[\s\S]*product\.billing='recurring'/);
+  assert.match(readFileSync("app/club/payments/setup/page.tsx", "utf8"), /Open member/);
+});
+
+test("BACS confirmation can attach the verified new membership without allowing provisional BACS access", () => {
+  assert.match(bacsSql, /check\(method<>'bank_transfer' or provisional_expires_at is null\)/);
+});
+
+test("Golden Ticket counter sale records an authoritative receipt and never creates recurring collection", () => {
+  assert.match(lifetimeSql, /is_lifetime and sellable and archived_at is null and price_minor>0/);
+  assert.match(lifetimeSql, /state,reconciliation_state,[\s\S]*'confirmed','verified'/);
+  assert.match(lifetimeSql, /'recurring_collection_created',false/);
+  assert.match(lifetimeSql, /'provider_transaction_fabricated',false/);
+  assert.match(clubAction, /club_record_madhouse_golden_ticket_counter_sale/);
+});
