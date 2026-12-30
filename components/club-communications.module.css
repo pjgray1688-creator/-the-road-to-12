@@ -1,0 +1,30 @@
+.workspace { display:grid; gap:14px; min-width:0; }
+.card { min-width:0; padding:clamp(15px,2vw,21px); border:1px solid #2b263a; border-radius:14px; background:#101118; color:#f3f0f8; }
+.card h2 { margin:0; color:#fff; font-size:18px; line-height:1.25; }
+.card p { color:#c6becd; line-height:1.45; }
+.card label { display:grid; gap:6px; color:#e8e2ed; font-size:13px; font-weight:650; }
+.card input,.card select,.card textarea { width:100%; min-width:0; border:1px solid #3b3448; border-radius:9px; padding:10px 12px; background:#171522; color:#fff; font:inherit; }
+.card input,.card select { min-height:42px; }
+.card textarea { resize:vertical; }
+.card button { min-height:40px; padding:9px 14px; border:1px solid #7748a2; border-radius:9px; background:#75429b; color:#fff; font:inherit; font-weight:700; cursor:pointer; }
+.card button:disabled { opacity:.58; cursor:not-allowed; }
+.card button:focus-visible,.card input:focus-visible,.card select:focus-visible,.card textarea:focus-visible { outline:2px solid #bd91de; outline-offset:2px; }
+.form { display:grid; gap:12px; max-width:760px; }
+.preview { display:grid; gap:7px; margin-top:12px; padding:13px; border:1px solid #3b3448; border-radius:10px; background:#171522; }
+.preview p { margin:2px 0; }
+.historyHeading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.messageList { display:grid; gap:10px; margin:14px 0 0; padding:0; list-style:none; }
+.messageList li { min-width:0; padding:12px 14px; border:1px solid #3b3448; border-radius:10px; background:#171522; }
+.messageList li div { display:grid; gap:4px; }
+.messageList li span,.messageList li small { color:#c6becd; font-size:12px; }
+.messageList li p { margin:10px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.messageList li small { display:block; margin-top:5px; }
+.memberChoices { max-height:220px; overflow:auto; padding:8px 10px; border:1px solid #3b3448; border-radius:9px; }
+.memberChoice { display:flex!important; align-items:center; gap:9px!important; padding:5px 0; }
+.memberChoice input { width:18px; min-height:18px; }
+.status { color:#d8c6e6; }
+@media(max-width:600px) {
+ .card { padding:14px; }
+ .historyHeading { align-items:flex-start; }
+ .card button { min-height:42px; }
+}
