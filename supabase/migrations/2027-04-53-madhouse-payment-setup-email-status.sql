@@ -21,7 +21,9 @@ begin
   if auth.uid() is null or not public.club_capability_allowed(p_organisation_id,auth.uid(),'memberships.manage') then
     raise exception 'Membership payment details are not permitted' using errcode='42501';
   end if;
-  if not exists(select 1 from public.club_customers c join public.club_memberships m on m.organisation_id=c.organisation_id and m.customer_id=c.id
+  if not exists(select 1 from public.club_customers c join public.club_membership_holders h
+      on h.organisation_id=c.organisation_id and (h.customer_id=c.id or (h.customer_id is null and h.user_id=c.user_id))
+    join public.club_memberships m on m.organisation_id=h.organisation_id and m.id=h.membership_id
       where c.id=p_customer_id and c.organisation_id=p_organisation_id) then
     raise exception 'Member payment details are unavailable' using errcode='42501';
   end if;

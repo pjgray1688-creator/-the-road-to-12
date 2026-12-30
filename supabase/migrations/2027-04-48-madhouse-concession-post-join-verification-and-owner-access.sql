@@ -6,6 +6,7 @@ begin
   if to_regclass('public.club_membership_join_requests') is null
     or to_regclass('public.club_membership_product_rules') is null
     or to_regclass('public.club_membership_eligibility_verifications') is null
+    or to_regclass('public.club_membership_holders') is null
     or to_regclass('public.club_staff_permission_overrides') is null
     or to_regprocedure('public.club_capability_allowed(uuid,uuid,text)') is null
     or to_regprocedure('public.club_location_authorized(uuid,uuid)') is null
@@ -23,7 +24,7 @@ $preflight$;
 -- Peter receives the existing Owner capability set in this Madhouse
 -- organisation only. This does not change ownership or other organisation roles.
 update public.club_members
-  set role='owner',updated_at=now()
+  set role='owner'
   where organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb'::uuid
     and user_id='db8c0932-ec65-40c7-b054-05b820078e5c'::uuid and active and role is distinct from 'owner';
 
@@ -85,7 +86,12 @@ begin
     raise exception 'This joining request is not a new Concession Monthly membership' using errcode='22023';
   end if;
   if not exists(select 1 from public.club_memberships m where m.id=r.membership_id and m.organisation_id=r.organisation_id
-    and m.product_id=r.product_id and m.customer_id=r.customer_id and m.status='active') then
+    and m.product_id=r.product_id and m.status='active'
+    and exists(select 1 from public.club_membership_holders h
+      where h.organisation_id=m.organisation_id and h.membership_id=m.id
+        and (h.customer_id=r.customer_id or (h.customer_id is null and exists(
+          select 1 from public.club_customers linked where linked.id=r.customer_id and linked.organisation_id=r.organisation_id
+            and linked.user_id=h.user_id))))) then
     raise exception 'The joining request does not match its activated membership' using errcode='40001';
   end if;
   insert into public.club_membership_eligibility_verifications(organisation_id,join_request_id,product_id,customer_id,status,evidence_note,verified_by)

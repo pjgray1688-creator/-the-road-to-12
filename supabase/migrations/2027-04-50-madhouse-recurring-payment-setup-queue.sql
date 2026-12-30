@@ -44,12 +44,15 @@ begin
         and shared.membership_id=membership.id
       left join lateral(select customer_row.* from public.club_customers customer_row
         where customer_row.organisation_id=membership.organisation_id and (
-          customer_row.id=coalesce(arrangement.customer_id,shared.responsible_payer_customer_id,membership.customer_id)
-          or (arrangement.customer_id is null and shared.responsible_payer_customer_id is null and membership.customer_id is null
+          customer_row.id=coalesce(arrangement.customer_id,shared.responsible_payer_customer_id)
+          or (arrangement.customer_id is null and shared.responsible_payer_customer_id is null
             and shared.membership_id is null and exists(select 1 from public.club_membership_holders holder
               where holder.organisation_id=membership.organisation_id and holder.membership_id=membership.id
-                and (holder.customer_id=customer_row.id or (holder.customer_id is null and holder.user_id=customer_row.user_id)))))
-        order by (customer_row.id=coalesce(arrangement.customer_id,shared.responsible_payer_customer_id,membership.customer_id)) desc
+                and (holder.customer_id=customer_row.id or (holder.customer_id is null and holder.user_id=customer_row.user_id)))
+            and (select count(distinct coalesce(holder.customer_id::text,holder.user_id::text))
+              from public.club_membership_holders holder
+              where holder.organisation_id=membership.organisation_id and holder.membership_id=membership.id)=1))
+        order by (customer_row.id=coalesce(arrangement.customer_id,shared.responsible_payer_customer_id)) desc
         limit 1) payer on true
       left join lateral(select count(distinct coalesce(holder.customer_id::text,holder.user_id::text))::integer covered_people
         from public.club_membership_holders holder where holder.organisation_id=membership.organisation_id and holder.membership_id=membership.id) holder_count on true

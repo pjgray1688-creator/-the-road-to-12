@@ -87,9 +87,9 @@ begin
   select * into c from public.club_customers where id=p_customer_id and organisation_id=p_organisation_id and user_id=auth.uid() and status='member' for share;
   select membership.* into m from public.club_memberships as membership
     where membership.id=p_membership_id and membership.organisation_id=p_organisation_id and membership.status='active'
-      and (membership.customer_id=p_customer_id or exists(select 1 from public.club_membership_holders h
+      and exists(select 1 from public.club_membership_holders h
         where h.organisation_id=p_organisation_id and h.membership_id=membership.id
-          and (h.customer_id=p_customer_id or (h.customer_id is null and h.user_id=auth.uid())))) for share;
+          and (h.customer_id=p_customer_id or (h.customer_id is null and h.user_id=auth.uid()))) for share;
   select * into a from public.club_membership_billing_arrangements where organisation_id=p_organisation_id and membership_id=p_membership_id
     and customer_id=p_customer_id and (user_id is null or user_id=auth.uid()) and state='active' for update;
   if c.id is null or m.id is null or a.id is null or a.amount_minor<=0 or a.frequency not in ('weekly','monthly','quarterly','annual') then
@@ -217,7 +217,8 @@ begin
     or a.provider_authority_state<>'active' or a.collection_status not in ('ready','action_required') or a.collection_control<>'r12' then
     raise exception 'Current Stripe arrangement changed; saved card was not recorded' using errcode='40001';
   end if;
-  update public.club_membership_billing_arrangements set provider_payment_method_reference=flow.stripe_payment_method_id,updated_at=now() where id=a.id and organisation_id=a.organisation_id;
+  -- The deployed arrangement schema intentionally stores no raw payment-method
+  -- reference. The verified Stripe method remains on the protected setup flow.
   update public.club_existing_member_payment_flows set state='replaced',updated_at=now() where organisation_id=flow.organisation_id and membership_id=flow.membership_id
     and action_kind='card_setup' and state='active' and id<>flow.id;
   update public.club_existing_member_payment_flows set state='active',stripe_subscription_id=p_stripe_subscription_id,updated_at=now() where id=flow.id returning * into flow;

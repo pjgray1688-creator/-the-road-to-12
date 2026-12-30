@@ -76,7 +76,7 @@ The verified Production environment contains the two merchant account bindings, 
 
 - `STRIPE_FRANCHISE_LIVE_ENABLED` — Franchise scope: membership joins, joining fees, passes and any other Franchise Checkout path.
 - `STRIPE_PRODUCTS_SERVICES_LIVE_ENABLED` — Products & Services scope: retail/apparel, paid classes, configured personal training, Glow Zone, Member Balance top-ups and price-matched retail.
-- `R12_EXISTING_MEMBER_STRIPE_PAYMENTS_ENABLED` — existing-member recurring collection; leave disabled until the January handover plan.
+- `R12_EXISTING_MEMBER_STRIPE_PAYMENTS_ENABLED` — existing-member recurring activation and one-off obligation recovery; leave disabled until the January handover plan. Setup-only card authorisation is separate and does not collect a payment.
 - `R12_EXISTING_MEMBER_STRIPE_PAYMENT_EMAILS_ENABLED` — existing-member collection email controls; leave unchanged until that handover.
 - `R12_GOCARDLESS_COLLECTIONS_ENABLED` — separate GoCardless collection scope; leave unchanged unless its owner authorizes it.
 - `R12_PAYPAL_PAY_IN_3_ENABLED` — separate PayPal Pay in 3 checkout scope; requires credentials, webhook configuration, and merchant readiness/accountant approval.

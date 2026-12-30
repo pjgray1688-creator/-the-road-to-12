@@ -87,7 +87,6 @@ function assertExistingMemberStripeActionEnabled() {
 }
 
 export function createExistingMemberStripeSetupSession(input: Parameters<typeof buildExistingMemberSetupCheckoutBody>[0], fetcher?: typeof fetch) {
-  assertExistingMemberStripeActionEnabled();
   const entity = stripeMerchantForCategory("gym_membership");
   const config = readStripeMerchantConfig(entity); assertStripeLiveCheckoutEnabled(entity, config.mode);
   const body = buildExistingMemberSetupCheckoutBody(input);
@@ -98,7 +97,6 @@ export function createExistingMemberStripeSetupSession(input: Parameters<typeof 
 }
 
 export function createExistingMemberStripeCustomer(input: { customerId: string; displayName: string; email: string }, fetcher?: typeof fetch) {
-  assertExistingMemberStripeActionEnabled();
   if (!input.customerId || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) throw new Error("Verified member profile contact details are required");
   const entity = stripeMerchantForCategory("gym_membership");
   const config = readStripeMerchantConfig(entity); assertStripeLiveCheckoutEnabled(entity, config.mode);

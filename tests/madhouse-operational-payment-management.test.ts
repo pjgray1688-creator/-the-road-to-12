@@ -24,15 +24,23 @@ test("verified in-person recurring receipts create one manual future schedule, n
   assert.match(scheduleSql, /after insert or update on public\.club_membership_counter_payments/);
   assert.match(scheduleSql, /new\.state<>'confirmed'/);
   assert.match(scheduleSql, /collection_control,collection_status,provider_authority_state/);
-  assert.match(scheduleSql, /'r12','manual','not_applicable'/);
+  assert.match(scheduleSql, /'r12','blocked','unknown'/);
+  assert.match(scheduleSql, /new\.paid_through_date/);
+  assert.match(scheduleSql, /coalesce\(shared\.agreed_amount_minor,product\.price_minor,new\.amount_minor\)/);
+  assert.match(scheduleSql, /membership\.status<>'active'/);
+  assert.match(scheduleSql, /arrangement\.collection_control<>'r12'/);
   assert.match(scheduleSql, /'collection_created',false,'provider_authority_created',false/);
   assert.match(scheduleSql, /on conflict \(arrangement_id,period_key\) do nothing/);
+  assert.doesNotMatch(scheduleSql, /'not_applicable'/);
 });
 
 test("Club payment queue is server-authorized, venue-scoped, and opens profile setup controls", () => {
   assert.match(queueSql, /'payments\.take'/);
   assert.match(queueSql, /club_location_authorized\(p_organisation_id,payer\.preferred_location_id\)/);
-  assert.match(queueSql, /coalesce\(arrangement\.customer_id,shared\.responsible_payer_customer_id,membership\.customer_id\)/);
+  assert.match(queueSql, /coalesce\(arrangement\.customer_id,shared\.responsible_payer_customer_id\)/);
+  assert.match(queueSql, /club_membership_holders holder/);
+  assert.match(queueSql, /count\(distinct coalesce\(holder\.customer_id::text,holder\.user_id::text\)\)/);
+  assert.doesNotMatch(queueSql, /membership\.customer_id/);
   assert.match(queueSql, /join public\.club_products product[\s\S]*product\.billing='recurring'/);
   assert.match(readFileSync("app/club/payments/setup/page.tsx", "utf8"), /Open member/);
 });
@@ -59,6 +67,19 @@ test("setup email status is shown from the durable outbox without claiming deliv
   assert.equal(paymentSetupEmailLabel("failed"), "Failed · staff review needed");
   assert.equal(paymentSetupEmailLabel(null), "Not emailed");
   assert.doesNotMatch(paymentSetupEmailLabel("sent"), /delivered/i);
+});
+
+test("current membership schema uses holder and shared-contract identities without inventing columns", () => {
+  const concessionSql = readFileSync("supabase/migrations/2027-04-48-madhouse-concession-post-join-verification-and-owner-access.sql", "utf8");
+  assert.match(setupSql, /club_membership_holders h/);
+  assert.doesNotMatch(setupSql, /membership\.customer_id/);
+  assert.doesNotMatch(setupSql, /provider_payment_method_reference/);
+  assert.match(concessionSql, /set role='owner'/);
+  assert.doesNotMatch(concessionSql, /set role='owner',updated_at/);
+  assert.match(concessionSql, /club_membership_holders h/);
+  assert.doesNotMatch(concessionSql, /m\.customer_id/);
+  assert.match(emailStatusSql, /club_membership_holders h/);
+  assert.doesNotMatch(emailStatusSql, /m\.customer_id/);
 });
 
 test("staff shared contract workflow remains separate from online couples checkout and preserves existing payment arrangements", () => {

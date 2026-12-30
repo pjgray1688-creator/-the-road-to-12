@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { buildExistingMemberSetupCheckoutBody, buildExistingMembershipObligationCheckoutBody, buildExistingMemberSubscriptionBody, createExistingMemberStripeSetupSession } from "../lib/stripe-join-provider";
+import { buildExistingMemberSetupCheckoutBody, buildExistingMembershipObligationCheckoutBody, buildExistingMemberSubscriptionBody } from "../lib/stripe-join-provider";
 import { existingMemberStripeEventPayload, existingMemberStripeSetupStatusEvent } from "../lib/stripe-existing-member-events";
 
 test("existing-member payment-method setup is a setup-only off-session authorization with a verified customer", () => {
@@ -47,17 +48,16 @@ test("one-off checkout rejects missing amount, bad currency and invalid customer
   assert.throws(() => buildExistingMembershipObligationCheckoutBody({ ...base, amountMinor: 2000, stripeCustomerId: "tok_live_secret" }), /customer reference/);
 });
 
-test("live setup sessions stay unreachable while the dedicated existing-member gate is disabled", () => {
-  const previous = process.env.R12_EXISTING_MEMBER_STRIPE_PAYMENTS_ENABLED;
-  delete process.env.R12_EXISTING_MEMBER_STRIPE_PAYMENTS_ENABLED;
-  let calls = 0;
-  try {
-    assert.throws(() => createExistingMemberStripeSetupSession({ setupId: "setup-1", memberId: "member-1", membershipId: "membership-1", stripeCustomerId: "cus_12345", amountMinor: 3250, currency: "GBP", frequency: "monthly", nextDueAt: new Date(Date.now() + 7 * 86400000).toISOString(), successUrl: "https://r12.test/success", cancelUrl: "https://r12.test/cancel" }, (async () => { calls++; throw new Error("must not call Stripe"); }) as typeof fetch), /disabled/);
-    assert.equal(calls, 0);
-  } finally {
-    if (previous === undefined) delete process.env.R12_EXISTING_MEMBER_STRIPE_PAYMENTS_ENABLED;
-    else process.env.R12_EXISTING_MEMBER_STRIPE_PAYMENTS_ENABLED = previous;
-  }
+test("member-authorised card setup remains separate from the gated recurring collection activation", () => {
+  const actions = readFileSync("app/club/members/stripe-payments/actions.ts", "utf8");
+  const provider = readFileSync("lib/stripe-join-provider.ts", "utf8");
+  const setupAction = actions.slice(actions.indexOf("export async function createExistingMemberCardSetupAction"), actions.indexOf("export async function createExistingMemberObligationPaymentLinkAction"));
+  const activationAction = actions.slice(actions.indexOf("export async function activateExistingMemberStripeRecurringAction"), actions.indexOf("export async function replaceExistingMemberStripePaymentMethodAction"));
+  const setupProvider = provider.slice(provider.indexOf("export function createExistingMemberStripeSetupSession"), provider.indexOf("export function createExistingMemberStripeCustomer"));
+  assert.doesNotMatch(setupAction, /if \(!enabled\(\)\)/);
+  assert.doesNotMatch(setupProvider, /assertExistingMemberStripeActionEnabled/);
+  assert.match(activationAction, /if \(!enabled\(\)\)/);
+  assert.equal(buildExistingMemberSetupCheckoutBody({ setupId: "setup-1", memberId: "member-1", membershipId: "membership-1", stripeCustomerId: "cus_12345", amountMinor: 3250, currency: "GBP", frequency: "monthly", nextDueAt: new Date(Date.now() + 7 * 86400000).toISOString(), successUrl: "https://r12.test/success", cancelUrl: "https://r12.test/cancel" }).get("mode"), "setup");
 });
 
 test("recurring activation preserves the agreed amount, cadence and next due date without an immediate invoice", () => {

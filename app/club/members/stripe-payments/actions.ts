@@ -63,7 +63,8 @@ async function prepareVerifiedStripeCustomer(auth: NonNullable<Awaited<ReturnTyp
 export async function createExistingMemberCardSetupAction(input: { organisationId: string; membershipId: string; customerId: string; idempotencyKey: string; confirmBillingTerms: boolean }): Promise<Result> {
   let stage = "configuration";
   try {
-    if (!enabled()) return { ok: false, error: "Existing-member Stripe setup is disabled until its isolated release checks are approved." };
+    // SetupIntent only stores a consented payment method. It does not create a
+    // subscription or collect the first payment; collection activation stays gated.
     stage = "staff_authorization";
     const auth = await memberOrManager(input); if (!auth) return { ok: false, error: "Sign in as the member or an authorised Madhouse manager." };
     if (!/^[0-9a-f-]{36}$/i.test(input.membershipId) || !/^[0-9a-f-]{36}$/i.test(input.customerId) || !/^[0-9a-f-]{36}$/i.test(input.idempotencyKey) || input.confirmBillingTerms !== true) return { ok: false, error: "Confirm the displayed membership amount, billing frequency and next collection date before creating a link." };
@@ -165,7 +166,8 @@ export async function activateExistingMemberStripeRecurringAction(input: { organ
 export async function replaceExistingMemberStripePaymentMethodAction(input: { organisationId: string; flowId: string }): Promise<Result> {
   let stage = "staff_authorization";
   try {
-    if (!enabled()) return { ok: false, error: "Existing-member Stripe payments are disabled until its isolated release checks are approved." };
+    // The RPC only permits replacing the card on an already active R12-owned
+    // Franchise subscription. Updating the default method does not collect.
     const auth = await memberOrManager({ organisationId: input.organisationId, membershipId: "", customerId: "" }); if (!auth) return { ok: false, error: "Sign in as the member or an authorised Madhouse manager." };
     if (!/^[0-9a-f-]{36}$/i.test(input.flowId)) return { ok: false, error: "The saved card authorisation could not be matched." };
     stage = "replacement_preflight";
