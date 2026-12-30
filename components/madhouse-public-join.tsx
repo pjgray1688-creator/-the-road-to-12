@@ -8,6 +8,7 @@ import { AUTH_PASSWORD_MAX_LENGTH, AUTH_PASSWORD_MIN_LENGTH, authPasswordIssueMe
 import { PasswordRequirements } from "@/components/password-requirements";
 import { SocialAuthButtons } from "@/components/social-auth-buttons";
 import { membershipPaidThroughDate } from "@/lib/club-date-display";
+import { madhouseJoinReturnPath, verifiedMadhouseJoinFields } from "@/lib/madhouse-join-return";
 import { isGoodieBagCompletionEligible, isMembershipPromotionActive } from "@/lib/madhouse-new-year-offer";
 import { getCurrentJoinHealthDeclaration, getCurrentMadhouseHealthScreening, retryJoinPaymentAction, startClubJoiningAction } from "@/app/club/join/actions";
 import { MadhouseCouplesApplicant } from "@/components/madhouse-couples-applicant";
@@ -86,22 +87,29 @@ export function MadhousePublicJoin({ organisationId, products, locations, initia
   const [explicitHealthDataConsent, setExplicitHealthDataConsent] = useState(false);
   const [healthAdviceAcknowledged, setHealthAdviceAcknowledged] = useState(false);
   const [restored, setRestored] = useState(Boolean(initialState));
-  const joinReturnPath = programmeContinuation ? "/join/madhouse-gym?programme=transformation-2027" : "/join/madhouse-gym";
+  const selectedProductId = product?.id ?? initialProductId;
+  const joinReturnPath = madhouseJoinReturnPath(selectedProductId, programmeContinuation);
   useEffect(() => { const refresh = () => setOfferClock(Date.now()); refresh(); const timer = window.setInterval(refresh, 1_000); return () => window.clearInterval(timer); }, []);
   useEffect(() => {
     if (initialState) return;
     const timer = window.setTimeout(() => {
       try {
         const saved = JSON.parse(sessionStorage.getItem("madhouse.join.progress") ?? "null") as { productId?: string; fields?: Record<string, string>; step?: string } | null;
-        if (initialProductId) setProduct(products.find(item => item.id === initialProductId) ?? null);
-        else if (saved?.productId) setProduct(current => current ?? products.find(item => item.id === saved.productId) ?? null);
-        if (saved?.fields) setFields(saved.fields);
-        if (["account", "verify", "details"].includes(saved?.step ?? "")) setStep(saved!.step!);
+        const selected = products.find(item => item.id === initialProductId)
+          ?? products.find(item => item.id === saved?.productId);
+        setProduct(selected ?? null);
+        if (account) {
+          setFields(verifiedMadhouseJoinFields(account, saved?.fields));
+          setStep(selected ? "details" : "products");
+        } else {
+          if (saved?.fields) setFields(saved.fields);
+          if (["account", "verify", "details"].includes(saved?.step ?? "")) setStep(saved!.step!);
+        }
       } catch { sessionStorage.removeItem("madhouse.join.progress"); }
       setRestored(true);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [initialProductId, initialState, products]);
+  }, [account, initialProductId, initialState, products]);
   useEffect(() => {
     if (!restored || step === "success" || step === "payment") return;
     const safeFields = Object.fromEntries(Object.entries(fields).filter(([key]) => !["password", "passwordConfirm", "otp"].includes(key)));

@@ -1,12 +1,37 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { madhouseJoinReturnPath, verifiedMadhouseJoinFields } from "../lib/madhouse-join-return";
 
 const joinPage=readFileSync("app/join/[clubSlug]/page.tsx","utf8");
 const joinStyles=readFileSync("app/join/[clubSlug]/join.module.css","utf8");
 const joinForm=readFileSync("components/club-joining-form.tsx","utf8");
 const memberLink=readFileSync("app/member-hub/link/page.tsx","utf8");
 const account=readFileSync("app/account/page.tsx","utf8");
+const publicJoin=readFileSync("components/madhouse-public-join.tsx","utf8");
+
+test("OAuth return preserves selected membership and transformation context",()=>{
+  const returned=new URL(madhouseJoinReturnPath("couples-product",true),"https://app.r12.live");
+  assert.equal(returned.origin,"https://app.r12.live");
+  assert.equal(returned.pathname,"/join/madhouse-gym");
+  assert.equal(returned.searchParams.get("product"),"couples-product");
+  assert.equal(returned.searchParams.get("programme"),"transformation-2027");
+  assert.match(publicJoin,/madhouseJoinReturnPath\(selectedProductId, programmeContinuation\)/);
+});
+
+test("verified account resumes selected membership at details and rejects another email's saved identity",()=>{
+  const fields=verifiedMadhouseJoinFields(
+    {email:"james@example.test",firstName:"James",lastName:"Davy"},
+    {email:"other@example.test",firstName:"Wrong",lastName:"Person",phone:"07123456789"},
+  );
+  assert.deepEqual(fields,{email:"james@example.test",emailConfirm:"james@example.test",firstName:"James",lastName:"Davy"});
+  assert.match(publicJoin,/if \(account\)[\s\S]*setStep\(selected \? "details" : "products"\)/);
+  const sameAccount=verifiedMadhouseJoinFields(
+    {email:"james@example.test",firstName:"James",lastName:"Davy"},
+    {email:" James@Example.Test ",firstName:"Stale",lastName:"Identity",phone:"07123456789",addressLine1:"4 High Street"},
+  );
+  assert.deepEqual(sameAccount,{email:"james@example.test",emailConfirm:"james@example.test",firstName:"James",lastName:"Davy",phone:"07123456789",addressLine1:"4 High Street"});
+});
 
 test("Madhouse public join actions are explicit and keep their safe R12 return routes",()=>{
   assert.match(joinPage,/href=\{`\/account\?mode=signUp&next=\$\{encodeURIComponent\(returnTo\)\}`\}/);
