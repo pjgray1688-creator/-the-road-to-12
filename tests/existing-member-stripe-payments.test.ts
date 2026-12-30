@@ -32,6 +32,14 @@ test("existing membership obligation checkout uses only a trusted one-off amount
   assert.equal(body.has("subscription_data[metadata][membership_id]"), false);
 });
 
+test("£27 membership recovery is a one-off Franchise-routed obligation payment", () => {
+  const body = buildExistingMembershipObligationCheckoutBody({ checkoutId: "checkout-27", memberId: "member-1", membershipId: "membership-1", obligationId: "obligation-27", customerEmail: "acceptance@example.test", amountMinor: 2700, currency: "GBP", description: "Madhouse membership payment", successUrl: "https://r12.test/success", cancelUrl: "https://r12.test/cancel" });
+  assert.equal(body.get("line_items[0][price_data][unit_amount]"), "2700");
+  assert.equal(body.get("metadata[merchant_entity]"), "madhouse_franchise");
+  assert.equal(body.get("metadata[obligation_id]"), "obligation-27");
+  assert.equal(body.has("subscription_data[metadata][membership_id]"), false);
+});
+
 test("one-off checkout rejects missing amount, bad currency and invalid customer identifiers", () => {
   const base = { checkoutId: "checkout-1", memberId: "member-1", membershipId: "membership-1", obligationId: "obligation-1", amountMinor: 0, currency: "GBP", description: "Membership", successUrl: "https://r12.test/success", cancelUrl: "https://r12.test/cancel" };
   assert.throws(() => buildExistingMembershipObligationCheckoutBody(base), /obligation/);

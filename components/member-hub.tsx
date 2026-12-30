@@ -17,11 +17,13 @@ import { MemberLinkedNotice } from "@/components/member-linked-notice";
 import { memberMembershipDisplayStatus, selectMemberMembership } from "@/lib/member-membership-selection";
 import { MadhouseSeasonalGreeting } from "@/components/madhouse-seasonal-greeting";
 import { MemberNotificationNavLink } from "@/components/member-notification-centre";
+import { MemberPayNow } from "@/components/member-pay-now";
+import { listActionableRecoveryObligations, type MemberRecoveryObligation } from "@/lib/member-recovery-obligations";
 
 const money = (minor?: number, currency = "GBP") => typeof minor === "number" ? new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(minor / 100) : "Balance unavailable";
 const dayTime = (value: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 const shortDate = (value: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", dateStyle: "medium" }).format(new Date(value));
-export type MemberHubData = { organisation: Organisation; profile: ClubMemberOperationalRead; balance?: ClubBalanceAccount; sessions: ClubClassSession[]; locations?: OrganisationLocation[]; lifetimeProductIds?: string[] };
+export type MemberHubData = { organisation: Organisation; profile: ClubMemberOperationalRead; balance?: ClubBalanceAccount; sessions: ClubClassSession[]; locations?: OrganisationLocation[]; lifetimeProductIds?: string[]; recoveryObligations?: MemberRecoveryObligation[]; recoveryLoadFailed?: boolean };
 
 function Icon({ kind }: { kind: "access" | "shop" | "classes" }) {
   const common = { viewBox: "0 0 24 24", width: 24, height: 24, fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true as const };
@@ -57,6 +59,7 @@ export function MemberHub({ data, demoMode = false, loadIssue, membershipLinked 
       const upcoming = item.sessions.filter(session => session.status === "scheduled" && session.visibility !== "private" && Date.parse(session.startsAt) >= Date.now()).sort((a,b) => a.startsAt.localeCompare(b.startsAt)).slice(0,2);
       const induction = item.profile.induction;
       const membershipNeedsAttention = Boolean(displayStatus && displayStatus !== "active");
+      const recoverable = listActionableRecoveryObligations(item.recoveryObligations);
       const inductionNeedsAttention = Boolean(induction?.state.required && induction.state.state !== "complete");
       const madhouse = item.organisation.slug.toLowerCase().includes("madhouse");
       const manageHref = `/member-hub/profile?org=${orgId}`;
@@ -75,6 +78,15 @@ export function MemberHub({ data, demoMode = false, loadIssue, membershipLinked 
           {membershipNeedsAttention ? <p className={styles.warning}>Your membership needs attention. <Link href={manageHref}>Review membership</Link></p> : null}
           {inductionNeedsAttention ? <p className={styles.warning}>Your induction needs attention. <Link href={`/member-hub/access?org=${orgId}`}>Review access</Link></p> : null}
         </Surface>
+        {madhouse && item.recoveryLoadFailed ? <Surface className={styles.recoveryWarning} aria-label="Membership payment status unavailable"><strong>Membership payment status is unavailable.</strong><p>Check your membership before trying another payment.</p><Link href={manageHref}>Review membership</Link></Surface> : null}
+        {madhouse && recoverable.length ? <Surface className={styles.recoveryWarning} aria-label="Outstanding membership payment">
+          {recoverable.map(row => <div className={styles.recoveryItem} key={String(row.id)}>
+            <div><strong>{String(row.state) === "overdue" ? "Membership payment overdue" : "Membership payment needs attention"}</strong>
+              <span>{money(Number(row.amount_minor), String(row.currency ?? "GBP"))} outstanding{typeof row.next_due_at === "string" ? ` · Due ${shortDate(row.next_due_at)}` : ""}</span>
+            </div>
+            <MemberPayNow organisationId={item.organisation.id} obligationId={String(row.id)} label="Pay now / Reactivate membership" />
+          </div>)}
+        </Surface> : null}
         <Surface className={styles.classes}><div className={styles.sectionTitle}><h2>Upcoming Classes</h2><Link href={`/member-hub/classes?org=${orgId}`}>View All</Link></div>{upcoming.length ? upcoming.map(session => <div className={styles.classRow} key={session.id}><strong>{memberClassDisplayTitle(session.title, /^women\s+only$/i.test(session.title ?? "") ? "Girls and Gains" : undefined)}</strong><span>{dayTime(session.startsAt)}{session.locationId ? ` · ${venues.find(location => location.id === session.locationId)?.name ?? "Venue"}` : ""}{session.instructorName ? ` · ${session.instructorName}` : ""}</span></div>) : <p className={styles.empty}>No upcoming classes.</p>}</Surface>
         {madhouse ? <Link className={styles.glow} href={`/member-hub/glow-zone?org=${orgId}`}><Image src="/r12-app-assets/glow-zone-brand.png" width={44} height={44} alt=""/><span><strong>Glow Zone</strong><small>Carlton</small></span><b aria-hidden="true">›</b></Link> : null}
         <nav className={styles.more} aria-label="More member actions"><Link href={`/member-hub/schedule?org=${orgId}`}><span>My Bookings</span><b aria-hidden="true">›</b></Link><Link href={`/member-hub/orders?org=${orgId}`}><span>Order History</span><b aria-hidden="true">›</b></Link><Link href={`/member-hub/attendance?org=${orgId}`}><span>Attendance Leaderboard</span><b aria-hidden="true">›</b></Link></nav>

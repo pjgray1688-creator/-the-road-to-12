@@ -10,6 +10,7 @@ import { uniqueMembershipOrganisationRows } from "@/lib/member-hub-view";
 import { applyCanonicalMembershipLifecycle } from "@/lib/club-member-directory";
 import { mergeCanonicalMemberAccess } from "@/lib/member-membership-selection";
 import { MemberLinkedNotice } from "@/components/member-linked-notice";
+import { listActionableRecoveryObligations } from "@/lib/member-recovery-obligations";
 
 export default async function MemberHubPage({ searchParams }: { searchParams?: Promise<{ membershipLinked?: string; membershipLinkIssue?: string }> }) {
   const params = await searchParams;
@@ -40,13 +41,17 @@ export default async function MemberHubPage({ searchParams }: { searchParams?: P
       const profile = !projectionResult.error && projection.customer_id === loadedProfile.customer?.id && typeof projection.access_allowed === "boolean"
         ? { ...loadedProfile, memberships: applyCanonicalMembershipLifecycle(loadedProfile.memberships, projection as { membership_id?: unknown; membership_lifecycle_status?: unknown }), access: mergeCanonicalMemberAccess(loadedProfile.access, { state: projection.access_allowed ? "active" as const : projection.state === "needs_attention" ? "needs_attention" as const : "unavailable" as const, ...(typeof projection.reason === "string" ? { reason: projection.reason } : {}), ...(typeof projection.membership_id === "string" ? { membershipId: projection.membership_id } : {}), ...(typeof projection.valid_until === "string" ? { validUntil: projection.valid_until } : {}) }) }
         : loadedProfile;
-      const [balance, sessions, products, locations] = await Promise.all([
+      const [balance, sessions, products, locations, recoveryResult] = await Promise.all([
         profile.customer ? repository.getBalanceAccountForCustomer(organisation.id, profile.customer.id) : undefined,
         repository.listClassSessions(organisation.id),
         repository.listProducts(organisation.id, true),
         repository.listLocations(organisation.id),
+        organisation.slug === "madhouse-gym"
+          ? supabase.rpc("club_list_my_madhouse_recovery_obligations", { p_organisation_id: organisation.id })
+          : Promise.resolve({ data: [], error: null }),
       ]);
-      return { data: { organisation, profile, balance, sessions, locations, lifetimeProductIds: products.filter(product => product.isLifetime).map(product => product.id) } };
+      const recoveryObligations = recoveryResult.error ? undefined : listActionableRecoveryObligations(recoveryResult.data);
+      return { data: { organisation, profile, balance, sessions, locations, lifetimeProductIds: products.filter(product => product.isLifetime).map(product => product.id), recoveryObligations, recoveryLoadFailed: Boolean(recoveryResult.error) } };
     } catch (reason) {
       const failure = safeLoadFailureFields(reason);
       console.error("[member-hub] organisation workspace load failed", failure);
