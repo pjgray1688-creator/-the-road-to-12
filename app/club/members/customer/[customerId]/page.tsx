@@ -48,7 +48,7 @@ export default async function ClubCustomerProfilePage({ params, searchParams }: 
     ? (projectionResult.data as Array<{ customer_id?: string; membership_id?: string; membership_lifecycle_status?: string }>).find(row => row.customer_id === customer.id)
     : undefined;
   const memberships = customerMemberships.map(item => ({ id: item.id, productId: products.find(product => product.name === item.product_name)?.id ?? "", productName: item.product_name,
-    status: projection?.membership_id === item.id && projection.membership_lifecycle_status ? projection.membership_lifecycle_status : item.status,
+    status: projection?.membership_id === item.id && projection.membership_lifecycle_status && projection.membership_lifecycle_status !== "lifetime" ? projection.membership_lifecycle_status : item.status,
     startsAt: item.starts_at, ...(item.ends_at ? { endsAt: item.ends_at } : {}), source: "migration", holderUserIds: customer.userId ? [customer.userId] : [] }));
   const current = selectMembershipForManagement(memberships);
   const activeMembership = current?.status === "active" ? current : undefined;
