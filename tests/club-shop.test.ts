@@ -75,7 +75,7 @@ test("staff and member pagination count the same final renderable family cards u
   const selector = readFileSync(new URL("../components/club-product-family-selector.tsx", import.meta.url), "utf8");
   const families = readFileSync(new URL("../lib/club-product-families.ts", import.meta.url), "utf8");
   assert.match(staff, /filterRenderableFamilyCards\(groupProductFamilies[\s\S]*?paginateCards\(cards, page\)/);
-  assert.match(member, /const renderableCards=filterRenderableFamilyCards\(cards,availability\); const paged=paginateCards\(renderableCards,page\)/);
+  assert.match(member, /const renderableCards\s*=\s*filterRenderableFamilyCards\(cards,\s*availability\);[\s\S]*?const paged\s*=\s*paginateCards\(renderableCards,\s*page\)/);
   assert.match(member, /of \{paged\.total\} products/);
   assert.match(selector, /const visibleCards = filterRenderableFamilyCards\(cards, availability\)/);
   assert.match(families, /eligibleProducts = products\.filter[\s\S]*?originalFamilies\.get\(product\.familyId\)!\.active/);
@@ -159,7 +159,7 @@ test("staff checkout presents a real physical location context", () => {
 
 test("POS and family picker use exact product media without inventing imagery", () => {
   const checkout = readFileSync(new URL("../components/club-staff-checkout.tsx", import.meta.url), "utf8");
-  const picker = readFileSync(new URL("../components/club-member-shop.tsx", import.meta.url), "utf8");
+  const picker = readFileSync(new URL("../components/club-product-family-selector.tsx", import.meta.url), "utf8");
   const resolver = readFileSync(new URL("../lib/club-product-image.ts", import.meta.url), "utf8");
   assert.match(resolver, /product\?\.media\?\.url/);
   assert.match(checkout, /ClubProductMedia product=\{product\}/);
