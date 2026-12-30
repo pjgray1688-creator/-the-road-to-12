@@ -1,13 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { paymentSetupEmailLabel } from "../lib/club-payment-setup-status";
 
-const setupSql = readFileSync("supabase/migrations/2027-04-46-madhouse-member-recurring-stripe-setup.sql", "utf8");
-const scheduleSql = readFileSync("supabase/migrations/2027-04-48-madhouse-counter-sale-recurring-schedules.sql", "utf8");
-const queueSql = readFileSync("supabase/migrations/2027-04-49-madhouse-recurring-payment-setup-queue.sql", "utf8");
-const bacsSql = readFileSync("supabase/migrations/2027-04-50-madhouse-bank-transfer-confirmation-constraint.sql", "utf8");
-const lifetimeSql = readFileSync("supabase/migrations/2027-04-51-madhouse-golden-ticket-counter-sale.sql", "utf8");
+const setupSql = readFileSync("supabase/migrations/2027-04-47-madhouse-member-recurring-stripe-setup.sql", "utf8");
+const scheduleSql = readFileSync("supabase/migrations/2027-04-49-madhouse-counter-sale-recurring-schedules.sql", "utf8");
+const queueSql = readFileSync("supabase/migrations/2027-04-50-madhouse-recurring-payment-setup-queue.sql", "utf8");
+const bacsSql = readFileSync("supabase/migrations/2027-04-51-madhouse-bank-transfer-confirmation-constraint.sql", "utf8");
+const lifetimeSql = readFileSync("supabase/migrations/2027-04-52-madhouse-golden-ticket-counter-sale.sql", "utf8");
+const emailStatusSql = readFileSync("supabase/migrations/2027-04-53-madhouse-payment-setup-email-status.sql", "utf8");
 const memberControl = readFileSync("components/member-stripe-payment-method.tsx", "utf8");
+const staffSetupControl = readFileSync("components/club-existing-member-stripe-payments.tsx", "utf8");
 const clubAction = readFileSync("app/club/members/actions.ts", "utf8");
 
 test("member card setup is a future authorization and repeated authorized flow does not stage another checkout", () => {
@@ -44,4 +47,27 @@ test("Golden Ticket counter sale records an authoritative receipt and never crea
   assert.match(lifetimeSql, /'recurring_collection_created',false/);
   assert.match(lifetimeSql, /'provider_transaction_fabricated',false/);
   assert.match(clubAction, /club_record_madhouse_golden_ticket_counter_sale/);
+});
+
+test("setup email status is shown from the durable outbox without claiming delivery", () => {
+  assert.match(emailStatusSql, /left join lateral\(select n\.state,n\.sent_at,n\.last_attempt_at,n\.attempts,n\.failure_message/);
+  assert.match(emailStatusSql, /related_type='club_existing_member_payment_flow'/);
+  assert.match(staffSetupControl, /email_delivery_state/);
+  assert.equal(paymentSetupEmailLabel("pending"), "Queued");
+  assert.equal(paymentSetupEmailLabel("processing"), "Sending");
+  assert.equal(paymentSetupEmailLabel("sent"), "Sent");
+  assert.equal(paymentSetupEmailLabel("failed"), "Failed · staff review needed");
+  assert.equal(paymentSetupEmailLabel(null), "Not emailed");
+  assert.doesNotMatch(paymentSetupEmailLabel("sent"), /delivered/i);
+});
+
+test("staff shared contract workflow remains separate from online couples checkout and preserves existing payment arrangements", () => {
+  const onboarding = readFileSync("components/club-member-onboarding.tsx", "utf8");
+  const publicJoin = readFileSync("components/madhouse-public-join.tsx", "utf8");
+  const sharedSql = readFileSync("supabase/migrations/2026-12-21-02-club-shared-membership-creation-and-conversion.sql", "utf8");
+  assert.match(onboarding, /createSharedMembershipAction/);
+  assert.match(onboarding, /Couples Membership/);
+  assert.match(publicJoin, /Couples Membership/);
+  assert.match(sharedSql, /provider_arrangement_created',false/);
+  assert.match(sharedSql, /external_collection_changed',false/);
 });

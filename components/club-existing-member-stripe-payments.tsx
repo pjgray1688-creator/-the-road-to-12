@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { activateExistingMemberStripeRecurringAction, createExistingMemberCardSetupAction, createExistingMemberObligationPaymentLinkAction, emailExistingMemberStripeSetupAction, replaceExistingMemberStripePaymentMethodAction } from "@/app/club/members/stripe-payments/actions";
+import { paymentSetupEmailLabel } from "@/lib/club-payment-setup-status";
 import styles from "@/components/club-member-management.module.css";
 
 type Obligation = { id: string; membership_id?: string; amount_minor: number; currency: string; state: string; next_due_at: string };
@@ -10,7 +11,8 @@ export type ExistingMemberStripeFlow = {
   id: string; membership_id: string; state: string; action_kind: string; amount_minor: number; currency: string;
   frequency: string; next_due_at: string; checkout_url?: string | null; payment_method_type?: string | null;
   card_brand?: string | null; card_last4?: string | null; card_exp_month?: number | null; card_exp_year?: number | null;
-  created_at?: string; updated_at?: string;
+  email_delivery_state?: string | null; email_sent_at?: string | null; email_last_attempt_at?: string | null;
+  email_attempts?: number | null; email_failure_message?: string | null; created_at?: string; updated_at?: string;
 };
 export type ExistingMemberBillingArrangement = {
   amount_minor?: number; currency?: string; frequency?: string; next_due_at?: string; state?: string;
@@ -37,6 +39,7 @@ export function ClubExistingMemberStripePayments({ organisationId, customerId, m
   const currentFlow = flows.find(flow => ["active", "subscription_pending"].includes(flow.state));
   const latestAuthorized = flows.find(flow => flow.state === "method_authorized");
   const pendingFlow = flows.find(flow => flow.state === "pending");
+  const lastSetupEmail = flows.find(flow => flow.email_delivery_state);
   const hasTerms = Number.isSafeInteger(arrangement?.amount_minor) && Number(arrangement?.amount_minor) > 0 && Boolean(arrangement?.currency && arrangement.frequency && arrangement.next_due_at);
   const r12StripeActive = arrangement?.provider_type === "stripe" && arrangement.stripe_merchant_entity === "madhouse_franchise"
     && arrangement.provider_authority_state === "active" && arrangement.collection_status === "ready"
@@ -90,6 +93,7 @@ export function ClubExistingMemberStripePayments({ organisationId, customerId, m
         <a href={displayedLink.url} target="_blank" rel="noreferrer">Open Stripe authorisation</a>
         <div className={styles.actions}><button className="secondary" type="button" onClick={() => { void navigator.clipboard?.writeText(displayedLink.url).then(() => setMessage("The complete secure Stripe link was copied. Share it only with the member."), () => setMessage("Copy failed. Open the Stripe page and use its address bar to share the link securely.")); }}>Copy secure link</button><button className="secondary" type="button" onClick={() => void shareLink(displayedLink.url)}>Share with member</button><button className="secondary" type="button" disabled={pending} onClick={() => run(() => emailExistingMemberStripeSetupAction({ organisationId, flowId: displayedLink.flowId }))}>Email link</button></div>
       </div> : null}
+      {lastSetupEmail ? <p role={lastSetupEmail.email_delivery_state === "failed" ? "alert" : "status"} className="muted">Setup email: {paymentSetupEmailLabel(lastSetupEmail.email_delivery_state)}{lastSetupEmail.email_sent_at ? ` · ${date(lastSetupEmail.email_sent_at)}` : ""}{lastSetupEmail.email_delivery_state === "failed" ? " · Retry only after checking the member’s address and payment flow." : ""}</p> : null}
       {pendingFlow && !displayedLink ? <p role="status" className="muted">{flowLabel(pendingFlow.state)}. The member profile will update automatically when Stripe confirms the card.</p> : null}
       {flows.filter(flow => ["expired", "failed"].includes(flow.state)).slice(0, 2).map(flow => <p key={flow.id} className="muted">{flowLabel(flow.state)}. Create a fresh link to retry; previous authorisation links cannot be reused.</p>)}
       {latestAuthorized ? <div className={styles.handoverActions}>

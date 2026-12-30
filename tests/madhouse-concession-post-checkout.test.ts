@@ -6,7 +6,7 @@ const join = readFileSync("components/madhouse-public-join.tsx", "utf8");
 const catalogue = readFileSync("lib/madhouse-catalogue.ts", "utf8");
 const profile = readFileSync("components/club-member-profile-layout.tsx", "utf8");
 const productionSql = readFileSync("supabase/deployment/2027-01-24-production-catalogue-compatibility.sql", "utf8");
-const readinessSql = readFileSync("supabase/migrations/2027-04-47-madhouse-concession-post-join-verification-and-owner-access.sql", "utf8");
+const readinessSql = readFileSync("supabase/migrations/2027-04-48-madhouse-concession-post-join-verification-and-owner-access.sql", "utf8");
 
 test("Madhouse concession joining uses the normal online Continue flow and explains in-gym verification", () => {
   assert.doesNotMatch(join, /concessionReview/);
