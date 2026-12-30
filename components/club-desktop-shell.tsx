@@ -124,6 +124,7 @@ export function ClubDesktopShell({ contexts, locationsByOrganisation, identityCo
       { label: "Overview", href: `/club${q}`, icon: "overview", match: (path: string) => path === "/club" },
       ...(access.members ? [{ label: "Members", href: `/club/members${q}`, icon: "members", match: (path: string) => (path.startsWith("/club/members") && !path.startsWith("/club/members/import")) || path.startsWith("/club/join") }] : []),
       { label: "Classes & PT", href: `/club/classes${q}`, icon: "classes", match: (path: string) => path.startsWith("/club/classes") && !path.startsWith("/club/classes/setup") },
+      ...(access.memberMessages && selected.organisation.slug === "madhouse-gym" ? [{ label: "Communications", href: `/club/members/messages${q}`, icon: "members", match: (path: string) => path.startsWith("/club/members/messages") }] : []),
       { label: "Shop & Stock", href: `/club/shop${q}&view=sell`, icon: "shop", match: (path: string) => path.startsWith("/club/shop") && !path.startsWith("/club/shop/supplier-catalogue") && searchParams.get("view") !== "cash-review" && searchParams.get("till") !== "close" },
       { label: "Staff Operations", href: `/club/staff-operations${q}`, icon: "operations", match: (path: string) => path.startsWith("/club/staff-operations") || path.startsWith("/club/checks") || path.startsWith("/club/work") || path.startsWith("/club/schedule") || path.startsWith("/club/induction") },
       ...(access.glowZone ? [{ label: "Glow Zone", href: `/club/sunbeds${q}`, icon: "operations", match: (path: string) => path.startsWith("/club/sunbeds") && searchParams.get("view") !== "management" }] : []),
@@ -153,7 +154,6 @@ export function ClubDesktopShell({ contexts, locationsByOrganisation, identityCo
     ] },
     { label: "Membership Administration", items: [
       ...(access.memberships ? [{ label: "Membership administration", href: `/club/memberships${q}`, icon: "members", match: (path: string) => path.startsWith("/club/memberships") }] : []),
-      ...(access.memberMessages && selected.organisation.slug === "madhouse-gym" ? [{ label: "Message members", href: `/club/members/messages${q}`, icon: "members", match: (path: string) => path.startsWith("/club/members/messages") }] : []),
       ...(access.memberImports && selected.organisation.slug !== "madhouse-gym" ? [{ label: "Member imports", href: `/club/members/import${q}`, icon: "members", match: (path: string) => path.startsWith("/club/members/import") }] : []),
     ] },
     { label: "Shop Administration", items: [
@@ -236,7 +236,7 @@ export function ClubDesktopShell({ contexts, locationsByOrganisation, identityCo
     ...(access.induction ? [{ label: "Inductions", href: `/club/induction${q}`, icon: "operations", match: (path: string) => path.startsWith("/club/induction") }] : []),
   ];
   const mobileNavigation = [
-    ...links.filter(item => ["Overview", "Members", "Classes & PT", "Shop & Stock", "Staff Operations"].includes(item.label)),
+    ...links.filter(item => ["Overview", "Members", "Classes & PT", "Communications", "Shop & Stock", "Staff Operations"].includes(item.label)),
   ];
   const isGroupOpen = (name: string, routeActive: boolean) => routeActive || expandedGroups[name] === true;
 

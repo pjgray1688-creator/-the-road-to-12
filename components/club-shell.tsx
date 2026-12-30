@@ -6,7 +6,7 @@ import { useState } from "react";
 import type { ClubRole, Organisation } from "@/lib/club";
 import styles from "./club-shell.module.css";
 
-type NavigationAccess = { members: boolean; payments: boolean; management?: boolean; finance?: boolean; memberships?: boolean; programmes?: boolean; coachDiary?: boolean; promotions?: boolean; suppliers?: boolean; staff?: boolean; venues?: boolean; reports?: boolean; services?: boolean };
+type NavigationAccess = { members: boolean; payments: boolean; paymentSetup?: boolean; memberMessages?: boolean; management?: boolean; finance?: boolean; memberships?: boolean; programmes?: boolean; coachDiary?: boolean; promotions?: boolean; suppliers?: boolean; staff?: boolean; venues?: boolean; reports?: boolean; services?: boolean };
 type ClubContextOption = { organisation: Organisation; role: ClubRole; navigation?: NavigationAccess };
 type NavigationGroup = "Overview" | "Members" | "Shop" | "Classes & PT" | "Daily Operations" | "Management";
 type NavigationLink = { label: string; href: string; group: NavigationGroup };
@@ -54,6 +54,8 @@ export function ClubSectionNav({ organisation, role, contexts = [], locations = 
   const secondaryByGroup: Partial<Record<NavigationGroup, NavigationLink[]>> = operational ? {
     Members: membersAllowed ? [
       { label: "Member directory", href: `/club/members${query()}`, group: "Members" },
+      ...(navigation?.memberMessages ? [{ label: "Communications", href: `/club/members/messages${query()}`, group: "Members" as const }] : []),
+      ...(organisation.slug === "madhouse-gym" && ["owner", "gym_admin"].includes(role) ? [{ label: "Concession eligibility", href: `/club/members/concession-eligibility${query()}`, group: "Members" as const }] : []),
     ] : [],
     "Classes & PT": [
       { label: "Classes", href: `/club/classes${query()}`, group: "Classes & PT" },
@@ -69,6 +71,7 @@ export function ClubSectionNav({ organisation, role, contexts = [], locations = 
     ],
     Management: managementAllowed ? [
       { label: "Finance & Payments", href: `/club/more${query()}&section=finance`, group: "Management" },
+      ...(navigation?.paymentSetup ? [{ label: "Recurring payment setup", href: `/club/payments/setup${query()}`, group: "Management" as const }] : []),
       { label: "Staff & Rota", href: `/club/more${query()}&section=staff`, group: "Management" },
       { label: "Membership Administration", href: `/club/more${query()}&section=membership`, group: "Management" },
       { label: "Shop Administration", href: `/club/more${query()}&section=shop`, group: "Management" },

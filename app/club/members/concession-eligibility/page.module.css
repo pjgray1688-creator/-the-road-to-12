@@ -1,0 +1,8 @@
+.filters { display:flex; flex-wrap:wrap; gap:.5rem; margin:0 0 1rem; }
+.tableWrap { overflow-x:auto; }
+.table { width:100%; border-collapse:collapse; min-width:760px; }
+.table th,.table td { padding:.75rem .65rem; text-align:left; vertical-align:top; border-bottom:1px solid var(--border,#dedee6); }
+.table th { color:var(--muted,#666); font-size:.78rem; font-weight:650; }
+.table td small { display:block; margin-top:.2rem; color:var(--muted,#666); }
+.table td:last-child { min-width:250px; }
+@media(max-width:760px) { .table { min-width:680px; } }

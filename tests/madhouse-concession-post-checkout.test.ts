@@ -6,6 +6,7 @@ const join = readFileSync("components/madhouse-public-join.tsx", "utf8");
 const catalogue = readFileSync("lib/madhouse-catalogue.ts", "utf8");
 const profile = readFileSync("components/club-member-profile-layout.tsx", "utf8");
 const productionSql = readFileSync("supabase/deployment/2027-01-24-production-catalogue-compatibility.sql", "utf8");
+const readinessSql = readFileSync("supabase/migrations/2027-04-48-madhouse-concession-post-join-verification-and-owner-access.sql", "utf8");
 
 test("Madhouse concession joining uses the normal online Continue flow and explains in-gym verification", () => {
   assert.doesNotMatch(join, /concessionReview/);
@@ -16,9 +17,12 @@ test("Madhouse concession joining uses the normal online Continue flow and expla
   assert.match(catalogue, /"Concession Monthly": \{[^\n]*eligibilityVerificationRequired: true/);
 });
 
-test("authorised staff can verify concession eligibility from an activated Madhouse member profile", () => {
-  assert.match(profile, /joinState\.product_name === "Concession Monthly" && organisationSlug === "madhouse-gym" && canManageHousehold/);
+test("authorised membership managers can verify a new concession member after activation", () => {
+  assert.match(profile, /joinState\.product_name === "Concession Monthly" && organisationSlug === "madhouse-gym" && canManageMemberships/);
   assert.match(profile, /<ClubMembershipEligibility organisationId=\{organisationId\} joinRequestId=\{joinState\.id\}/);
+  assert.match(readinessSql, /club_list_madhouse_pending_concession_verifications/);
+  assert.match(readinessSql, /r\.status not in \('active','completed'\)/);
+  assert.match(readinessSql, /rule\.catalogue_code='madhouse\.membership\.discount\.v1'/);
 });
 
 test("production SQL preserves concession post-join verification with explicit rejection and cross-organisation safeguards", () => {
