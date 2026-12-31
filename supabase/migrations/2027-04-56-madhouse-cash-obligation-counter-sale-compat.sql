@@ -138,6 +138,24 @@ begin
   select * into o from public.club_membership_billing_obligations
   where id=p_obligation_id and organisation_id=p_organisation_id;
   if not found then raise exception 'Membership billing period was not found' using errcode='P0002'; end if;
+  -- Preserve the receipt idempotency contract before validating a replay's
+  -- supplied coverage date. Reusing a key with different evidence is a
+  -- conflict (23505), while a new key with an incorrect date remains 22023.
+  select * into pay from public.club_membership_billing_payments
+  where organisation_id=p_organisation_id and provider_event_key=p_idempotency_key for update;
+  if found and (pay.obligation_id is distinct from p_obligation_id
+    or pay.amount_minor is distinct from p_amount_minor or pay.currency is distinct from p_currency) then
+    raise exception 'This cash receipt key is already attached to a different payment' using errcode='23505';
+  end if;
+  if found and pay.receipt_date is not null and (
+    pay.receipt_date is distinct from p_receipt_date
+    or pay.billing_period_start is distinct from p_billing_period_start
+    or pay.billing_period_end is distinct from p_billing_period_end
+    or pay.paid_through_date is distinct from p_paid_through_date
+    or pay.verification_note is distinct from note_value
+  ) then
+    raise exception 'This cash receipt was already recorded with different evidence' using errcode='23505';
+  end if;
   select * into a from public.club_membership_billing_arrangements
   where id=o.arrangement_id and organisation_id=o.organisation_id;
   if not found or (a.payment_method_family<>'cash' and a.provider_type<>'cash') or o.frequency<>a.frequency
@@ -163,9 +181,9 @@ begin
     raise exception 'This cash receipt key is already attached to a different payment' using errcode='23505';
   end if;
   if pay.receipt_date is not null and (
-    pay.receipt_date<>p_receipt_date or pay.billing_period_start<>p_billing_period_start
-    or pay.billing_period_end<>p_billing_period_end or pay.paid_through_date<>p_paid_through_date
-    or pay.verification_note<>note_value
+    pay.receipt_date is distinct from p_receipt_date or pay.billing_period_start is distinct from p_billing_period_start
+    or pay.billing_period_end is distinct from p_billing_period_end or pay.paid_through_date is distinct from p_paid_through_date
+    or pay.verification_note is distinct from note_value
   ) then raise exception 'This cash receipt was already recorded with different evidence' using errcode='23505'; end if;
   first_record:=pay.receipt_date is null;
   update public.club_membership_billing_payments set receipt_date=p_receipt_date,
@@ -202,11 +220,22 @@ create or replace function public.club_record_verified_membership_cash_payment(
 ) returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 declare o public.club_membership_billing_obligations%rowtype;
   a public.club_membership_billing_arrangements%rowtype;
+  pay public.club_membership_billing_payments%rowtype;
   period_start date; period_end date; next_boundary timestamptz;
 begin
   if auth.uid() is null or not public.club_capability_allowed(p_organisation_id,auth.uid(),'payments.record_cash') then
     raise exception 'Membership cash payment is not permitted' using errcode='42501';
   end if;
+  select * into pay from public.club_membership_billing_payments
+  where organisation_id=p_organisation_id and provider_event_key=p_idempotency_key for update;
+  if found and (pay.obligation_id is distinct from p_obligation_id
+    or pay.amount_minor is distinct from p_amount_minor or pay.currency is distinct from p_currency) then
+    raise exception 'This cash receipt key is already attached to a different payment' using errcode='23505';
+  end if;
+  if found and pay.receipt_date is not null and (
+    pay.receipt_date is distinct from p_receipt_date or pay.paid_through_date is distinct from p_paid_through_date
+    or pay.verification_note is distinct from nullif(btrim(p_verification_note),'')
+  ) then raise exception 'This cash receipt was already recorded with different evidence' using errcode='23505'; end if;
   select * into o from public.club_membership_billing_obligations
   where id=p_obligation_id and organisation_id=p_organisation_id for share;
   if not found then raise exception 'Membership billing period was not found' using errcode='P0002'; end if;
@@ -222,12 +251,9 @@ begin
   period_start:=(coalesce(o.coverage_start_at,o.next_due_at) at time zone 'UTC')::date;
   if next_boundary is null then raise exception 'The billing period boundary cannot be verified' using errcode='22023'; end if;
   period_end:=(next_boundary at time zone 'UTC')::date-1;
-  if p_paid_through_date<>period_end then
-    raise exception 'Paid-through date must match the verified obligation coverage period' using errcode='22023';
-  end if;
   return public.club_record_verified_membership_cash_payment(
     p_organisation_id,p_obligation_id,p_location_id,p_amount_minor,p_currency,p_idempotency_key,
-    p_receipt_date,period_start,period_end,period_end,p_verification_note);
+    p_receipt_date,period_start,period_end,p_paid_through_date,p_verification_note);
 end; $$;
 
 revoke all on function public.club_record_verified_membership_cash_payment(uuid,uuid,uuid,integer,text,text,date,date,text) from public,anon;

@@ -33,6 +33,8 @@ test("04-56 installs the missing payment evidence schema and both verified cash 
   assert.match(migration,/to_regprocedure\('public\.club_record_verified_membership_cash_payment\(uuid,uuid,uuid,integer,text,text,date,date,text\)'\) is not null/);
   assert.doesNotMatch(migration,/to_regprocedure\('public\.club_record_verified_membership_cash_payment\(uuid,uuid,uuid,integer,text,text,date,date,date,date,text\)'\) is null/);
   assert.match(migration,/p_paid_through_date<>expected_end/);
+  assert.ok(migration.indexOf("raise exception 'This cash receipt was already recorded with different evidence' using errcode='23505'") < migration.indexOf("if p_paid_through_date<>expected_end"));
+  assert.match(migration,/pay\.paid_through_date is distinct from p_paid_through_date/);
   assert.match(migration,/Cash payment evidence columns were not installed with the required types/);
 });
 
