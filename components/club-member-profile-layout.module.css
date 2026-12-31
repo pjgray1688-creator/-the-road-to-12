@@ -418,4 +418,5 @@
 .household>div { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 0; border-top:1px solid #eee8f2; }
 .household a { color:#563277; font-size:12px; font-weight:750; }
 .household span { color:#746a7d; font-size:10px; text-align:right; }
+.membershipSale { grid-column:1/-1; gap:8px; }
 @media(max-width:760px) { .summaryFacts { grid-template-columns:repeat(2,minmax(0,1fr)); } .profileTabs { top:0; } }

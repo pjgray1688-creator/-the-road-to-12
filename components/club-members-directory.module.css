@@ -61,6 +61,7 @@
 .onboardingForm,.assignmentForm { display: grid; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid #e1dce6; }
 .onboardingForm label,.assignmentForm label { display: grid; gap: 6px; color: #554d5d; font-size: 12px; font-weight: 700; }
 .onboardingForm input,.onboardingForm select,.assignmentForm input,.assignmentForm select { margin: 0; }
+.selectedCustomer { margin: 0; padding: 10px 12px; border: 1px solid #e6deeb; border-radius: 9px; background: #fcfaff; color: #51445d; font-size: 12px; }
 .hint { color: #77707f; font-size: 12px; line-height: 1.4; }
 .dateGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .holders { display: grid; gap: 8px; padding: 10px; border: 1px solid #ded9e4; border-radius: 9px; }
