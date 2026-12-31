@@ -46,7 +46,8 @@ test("Club payment queue is server-authorized, venue-scoped, and opens profile s
   assert.match(queueSql, /count\(distinct coalesce\(holder\.customer_id::text,holder\.user_id::text\)\)/);
   assert.doesNotMatch(queueSql, /membership\.customer_id/);
   assert.match(queueSql, /join public\.club_products product[\s\S]*product\.billing='recurring'/);
-  assert.match(readFileSync("app/club/payments/setup/page.tsx", "utf8"), /Open member/);
+  assert.match(readFileSync("app/club/payments/setup/page.tsx", "utf8"), /ClubPaymentSetupQueue/);
+  assert.match(readFileSync("components/club-payment-setup-queue.tsx", "utf8"), /Open member/);
 });
 
 test("BACS confirmation can attach the verified new membership without allowing provisional BACS access", () => {
