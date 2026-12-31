@@ -147,7 +147,7 @@ begin
   result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010',obligation_id,'40000000-0000-4000-8000-000000000011',2500,'GBP','cash-early-jan',date '2024-01-30',period_end,'Synthetic early cash receipt');
   if result->'payment'->>'provider_event_key'<>'cash-early-jan' then raise exception 'Legacy verified cash signature did not return the existing idempotent payment'; end if;
   begin
-    perform public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010',obligation_id,'40000000-0000-4000-8000-000000000011',2500,'GBP','cash-early-jan',date '2024-01-30',period_end-1,'Incorrect paid-through date');
+    perform public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010',obligation_id,'40000000-0000-4000-8000-000000000011',2500,'GBP','cash-bad-date',date '2024-01-30',period_end-1,'Incorrect paid-through date');
     raise exception 'Verified cash settlement accepted a paid-through date outside the obligation';
   exception when invalid_parameter_value then null; end;
   if not exists(select 1 from jsonb_array_elements(public.club_list_customer_billing('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000022')) item(value)
