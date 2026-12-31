@@ -187,6 +187,49 @@ begin
  ))<>3 then raise exception 'Early, on-time and late receipts did not settle exactly three scheduled periods'; end if;
 end $$;
 
+-- Payer updates are contract changes only: a covered new payer may take over
+-- when there is no outstanding payment or provider identity transfer. Existing
+-- arranged periods are blocked and remain linked to their original payer.
+insert into public.club_memberships(id,organisation_id,product_id,status,starts_at,source,assignment_idempotency_key) values
+ ('40000000-0000-4000-8000-000000000074','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000030','active',now()-interval '20 days','payer_change_fixture','payer-change-membership');
+insert into public.club_membership_holders(id,membership_id,organisation_id,user_id,coverage_role) values
+ ('40000000-0000-4000-8000-000000000075','40000000-0000-4000-8000-000000000074','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000004','adult'),
+ ('40000000-0000-4000-8000-000000000076','40000000-0000-4000-8000-000000000074','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000005','adult');
+insert into public.club_membership_shared_contracts(membership_id,organisation_id,arrangement_kind,responsible_payer_customer_id,
+  paid_through_date,agreed_amount_minor,currency,frequency,billing_state,terms_set_by,terms_set_at)
+values('40000000-0000-4000-8000-000000000074','40000000-0000-4000-8000-000000000010','couple',
+  '40000000-0000-4000-8000-000000000022',(now() at time zone 'Europe/London')::date+10,5000,'GBP','monthly','40000000-0000-4000-8000-000000000001',now()),
+ ('40000000-0000-4000-8000-000000000040','40000000-0000-4000-8000-000000000010','couple',
+  '40000000-0000-4000-8000-000000000020',(now() at time zone 'Europe/London')::date+10,5000,'GBP','monthly','40000000-0000-4000-8000-000000000001',now());
+select set_config('request.jwt.claim.sub','40000000-0000-4000-8000-000000000001',true);
+select set_config('request.jwt.claim.role','authenticated',true);
+set local role authenticated;
+do $$
+declare result jsonb;
+begin
+  result:=public.club_change_shared_membership_responsible_payer('40000000-0000-4000-8000-000000000010',
+    '40000000-0000-4000-8000-000000000074','40000000-0000-4000-8000-000000000023','Verified payer change to the other covered adult');
+  if result->>'payer_customer_id'<>'40000000-0000-4000-8000-000000000023'
+    or result->>'provider_arrangement_changed'<>'false' then raise exception 'Verified household payer change did not update the shared contract only'; end if;
+  if (select responsible_payer_customer_id from public.club_membership_shared_contracts where membership_id='40000000-0000-4000-8000-000000000074')<>'40000000-0000-4000-8000-000000000023'
+    or exists(select 1 from public.club_membership_billing_arrangements where membership_id='40000000-0000-4000-8000-000000000074') then raise exception 'Payer change altered or created a provider arrangement'; end if;
+  begin
+    perform public.club_change_shared_membership_responsible_payer('40000000-0000-4000-8000-000000000010',
+      '40000000-0000-4000-8000-000000000074','40000000-0000-4000-8000-000000000024','Attempt to assign a non-holder as payer');
+    raise exception 'A person outside the household was accepted as payer';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.club_change_shared_membership_responsible_payer('40000000-0000-4000-8000-000000000010',
+      '40000000-0000-4000-8000-000000000040','40000000-0000-4000-8000-000000000021','Outstanding provider period must block payer transfer');
+    raise exception 'Payer changed while a payment period remained due';
+  exception when sqlstate '55000' then null; end;
+  if (select responsible_payer_customer_id from public.club_membership_shared_contracts where membership_id='40000000-0000-4000-8000-000000000040')<>'40000000-0000-4000-8000-000000000020'
+    or (select customer_id from public.club_membership_billing_obligations where id='40000000-0000-4000-8000-000000000061')<>'40000000-0000-4000-8000-000000000022' then raise exception 'Blocked payer change modified shared contract or obligation history'; end if;
+end $$;
+reset role;
+select set_config('request.jwt.claim.sub','',true);
+select set_config('request.jwt.claim.role','',true);
+
 -- Distinct payer membership and a holder with no email do not merge people.
 insert into public.club_memberships(id,organisation_id,product_id,status,starts_at,source,assignment_idempotency_key) values
  ('40000000-0000-4000-8000-000000000044','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000031','active',now()-interval '10 days','missing_email_fixture','missing-email-member');

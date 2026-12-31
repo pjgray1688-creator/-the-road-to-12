@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { searchMembershipHouseholdCandidatesAction, setMembershipHouseholdMemberAction, updateMembershipHouseholdRoleAction } from "@/app/club/members/actions";
+import { changeSharedMembershipResponsiblePayerAction, searchMembershipHouseholdCandidatesAction, setMembershipHouseholdMemberAction, updateMembershipHouseholdRoleAction } from "@/app/club/members/actions";
 
 export type HouseholdPerson = { id: string; displayName: string; email?: string; memberReference?: string; dateOfBirth?: string };
 export type HouseholdHolder = { customerId: string; displayName: string; billingContact: boolean; coverageRole?: "adult" | "child" | "other"; email?: string; memberReference?: string; dateOfBirth?: string; accountLinked?: boolean; accessAllowed?: boolean | null; accessState?: string | null };
@@ -85,6 +85,15 @@ export function ClubMembershipHousehold({ organisationId, membershipId, holders,
       if (result.ok) { setReason(""); router.refresh(); }
     });
   };
+  const changePayer = (holder: HouseholdHolder) => {
+    if (reason.trim().length < 8) { setMessage("Add a clear reason before changing the responsible payer."); return; }
+    if (!window.confirm(`Make ${holder.displayName} responsible for this shared membership? Existing payment arrangements and payment history will not be transferred or changed.`)) return;
+    startTransition(async () => {
+      const result = await changeSharedMembershipResponsiblePayerAction({ organisationId, membershipId, payerCustomerId: holder.customerId, reason: reason.trim() });
+      setMessage(result.ok ? `${holder.displayName} is now the responsible household payer.` : result.error);
+      if (result.ok) { setReason(""); router.refresh(); }
+    });
+  };
   const addPerson = async (person: HouseholdPerson, coverageRole: "adult" | "child" | "other", reasonText: string) => {
     const result = await setMembershipHouseholdMemberAction({ organisationId, membershipId, customerId: person.id, action: "add", reason: reasonText, coverageRole });
     if (!result.ok) return { ok: false, error: result.error };
@@ -97,8 +106,9 @@ export function ClubMembershipHousehold({ organisationId, membershipId, holders,
       {canManage ? <label className="membership-household-role">Classification<select value={roleDraft[holder.customerId] ?? holder.coverageRole ?? "other"} onChange={event => setRoleDraft(value => ({ ...value, [holder.customerId]: event.target.value as "adult" | "child" | "other" }))}><option value="adult">Adult</option><option value="child">Junior</option><option value="other">Needs review</option></select></label> : <span>{holder.coverageRole === "child" ? "Junior" : holder.coverageRole === "adult" ? "Adult" : "Needs review"}</span>}
       {canManage && roleDraft[holder.customerId] && roleDraft[holder.customerId] !== holder.coverageRole ? <button type="button" className="secondary" disabled={pending} onClick={() => updateRole(holder)}>Save classification</button> : null}
       {canManage ? <button type="button" className="secondary" disabled={pending || holder.billingContact || holders.length <= 1} title={holder.billingContact ? "The responsible payer cannot be removed before billing ownership is changed" : undefined} onClick={() => change(holder.customerId, "remove")}>Remove from household</button> : null}
+      {canManage && !holder.billingContact ? <button type="button" className="secondary" disabled={pending || reason.trim().length < 8} onClick={() => changePayer(holder)}>Make responsible payer</button> : null}
     </div>)}
-    {canManage ? <><label>Reason for household change<input value={reason} maxLength={500} onChange={event => setReason(event.target.value)} placeholder="For example, confirmed at reception" /></label><HouseholdPersonPicker organisationId={organisationId} membershipId={membershipId} excludedCustomerIds={holders.map(holder => holder.customerId)} onAdd={addPerson} /></> : null}
+    {canManage ? <><label>Reason for household change<input value={reason} minLength={8} maxLength={500} onChange={event => setReason(event.target.value)} placeholder="For example, payer change agreed at reception" /></label><p className="muted">Changing payer does not transfer a Stripe or GoCardless arrangement. Settle any outstanding period and verify provider ownership first.</p><HouseholdPersonPicker organisationId={organisationId} membershipId={membershipId} excludedCustomerIds={holders.map(holder => holder.customerId)} onAdd={addPerson} /></> : null}
     {message ? <p role="status" className="muted">{message}</p> : null}
   </section>;
 }

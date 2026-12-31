@@ -46,6 +46,24 @@ test("shared membership sales expose the payer profile as the next receipt-manag
   assert.match(onboarding,/Existing external collection arrangements were not created or changed/);
 });
 
+test("shared payer changes stay on covered people and refuse unresolved or differently owned collections",()=>{
+  const household=read("components/club-membership-household.tsx");
+  const actions=read("app/club/members/actions.ts");
+  const migration=read("supabase/migrations/2027-04-57-madhouse-shared-payer-management.sql");
+  const fixture=read("tests/sql/member-household-billing-lifecycle.sql");
+  assert.match(household,/Make responsible payer/);
+  assert.match(household,/Changing payer does not transfer a Stripe or GoCardless arrangement/);
+  assert.match(actions,/club_change_shared_membership_responsible_payer/);
+  assert.match(actions,/memberships\.manage[\s\S]*memberships\.assign/);
+  assert.match(migration,/The new responsible payer must already be covered by this shared membership/);
+  assert.match(migration,/o\.state in \('upcoming','due','payment_pending','failed','grace','retry_scheduled','overdue'\)/);
+  assert.match(migration,/a\.customer_id is distinct from payer\.id/);
+  assert.match(migration,/membership\.shared_payer_changed/);
+  assert.doesNotMatch(migration,/update public\.club_membership_billing_arrangements/i);
+  assert.match(fixture,/Verified household payer change did not update the shared contract only/);
+  assert.match(fixture,/Payer changed while a payment period remained due/);
+});
+
 test("shared membership SQL records an idempotent contract without touching billing rows",()=>{
   const migration=read("supabase/migrations/2026-12-21-02-club-shared-membership-creation-and-conversion.sql");
   assert.match(migration,/club_create_staff_shared_membership/);

@@ -462,6 +462,26 @@ export async function changeSharedMembershipProductAction(input: { organisationI
   } catch { return { ok: false, error: "The contract type could not be changed. Existing dates and collection arrangements were preserved." }; }
 }
 
+export async function changeSharedMembershipResponsiblePayerAction(input: { organisationId: string; membershipId: string; payerCustomerId: string; reason: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const supabase = await serverSupabase();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { ok: false, error: "Sign in to change the household payer." };
+    const context = await resolveClubOperationalContext(supabase, user.id, input.organisationId);
+    if (!context || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.manage"))
+      || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.assign"))) return { ok: false, error: "You don’t have permission to change the household payer." };
+    if (!input.membershipId || !input.payerCustomerId || input.reason.trim().length < 8 || input.reason.trim().length > 500) return { ok: false, error: "Choose a covered payer and enter a clear reason." };
+    const { error } = await supabase.rpc("club_change_shared_membership_responsible_payer", {
+      p_organisation_id: context.organisation.id, p_membership_id: input.membershipId,
+      p_payer_customer_id: input.payerCustomerId, p_reason: input.reason.trim(),
+    });
+    if (error) return { ok: false, error: error.code === "42501" ? "You don’t have permission to change the household payer." : error.code === "55000" ? error.message : "The household payer was not changed. No payment arrangement or membership access was altered." };
+    revalidatePath("/club/members", "layout");
+    revalidatePath("/club/memberships", "page");
+    return { ok: true };
+  } catch { return { ok: false, error: "The household payer was not changed. No payment arrangement or membership access was altered." }; }
+}
+
 export async function convertSharedMembershipToIndividualAction(input: { organisationId: string; membershipId: string; productId: string; reason: string }): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     const supabase = await serverSupabase();
