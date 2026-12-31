@@ -21,7 +21,7 @@ const product: ClubCommerceProduct = {
   organisationId: MADHOUSE_PAYPAL_ORGANISATION_ID,
   sku: "MH-TRANSFORMATION-10W-2027",
   name: "Madhouse 10 Week Transformation Programme",
-  category: "Programmes",
+  category: "Services",
   description: "Ten week programme",
   active: true,
   salesChannels: ["online"],
@@ -60,19 +60,22 @@ test("authoritative London offer data presents early bird savings and drops the 
   assert.equal(madhouseProgrammeOfferPresentation(undefined), null);
 });
 
-test("programme is searchable and visible in Programmes without inventing stock", () => {
+test("programme is searchable and visible in Services without inventing stock", async () => {
   const state = madhouseProgrammeMemberAvailability(product, MADHOUSE_PAYPAL_ORGANISATION_ID, productId);
   assert.equal(state, "PROGRAMME");
   assert.equal(memberAvailabilityLabel(state!), "Available to enrol");
   assert.equal(madhouseProgrammeMemberAvailability(product, "other-org", productId), null);
   assert.equal(madhouseProgrammeMemberAvailability({ ...product, sku: "OTHER" }, MADHOUSE_PAYPAL_ORGANISATION_ID, productId), null);
 
-  const inProgrammes = filterMemberShopProducts([product], { category: "Programmes", brand: "", query: "transformation" });
-  assert.deepEqual(inProgrammes.map(item => item.id), [productId]);
-  const cards = groupProductFamilies(inProgrammes, [], MADHOUSE_PAYPAL_ORGANISATION_ID, { [productId]: state! });
+  const inServices = filterMemberShopProducts([product], { category: "Services", brand: "", query: "transformation" });
+  assert.deepEqual(inServices.map(item => item.id), [productId]);
+  const cards = groupProductFamilies(inServices, [], MADHOUSE_PAYPAL_ORGANISATION_ID, { [productId]: state! });
   assert.equal(cards.length, 1);
   assert.equal(cards[0].variants[0].stockTracked, false);
   assert.deepEqual(sortMemberShopProducts([product], { [productId]: { programmeAvailable: true } }).map(item => item.id), [productId]);
+  const shopPage = await readFile(new URL("../app/member-hub/shop/page.tsx", import.meta.url), "utf8");
+  assert.match(shopPage, /category: "Services"/);
+  assert.match(shopPage, /initialCategory=\{params\?\.category === "Programmes" \|\| params\?\.category === "Services" \? "Services" : "All"\}/);
 });
 
 test("service presentation and basket controls keep physical collection rules separate", async () => {

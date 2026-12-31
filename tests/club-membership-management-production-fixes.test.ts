@@ -145,8 +145,11 @@ test("household picker and payment setup preserve tenant and provider boundaries
   assert.match(migration, /f\.customer_id=v_customer_id and f\.action_kind='card_setup'/);
   assert.doesNotMatch(migration.match(/create or replace function public\.club_list_my_madhouse_stripe_flows[\s\S]*?end \$\$;/)?.[0] ?? "", /checkout_url|stripe_payment_method_id/);
   assert.match(action, /memberOrManager\(input\)/);
-  assert.match(memberUi, /Saving a card does not change this arrangement or take a payment/);
-  assert.match(memberUi, /Authorised, not yet the active collection method/);
+  assert.match(memberUi, /This step does not take a payment or change your paid-through date/);
+  assert.match(action, /SetupIntent only stores a consented payment method/);
+  assert.match(action, /does not create a/);
+  assert.match(action, /subscription or collect the first payment/);
+  assert.match(memberUi, /Card securely authorised; not yet used for collections/);
   assert.match(memberProfile, /club_list_my_madhouse_stripe_flows/);
   assert.match(action, /memberReturn \? `\$\{origin\}\/member-hub\/profile\?payment_setup=complete`/);
   assert.doesNotMatch(profile, /All current and future locations/);
