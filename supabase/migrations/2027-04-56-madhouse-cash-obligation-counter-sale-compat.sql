@@ -5,10 +5,30 @@
 begin;
 set local lock_timeout='5s';
 
+-- Production can be missing evidence fields added by earlier cash-payment
+-- migrations. Add only the nullable evidence columns required by these RPCs;
+-- existing financial rows are deliberately left untouched.
+alter table public.club_membership_billing_payments
+  add column if not exists receipt_date date,
+  add column if not exists billing_period_start date,
+  add column if not exists billing_period_end date,
+  add column if not exists paid_through_date date,
+  add column if not exists recorded_by uuid references auth.users(id) on delete restrict,
+  add column if not exists verification_note text;
+
+-- Revoke the older callable shape only if it is present. Its permissions are
+-- reset after the compatibility wrapper below is installed.
+do $legacy_revoke$
+begin
+  if to_regprocedure('public.club_record_verified_membership_cash_payment(uuid,uuid,uuid,integer,text,text,date,date,text)') is not null then
+    execute 'revoke all on function public.club_record_verified_membership_cash_payment(uuid,uuid,uuid,integer,text,text,date,date,text) from public,anon,authenticated';
+  end if;
+end;
+$legacy_revoke$;
+
 do $preflight$
 begin
   if to_regprocedure('public.club_record_membership_cash_payment(uuid,uuid,uuid,integer,text,text)') is null
-     or to_regprocedure('public.club_record_verified_membership_cash_payment(uuid,uuid,uuid,integer,text,text,date,date,date,date,text)') is null
      or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_obligations' and column_name='provider_type')
      or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_arrangements' and column_name='provider_type') then
     raise exception 'Cash obligation compatibility prerequisites are missing';
@@ -133,6 +153,9 @@ begin
   if p_billing_period_start<>expected_start or p_billing_period_end<>expected_end then
     raise exception 'The billing period dates do not match this scheduled renewal period' using errcode='22023';
   end if;
+  if p_paid_through_date<>expected_end then
+    raise exception 'Paid-through date must match the verified obligation coverage period' using errcode='22023';
+  end if;
   result:=public.club_record_membership_cash_payment(p_organisation_id,p_obligation_id,p_location_id,p_amount_minor,p_currency,p_idempotency_key);
   select * into pay from public.club_membership_billing_payments
   where organisation_id=p_organisation_id and provider_event_key=p_idempotency_key for update;
@@ -168,22 +191,74 @@ begin
     'membershipStatus',member_status,'membershipEndsAt',member_ends_at,
     'coverageNeedsReview',member_status<>'active' or (member_ends_at is not null and member_ends_at<=now()));
 end; $$;
-revoke all on function public.club_record_verified_membership_cash_payment(uuid,uuid,uuid,integer,text,text,date,date,text) from public,anon,authenticated;
+
+-- Backwards-compatible entry point for callers that submit receipt date and
+-- paid-through date only. It derives period boundaries from the locked
+-- obligation schedule and delegates all settlement, audit and access work to
+-- the exact-period implementation above.
+create or replace function public.club_record_verified_membership_cash_payment(
+  p_organisation_id uuid,p_obligation_id uuid,p_location_id uuid,p_amount_minor integer,p_currency text,
+  p_idempotency_key text,p_receipt_date date,p_paid_through_date date,p_verification_note text
+) returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
+declare o public.club_membership_billing_obligations%rowtype;
+  a public.club_membership_billing_arrangements%rowtype;
+  period_start date; period_end date; next_boundary timestamptz;
+begin
+  if auth.uid() is null or not public.club_capability_allowed(p_organisation_id,auth.uid(),'payments.record_cash') then
+    raise exception 'Membership cash payment is not permitted' using errcode='42501';
+  end if;
+  select * into o from public.club_membership_billing_obligations
+  where id=p_obligation_id and organisation_id=p_organisation_id for share;
+  if not found then raise exception 'Membership billing period was not found' using errcode='P0002'; end if;
+  select * into a from public.club_membership_billing_arrangements
+  where id=o.arrangement_id and organisation_id=o.organisation_id;
+  if not found or (a.payment_method_family<>'cash' and a.provider_type<>'cash') or o.frequency<>a.frequency
+    or o.frequency not in ('monthly','weekly','quarterly','annual') then
+    raise exception 'Cash settlement requires a supported recurring membership period' using errcode='22023';
+  end if;
+  next_boundary:=coalesce(o.coverage_end_at,case when o.frequency='monthly'
+    then public.club_membership_anniversary(o.next_due_at,coalesce(a.billing_anchor_day,extract(day from o.next_due_at at time zone 'UTC')::integer),1)
+    else public.club_next_membership_billing_due(o.next_due_at,o.frequency) end);
+  period_start:=(coalesce(o.coverage_start_at,o.next_due_at) at time zone 'UTC')::date;
+  if next_boundary is null then raise exception 'The billing period boundary cannot be verified' using errcode='22023'; end if;
+  period_end:=(next_boundary at time zone 'UTC')::date-1;
+  if p_paid_through_date<>period_end then
+    raise exception 'Paid-through date must match the verified obligation coverage period' using errcode='22023';
+  end if;
+  return public.club_record_verified_membership_cash_payment(
+    p_organisation_id,p_obligation_id,p_location_id,p_amount_minor,p_currency,p_idempotency_key,
+    p_receipt_date,period_start,period_end,period_end,p_verification_note);
+end; $$;
+
+revoke all on function public.club_record_verified_membership_cash_payment(uuid,uuid,uuid,integer,text,text,date,date,text) from public,anon;
 revoke all on function public.club_record_verified_membership_cash_payment(uuid,uuid,uuid,integer,text,text,date,date,date,date,text) from public,anon;
+grant execute on function public.club_record_verified_membership_cash_payment(uuid,uuid,uuid,integer,text,text,date,date,text) to authenticated;
 grant execute on function public.club_record_verified_membership_cash_payment(uuid,uuid,uuid,integer,text,text,date,date,date,date,text) to authenticated;
 
 
 do $postflight$
-declare cash_def text; verified_def text;
+declare cash_def text; verified_def text; legacy_def text;
 begin
   cash_def:=pg_get_functiondef('public.club_record_membership_cash_payment(uuid,uuid,uuid,integer,text,text)'::regprocedure);
   verified_def:=pg_get_functiondef('public.club_record_verified_membership_cash_payment(uuid,uuid,uuid,integer,text,text,date,date,date,date,text)'::regprocedure);
+  legacy_def:=pg_get_functiondef('public.club_record_verified_membership_cash_payment(uuid,uuid,uuid,integer,text,text,date,date,text)'::regprocedure);
   if position('o.provider_type<>''cash''' in cash_def)=0
      or position('a.provider_type<>''cash''' in verified_def)=0
+     or position('period_start' in legacy_def)=0
      or has_function_privilege('anon','public.club_record_membership_cash_payment(uuid,uuid,uuid,integer,text,text)','execute')
+     or has_function_privilege('anon','public.club_record_verified_membership_cash_payment(uuid,uuid,uuid,integer,text,text,date,date,text)','execute')
      or has_function_privilege('anon','public.club_record_verified_membership_cash_payment(uuid,uuid,uuid,integer,text,text,date,date,date,date,text)','execute')
+     or not has_function_privilege('authenticated','public.club_record_verified_membership_cash_payment(uuid,uuid,uuid,integer,text,text,date,date,text)','execute')
      or not has_function_privilege('authenticated','public.club_record_verified_membership_cash_payment(uuid,uuid,uuid,integer,text,text,date,date,date,date,text)','execute') then
     raise exception 'Cash obligation compatibility postflight failed';
+  end if;
+  if not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_payments' and column_name='receipt_date' and data_type='date')
+     or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_payments' and column_name='billing_period_start' and data_type='date')
+     or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_payments' and column_name='billing_period_end' and data_type='date')
+     or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_payments' and column_name='paid_through_date' and data_type='date')
+     or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_payments' and column_name='recorded_by' and data_type='uuid')
+     or not exists(select 1 from information_schema.columns where table_schema='public' and table_name='club_membership_billing_payments' and column_name='verification_note' and data_type='text') then
+    raise exception 'Cash payment evidence columns were not installed with the required types';
   end if;
 end;
 $postflight$;

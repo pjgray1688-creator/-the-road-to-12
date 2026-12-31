@@ -144,6 +144,12 @@ begin
     raise exception 'Idempotent cash receipt accepted conflicting verification evidence';
   exception when unique_violation then null; end;
   result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010',obligation_id,'40000000-0000-4000-8000-000000000011',2500,'GBP','cash-early-jan',date '2024-01-30',period_start,period_end,period_end,'Synthetic early cash receipt');
+  result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010',obligation_id,'40000000-0000-4000-8000-000000000011',2500,'GBP','cash-early-jan',date '2024-01-30',period_end,'Synthetic early cash receipt');
+  if result->'payment'->>'provider_event_key'<>'cash-early-jan' then raise exception 'Legacy verified cash signature did not return the existing idempotent payment'; end if;
+  begin
+    perform public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010',obligation_id,'40000000-0000-4000-8000-000000000011',2500,'GBP','cash-early-jan',date '2024-01-30',period_end-1,'Incorrect paid-through date');
+    raise exception 'Verified cash settlement accepted a paid-through date outside the obligation';
+  exception when invalid_parameter_value then null; end;
   if not exists(select 1 from jsonb_array_elements(public.club_list_customer_billing('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000022')) item(value)
     where item.value->>'membership_id'='40000000-0000-4000-8000-000000000045' and (item.value->>'next_due_at')::timestamptz=timestamptz '2024-02-29 10:00:00+00') then
     raise exception 'Jan 31 leap-year anniversary did not land on Feb 29; billing projection %',
@@ -293,9 +299,9 @@ begin
  period_start:=((coalesce(billing_item->>'coverage_start_at',billing_item->>'next_due_at'))::timestamptz at time zone 'UTC')::date;
  if billing_item->>'coverage_end_at' is null then raise exception 'Household billing projection omitted the scheduled coverage boundary'; end if;
  period_end:=((billing_item->>'coverage_end_at')::timestamptz at time zone 'UTC')::date-1;
- result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000061','40000000-0000-4000-8000-000000000011',5000,'GBP','household-cash-recovery',current_date,period_start,period_end,greatest(current_date,period_end),'Synthetic verified household cash receipt');
+ result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000061','40000000-0000-4000-8000-000000000011',5000,'GBP','household-cash-recovery',current_date,period_start,period_end,period_end,'Synthetic verified household cash receipt');
  if result->>'coverageNeedsReview'='true' then raise exception 'Active household cash settlement unexpectedly requires reactivation review'; end if;
- result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000061','40000000-0000-4000-8000-000000000011',5000,'GBP','household-cash-recovery',current_date,period_start,period_end,greatest(current_date,period_end),'Synthetic verified household cash receipt');
+ result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000061','40000000-0000-4000-8000-000000000011',5000,'GBP','household-cash-recovery',current_date,period_start,period_end,period_end,'Synthetic verified household cash receipt');
 end $$;
 reset role;
 select set_config('request.jwt.claim.sub','',true);
@@ -380,9 +386,9 @@ do $$ declare result jsonb; period_start date; period_end date; billing_item jso
  period_start:=((coalesce(billing_item->>'coverage_start_at',billing_item->>'next_due_at'))::timestamptz at time zone 'UTC')::date;
  if billing_item->>'coverage_end_at' is null then raise exception 'Expired membership billing projection omitted its scheduled coverage boundary'; end if;
  period_end:=((billing_item->>'coverage_end_at')::timestamptz at time zone 'UTC')::date-1;
- result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000065','40000000-0000-4000-8000-000000000011',2500,'GBP','cash-expired-receipt',current_date,period_start,period_end,current_date+31,'Synthetic verified counter receipt');
+ result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000065','40000000-0000-4000-8000-000000000011',2500,'GBP','cash-expired-receipt',current_date,period_start,period_end,period_end,'Synthetic verified counter receipt');
  if result->>'coverageNeedsReview'<>'true' then raise exception 'Expired membership cash result did not require coverage review'; end if;
- result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000065','40000000-0000-4000-8000-000000000011',2500,'GBP','cash-expired-receipt',current_date,period_start,period_end,current_date+31,'Synthetic verified counter receipt');
+ result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000065','40000000-0000-4000-8000-000000000011',2500,'GBP','cash-expired-receipt',current_date,period_start,period_end,period_end,'Synthetic verified counter receipt');
  if result->>'coverageNeedsReview'<>'true' then raise exception 'Idempotent expired cash result did not require coverage review'; end if;
  select item.value into billing_item
  from jsonb_array_elements(public.club_list_customer_billing('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000025')) item(value)
@@ -391,7 +397,7 @@ do $$ declare result jsonb; period_start date; period_end date; billing_item jso
  period_start:=((coalesce(billing_item->>'coverage_start_at',billing_item->>'next_due_at'))::timestamptz at time zone 'UTC')::date;
  if billing_item->>'coverage_end_at' is null then raise exception 'Cancelled membership billing projection omitted its scheduled coverage boundary'; end if;
  period_end:=((billing_item->>'coverage_end_at')::timestamptz at time zone 'UTC')::date-1;
- result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000066','40000000-0000-4000-8000-000000000012',2500,'GBP','cash-cancelled-receipt',current_date,period_start,period_end,current_date+31,'Synthetic verified counter receipt');
+ result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000066','40000000-0000-4000-8000-000000000012',2500,'GBP','cash-cancelled-receipt',current_date,period_start,period_end,period_end,'Synthetic verified counter receipt');
  if result->>'coverageNeedsReview'<>'true' then raise exception 'Cancelled membership cash result did not require coverage review'; end if;
 end $$;
 reset role;
@@ -410,7 +416,7 @@ begin
    or (select count(*) from public.club_membership_billing_obligations where arrangement_id='40000000-0000-4000-8000-000000000063')<>1 then raise exception 'Expired cash settlement created another period obligation'; end if;
  if (select count(*) from public.club_membership_billing_payments where provider_event_key='cash-cancelled-receipt')<>1
    or (select count(*) from public.club_membership_billing_obligations where arrangement_id='40000000-0000-4000-8000-000000000064')<>1 then raise exception 'Cancelled-member cash receipt created another period obligation'; end if;
- if not exists(select 1 from public.club_membership_billing_payments where provider_event_key='cash-expired-receipt' and receipt_date=current_date and billing_period_start is not null and billing_period_end>=billing_period_start and paid_through_date=current_date+31 and recorded_by='40000000-0000-4000-8000-000000000001' and verification_note='Synthetic verified counter receipt') then raise exception 'Cash audit evidence was incomplete'; end if;
+ if not exists(select 1 from public.club_membership_billing_payments where provider_event_key='cash-expired-receipt' and receipt_date=current_date and billing_period_start is not null and billing_period_end>=billing_period_start and paid_through_date=billing_period_end and recorded_by='40000000-0000-4000-8000-000000000001' and verification_note='Synthetic verified counter receipt') then raise exception 'Cash audit evidence was incomplete'; end if;
 end $$;
 
 -- Verify direct authenticated access to restricted cash evidence remains denied.
