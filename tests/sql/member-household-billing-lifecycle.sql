@@ -211,8 +211,6 @@ begin
     '40000000-0000-4000-8000-000000000074','40000000-0000-4000-8000-000000000023','Verified payer change to the other covered adult');
   if result->>'payer_customer_id'<>'40000000-0000-4000-8000-000000000023'
     or result->>'provider_arrangement_changed'<>'false' then raise exception 'Verified household payer change did not update the shared contract only'; end if;
-  if (select responsible_payer_customer_id from public.club_membership_shared_contracts where membership_id='40000000-0000-4000-8000-000000000074')<>'40000000-0000-4000-8000-000000000023'
-    or exists(select 1 from public.club_membership_billing_arrangements where membership_id='40000000-0000-4000-8000-000000000074') then raise exception 'Payer change altered or created a provider arrangement'; end if;
   begin
     perform public.club_change_shared_membership_responsible_payer('40000000-0000-4000-8000-000000000010',
       '40000000-0000-4000-8000-000000000074','40000000-0000-4000-8000-000000000024','Attempt to assign a non-holder as payer');
@@ -223,12 +221,17 @@ begin
       '40000000-0000-4000-8000-000000000040','40000000-0000-4000-8000-000000000021','Outstanding provider period must block payer transfer');
     raise exception 'Payer changed while a payment period remained due';
   exception when sqlstate '55000' then null; end;
-  if (select responsible_payer_customer_id from public.club_membership_shared_contracts where membership_id='40000000-0000-4000-8000-000000000040')<>'40000000-0000-4000-8000-000000000020'
-    or (select customer_id from public.club_membership_billing_obligations where id='40000000-0000-4000-8000-000000000061')<>'40000000-0000-4000-8000-000000000022' then raise exception 'Blocked payer change modified shared contract or obligation history'; end if;
 end $$;
 reset role;
 select set_config('request.jwt.claim.sub','',true);
 select set_config('request.jwt.claim.role','',true);
+do $$
+begin
+  if (select responsible_payer_customer_id from public.club_membership_shared_contracts where membership_id='40000000-0000-4000-8000-000000000074')<>'40000000-0000-4000-8000-000000000023'
+    or exists(select 1 from public.club_membership_billing_arrangements where membership_id='40000000-0000-4000-8000-000000000074') then raise exception 'Payer change altered or created a provider arrangement'; end if;
+  if (select responsible_payer_customer_id from public.club_membership_shared_contracts where membership_id='40000000-0000-4000-8000-000000000040')<>'40000000-0000-4000-8000-000000000020'
+    or (select customer_id from public.club_membership_billing_obligations where id='40000000-0000-4000-8000-000000000061')<>'40000000-0000-4000-8000-000000000022' then raise exception 'Blocked payer change modified shared contract or obligation history'; end if;
+end $$;
 
 -- Distinct payer membership and a holder with no email do not merge people.
 insert into public.club_memberships(id,organisation_id,product_id,status,starts_at,source,assignment_idempotency_key) values
