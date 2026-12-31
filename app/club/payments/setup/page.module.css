@@ -6,7 +6,25 @@
 .table td strong, .table td small { display: block; }
 .table td small { margin-top: .2rem; color: var(--muted, #635b70); font-size: .78rem; }
 .note { margin-top: 1rem; color: var(--muted, #635b70); font-size: .86rem; }
+.filters { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(170px, .45fr); gap: .75rem; margin-top: 1rem; }
+.filters label { display: grid; gap: .35rem; color: #504659; font-size: .78rem; font-weight: 700; }
+.filters input, .filters select { min-height: 42px; width: 100%; min-width: 0; padding: .6rem .7rem; border: 1px solid var(--line, #ded9e8); border-radius: 9px; background: #fff; color: #28222e; font: inherit; }
+.filters input:focus-visible, .filters select:focus-visible { outline: 3px solid rgb(150 84 212 / 22%); outline-offset: 1px; border-color: #75429b; }
+.count { color: var(--muted, #635b70); font-size: .82rem; }
+.status { display: inline-block; margin-top: .4rem; border: 1px solid #d8cbe4; border-radius: 999px; padding: .18rem .5rem; color: #50346c; background: #f8f3fc; font-size: .7rem; font-weight: 750; }
+.empty { color: #5d5365; padding: .6rem 0; }
+.mobileCards { display: none; }
+.mobileCards article { display: grid; gap: .45rem; padding: .9rem 0; border-bottom: 1px solid var(--line, #ded9e8); }
+.mobileCards article:last-child { border-bottom: 0; }
+.mobileCards article > div { display: flex; justify-content: space-between; gap: .5rem; align-items: start; }
+.mobileCards p { margin: 0; color: #5d5365; font-size: .84rem; }
+.mobileCards dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin: .3rem 0; }
+.mobileCards dl div { min-width: 0; }
+.mobileCards dt { color: #6e6574; font-size: .69rem; font-weight: 700; text-transform: uppercase; }
+.mobileCards dd { margin: .12rem 0 0; color: #302a37; font-size: .8rem; overflow-wrap: anywhere; }
+.mobileCards a { justify-self: start; }
 @media (max-width: 720px) {
-  .tableWrap { margin-inline: -.25rem; border-radius: 9px; }
-  .table th, .table td { padding: .65rem .6rem; }
+  .filters { grid-template-columns: 1fr; }
+  .tableWrap { display: none; }
+  .mobileCards { display: grid; }
 }

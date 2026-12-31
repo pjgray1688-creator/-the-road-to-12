@@ -21,6 +21,7 @@ on:
       - 'tests/club-membership-management-production-fixes.test.ts'
       - 'tests/club-members-management-table.test.ts'
       - 'tests/club-manager-operations-workflow.test.ts'
+      - 'tests/club-payment-setup-queue.test.ts'
       - 'tests/madhouse-programme-availability.test.ts'
       - '.github/workflows/validate-migrations-postgres.yml'
   pull_request:
@@ -42,6 +43,7 @@ on:
       - 'tests/club-membership-management-production-fixes.test.ts'
       - 'tests/club-members-management-table.test.ts'
       - 'tests/club-manager-operations-workflow.test.ts'
+      - 'tests/club-payment-setup-queue.test.ts'
       - 'tests/madhouse-programme-availability.test.ts'
       - '.github/workflows/validate-migrations-postgres.yml'
 
