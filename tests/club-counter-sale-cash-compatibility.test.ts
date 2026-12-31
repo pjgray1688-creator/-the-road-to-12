@@ -17,6 +17,8 @@ test("cash settlement accepts the provider_type cash classification created by c
   assert.match(migration,/^begin;[\s\S]*^commit;\s*$/m);
   assert.match(manager,/row\.provider_type === "cash"/);
   assert.match(settlement,/row\.provider_type === "cash"/);
+  assert.match(settlement,/Outstanding cash payment<select/);
+  assert.match(settlement,/CashPaymentForm key=\{due\.id\}/);
 });
 
 test("PostgreSQL fixture covers idempotent counter-sale cash recovery and next-period creation",()=>{

@@ -43,7 +43,17 @@ function periodFor(row: BillingRow) {
 }
 
 export function ClubMembershipCashPayment({ organisationId, locations, rows }: { organisationId: string; locations: Array<{ id: string; name: string }>; rows: BillingRow[] }) {
-  const due = rows.find(row => (row.payment_method_family === "cash" || row.provider_type === "cash") && ["due", "overdue", "grace", "failed", "retry_scheduled"].includes(row.state));
+  const cashObligations = rows.filter(row => (row.payment_method_family === "cash" || row.provider_type === "cash") && ["due", "overdue", "grace", "failed", "retry_scheduled"].includes(row.state)).sort((left, right) => Date.parse(left.next_due_at) - Date.parse(right.next_due_at));
+  const [selectedObligationId, setSelectedObligationId] = useState(cashObligations[0]?.id ?? "");
+  const due = cashObligations.find(row => row.id === selectedObligationId) ?? cashObligations[0];
+  if (!due) return <p className="muted">No outstanding cash membership payment.</p>;
+  return <div>
+    {cashObligations.length > 1 ? <label>Outstanding cash payment<select value={due.id} onChange={event => setSelectedObligationId(event.target.value)}>{cashObligations.map(row => <option key={row.id} value={row.id}>{new Date(row.next_due_at).toLocaleDateString("en-GB")} · £{(row.amount_minor / 100).toFixed(2)} · {row.state.replaceAll("_", " ")}</option>)}</select></label> : null}
+    <CashPaymentForm key={due.id} organisationId={organisationId} locations={locations} due={due} />
+  </div>;
+}
+
+function CashPaymentForm({ organisationId, locations, due }: { organisationId: string; locations: Array<{ id: string; name: string }>; due: BillingRow }) {
   const period = due ? periodFor(due) : undefined;
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<string>();
@@ -56,7 +66,6 @@ export function ClubMembershipCashPayment({ organisationId, locations, rows }: {
   const [amountText, setAmountText] = useState<string>();
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
   const router = useRouter();
-  if (!due) return <p className="muted">No outstanding cash membership payment.</p>;
   const record = () => {
     if (!locationId) { setMessage("A physical location is required."); return; }
     if (!receiptDate || !billingPeriodStart || !billingPeriodEnd || !paidThroughDate || verificationNote.trim().length < 3) { setMessage("Enter the date received, billing period, paid-through date and how the cash was verified."); return; }
