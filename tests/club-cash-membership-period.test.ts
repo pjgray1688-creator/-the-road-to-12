@@ -147,7 +147,7 @@ test("household SQL fixture keeps protected billing reads out of authenticated r
   assert.match(restrictedReads[1], /billing_arrangements/);
   assert.match(restrictedReads[2], /billing_payments/);
   assert.deepEqual(restrictedInternalCalls, [], `restricted anniversary helper called under authenticated: ${restrictedInternalCalls.join(" | ")}`);
-  assert.equal((fixture.match(/public\.club_membership_anniversary\s*\(/g) ?? []).length, 2, "anniversary logic should be exercised only in owner setup/assertion contexts");
+  assert.equal((fixture.match(/public\.club_membership_anniversary\s*\(/g) ?? []).length, 3, "anniversary logic should be exercised only in owner setup/assertion contexts, including the counter-sale compatibility fixture");
   assert.equal(role, "database owner", "fixture must reset the session role before rollback");
   assert.match(fixture, /Authenticated user directly read protected billing obligations/);
   assert.match(fixture, /Authenticated user directly read protected billing arrangements/);

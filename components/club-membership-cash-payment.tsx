@@ -9,6 +9,7 @@ type BillingRow = {
   currency: string;
   state: string;
   next_due_at: string;
+  provider_type?: string;
   payment_method_family?: string;
   frequency?: string;
   billing_anchor_day?: number;
@@ -42,7 +43,7 @@ function periodFor(row: BillingRow) {
 }
 
 export function ClubMembershipCashPayment({ organisationId, locations, rows }: { organisationId: string; locations: Array<{ id: string; name: string }>; rows: BillingRow[] }) {
-  const due = rows.find(row => row.payment_method_family === "cash" && ["due", "overdue", "grace", "failed", "retry_scheduled"].includes(row.state));
+  const due = rows.find(row => (row.payment_method_family === "cash" || row.provider_type === "cash") && ["due", "overdue", "grace", "failed", "retry_scheduled"].includes(row.state));
   const period = due ? periodFor(due) : undefined;
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<string>();
