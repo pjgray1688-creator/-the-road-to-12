@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { assignMembershipAction, initiateMembershipCounterPaymentAction, recordMadhouseGoldenTicketCounterSaleAction } from "@/app/club/members/actions";
 import type { ClubProduct } from "@/lib/club";
 import styles from "./club-members-directory.module.css";
@@ -18,6 +19,7 @@ export function ClubMembershipAssignment({ organisationId, userId, customerId, p
   const [paymentReceivedAt, setPaymentReceivedAt] = useState(localDateTimeValue), [terminalSuccess, setTerminalSuccess] = useState(false);
   const [grantType, setGrantType] = useState<"prepaid" | "complimentary">("prepaid"), [grantReason, setGrantReason] = useState("");
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const [paymentReviewPending, setPaymentReviewPending] = useState(false);
   const available = products.filter(product => product.kind === "membership" && product.sellable && !product.archivedAt);
   const selected = available.find(product => product.id === productId);
   const submit = (event: React.FormEvent<HTMLFormElement>) => { event.preventDefault(); startTransition(async () => {
@@ -30,7 +32,7 @@ export function ClubMembershipAssignment({ organisationId, userId, customerId, p
       return;
     }
     if (fixedTerm && grantReason.trim().length < 8) return setMessage("Record the prepaid evidence or complimentary approval reason.");
-    if (!fixedTerm && selected && selected.priceMinor > 0 && customerId) { const payment = await initiateMembershipCounterPaymentAction({ organisationId, customerId, productId, locationId, method, externalReference: reference || undefined, terminalSuccessConfirmed: terminalSuccess, evidenceNote: evidence, startsAt, paymentReceivedAt, idempotencyKey }); setMessage(payment.ok ? payment.provisionalExpiresAt ? `Payment recorded. Provisional access expires ${new Date(payment.provisionalExpiresAt).toLocaleString("en-GB")} unless management reconciles it.` : "Bank transfer claim recorded for verification. Access has not been activated." : payment.error); if (payment.ok) setIdempotencyKey(crypto.randomUUID()); return; }
+    if (!fixedTerm && selected && selected.priceMinor > 0 && customerId) { const payment = await initiateMembershipCounterPaymentAction({ organisationId, customerId, productId, locationId, method, externalReference: reference || undefined, terminalSuccessConfirmed: terminalSuccess, evidenceNote: evidence, startsAt, paymentReceivedAt, idempotencyKey }); setMessage(payment.ok ? payment.provisionalExpiresAt ? `Payment recorded. Provisional access expires ${new Date(payment.provisionalExpiresAt).toLocaleString("en-GB")} unless management reconciles it.` : "Bank transfer claim recorded for verification. Access has not been activated." : payment.error); setPaymentReviewPending(payment.ok); if (payment.ok) setIdempotencyKey(crypto.randomUUID()); return; }
     const result = await assignMembershipAction({ organisationId, productId, customerId, holderUserIds: userId ? [userId] : [], startsAt, endsAt: endsAt || undefined, ...(fixedTerm ? { grantType, grantReason } : {}), idempotencyKey });
     setMessage(result.ok ? "Membership recorded from the authorised product definition." : result.error); if (result.ok) { setOpen(false); setIdempotencyKey(crypto.randomUUID()); }
   }); };
@@ -44,7 +46,7 @@ export function ClubMembershipAssignment({ organisationId, userId, customerId, p
       {!selected?.fixedTermValue && selected && selected.priceMinor > 0 ? <><div className={styles.dateGrid}><label>Payment method<select value={method} onChange={event => { setMethod(event.target.value as typeof method); setTerminalSuccess(false); }}><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option><option value="external_card">External card terminal/provider</option></select></label><label>Venue<select required value={locationId} onChange={event => setLocationId(event.target.value)}><option value="">Choose venue</option>{locations.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}</select></label></div><label>Payment received / claimed at<input required type="datetime-local" value={paymentReceivedAt} onChange={event => setPaymentReceivedAt(event.target.value)} /></label><label>Receipt or transaction reference {method === "bank_transfer" ? null : <span className="muted">(optional)</span>}<input required={method === "bank_transfer"} value={reference} onChange={event => setReference(event.target.value)} /></label>{method === "external_card" ? <label><input type="checkbox" required checked={terminalSuccess} onChange={event => setTerminalSuccess(event.target.checked)} />I saw the external terminal show a successful payment</label> : null}<label>Payment note<textarea required minLength={8} placeholder="Steve paid £27 cash, deposited in Rotherham box." value={evidence} onChange={event => setEvidence(event.target.value)} /></label></> : null}
       {!selected?.isLifetime ? <div className={styles.dateGrid}><label>Starts<input type="date" required value={startsAt} onChange={event => setStartsAt(event.target.value)} /></label><label>Ends <span className="muted">(optional)</span><input type="date" value={endsAt} onChange={event => setEndsAt(event.target.value)} /></label></div> : null}
       <button type="submit" className="primary" disabled={pending || !productId || Boolean(selected?.fixedTermValue && grantReason.trim().length < 8) || Boolean(selected?.isLifetime && (evidence.trim().length < 8 || method === "bank_transfer" && !reference.trim() || method === "external_card" && !terminalSuccess))}>{pending ? "Saving…" : selected?.isLifetime ? "Record Golden Ticket and payment" : selected?.fixedTermValue ? "Record fixed-term membership" : "Continue with membership"}</button>
-      {message ? <p className="muted" role="status">{message}</p> : null}
+      {message ? <p className="muted" role="status">{message}{paymentReviewPending ? <> <Link href={`/club/payments/membership?org=${encodeURIComponent(organisationId)}`}>Open payment review</Link>.</> : null}</p> : null}
     </form> : null}
   </div>;
 }

@@ -5,6 +5,7 @@ import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOperationalContext } from "@/lib/club-server-context";
 import { requiresMadhouseProviderCheckout } from "@/lib/madhouse-billing";
 import { nudgeNotificationWorker } from "@/lib/notification-nudge";
+import { normalizeStaffCustomerInput } from "@/lib/club-customer-input";
 
 type ActionResult = { ok: true; membershipId: string } | { ok: false; error: string };
 
@@ -332,12 +333,11 @@ export async function createClubCustomerAction(input: { organisationId: string; 
     if (!user) return { ok: false, error: "Sign in to add a person." };
     const context = await resolveClubOperationalContext(supabase, user.id, input.organisationId);
     if (!context || !(await context.repository.hasCapability(context.organisation.id, user.id, "members.create"))) return { ok: false, error: "You don’t have permission to add people." };
-    const displayName = input.displayName.trim();
-    const email = input.email?.trim();
-    if (!displayName || displayName.length > 120 || !email || !email.includes("@") || email.length > 200) return { ok: false, error: "A valid email is required for a new member." };
+    const details = normalizeStaffCustomerInput(input);
+    if (!details.ok) return { ok: false, error: details.error };
     const existing = await context.repository.listCustomers(context.organisation.id);
-    if (existing.some(customer => customer.email && customer.email.toLowerCase() === email.toLowerCase())) return { ok: false, error: "A person with that email is already in this organisation." };
-    const customer = await context.repository.createCustomer({ organisationId: context.organisation.id, displayName, email, ...(input.phone?.trim() ? { phone: input.phone.trim() } : {}), status: "guest" });
+    if (details.email && existing.some(customer => customer.email && customer.email.toLowerCase() === details.email)) return { ok: false, error: "A person with that email is already in this organisation." };
+    const customer = await context.repository.createCustomer({ organisationId: context.organisation.id, displayName: details.displayName, ...(details.email ? { email: details.email } : {}), ...(details.phone ? { phone: details.phone } : {}), status: "guest" });
     await context.repository.appendAuditEvent({ organisationId: context.organisation.id, action: "person.created", targetType: "customer", targetId: customer.id });
     revalidatePath(`/club/members?org=${encodeURIComponent(context.organisation.id)}`);
     return { ok: true, customerId: customer.id };
