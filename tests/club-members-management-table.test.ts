@@ -34,6 +34,19 @@ test("arrears filter only marks users present in the authorised authoritative bi
   assert.deepEqual(currentDirectoryGraceRows(rows, now).map(row => row.customer_id), ["failed-in-grace"]);
 });
 
+test("directory exposes grace, lifetime and verified payment-suspension views without conflating lifecycle and access", () => {
+  const graceUsers = new Set(["user-grace"]);
+  assert.equal(clubMembershipStatusMatches("active", "grace", "user-grace", new Set(["user-grace"]), undefined, new Set(), graceUsers), true);
+  assert.equal(clubMembershipStatusMatches("active", "grace", "user-current", new Set(["user-current"])), false);
+  assert.equal(clubMembershipStatusMatches("lifetime", "lifetime"), true);
+  const filters = { query: "", status: "all", access: "payment_suspended", home: "all", plan: "all", arrearsUserIds: new Set<string>() };
+  assert.equal(matchesClubMemberDirectoryFilters({ ...base, accessReason: "payment_action_required" }, filters), true);
+  assert.equal(matchesClubMemberDirectoryFilters({ ...base, accessReason: "induction_required" }, filters), false);
+  assert.match(directory, /Within grace/);
+  assert.match(directory, /Access suspended/);
+  assert.match(page, /projectedAccessReasonByCustomer/);
+});
+
 test("search includes email, phone and record reference, with home and plan filters", () => {
   const filters = { query: "07123", status: "all", access: "all", home: "all", plan: "all", arrearsUserIds: new Set<string>() };
   assert.equal(matchesClubMemberDirectoryFilters(base, filters), true);

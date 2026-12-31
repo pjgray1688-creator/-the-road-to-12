@@ -13,6 +13,8 @@ export type ClubDirectoryRow = {
   customerId?: string;
   paymentMethod?: "cash" | "in_gym_card" | "stripe" | "gocardless" | "bank_transfer" | "unconfirmed";
   accessState?: string;
+  /** Canonical access-projection reason, when the projection has been loaded. */
+  accessReason?: string;
   membershipActive?: boolean;
   r12Linked?: boolean;
   accountVerified?: boolean;
@@ -56,7 +58,7 @@ export function clubMembershipHasExpiredActiveDates(status: string | undefined, 
   return Number.isFinite(start) && Number.isFinite(end) && start <= nowMs && end <= nowMs;
 }
 
-export function clubMembershipStatusMatches(status: string | undefined, filter: string, userId?: string, arrearsUserIds: ReadonlySet<string> = new Set(), customerId?: string, arrearsCustomerIds: ReadonlySet<string> = new Set(), graceUserIds: ReadonlySet<string> = new Set(), graceCustomerIds: ReadonlySet<string> = new Set(), projectedAccessAllowed = false) {
+export function clubMembershipStatusMatches(status: string | undefined, filter: string, userId?: string, arrearsUserIds: ReadonlySet<string> = new Set(), customerId?: string, arrearsCustomerIds: ReadonlySet<string> = new Set(), graceUserIds: ReadonlySet<string> = new Set(), graceCustomerIds: ReadonlySet<string> = new Set(), projectedAccessAllowed = false, accessReason?: string) {
   if (filter === "all") return true;
   const value = (status ?? "").toLowerCase();
   const hasArrears = Boolean((userId && arrearsUserIds.has(userId)) || (customerId && arrearsCustomerIds.has(customerId)));
@@ -64,6 +66,8 @@ export function clubMembershipStatusMatches(status: string | undefined, filter: 
   // Lapsed is a payment-recovery view. Members can also appear in Active while
   // their verified seven-day/retry grace still permits access.
   if (filter === "lapsed") return hasArrears && ["active", "expired", "lapsed"].includes(value);
+  if (filter === "grace") return inGrace;
+  if (filter === "access_suspended") return accessReason === "payment_action_required";
   if (filter === "active") return (["active", "lifetime"].includes(value) && (!hasArrears || inGrace || projectedAccessAllowed)) || inGrace;
   if (filter === "expired") return ["expired", "lapsed"].includes(value);
   if (filter === "cancelled") return value === "cancelled";
@@ -148,6 +152,7 @@ export function matchesClubMemberDirectoryFilters(row: ClubDirectoryRow, filters
   const phoneDigits = (row.phone ?? "").replace(/\D/g, "");
   const accessMatches = filters.access === "all"
     || (filters.access === "active_membership" && row.membershipActive === true)
+    || (filters.access === "payment_suspended" && row.accessReason === "payment_action_required")
     || (filters.access === "linked" && row.r12Linked === true)
     || (filters.access === "credential_issued" && row.credentialIssued === true)
     || (filters.access === "access_eligible" && row.accessEligible === true);
@@ -155,7 +160,7 @@ export function matchesClubMemberDirectoryFilters(row: ClubDirectoryRow, filters
   // remains the default browsing filter when the search field is empty.
   const statusFilter = term ? "all" : filters.status;
   return (!term || searchable.includes(term) || (digits.length >= 4 && phoneDigits.includes(digits)))
-    && clubMembershipStatusMatches(row.status, statusFilter, row.userId, filters.arrearsUserIds, row.customerId, filters.arrearsCustomerIds, filters.graceUserIds, filters.graceCustomerIds, row.projectedAccessAllowed)
+    && clubMembershipStatusMatches(row.status, statusFilter, row.userId, filters.arrearsUserIds, row.customerId, filters.arrearsCustomerIds, filters.graceUserIds, filters.graceCustomerIds, row.projectedAccessAllowed, row.accessReason)
     && accessMatches
     && (filters.home === "all" || row.homeId === filters.home)
     && (filters.plan === "all" || row.plan === filters.plan)

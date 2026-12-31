@@ -50,11 +50,14 @@ export default async function ClubMembersPage({ searchParams }: { searchParams?:
     accessEligible: typeof row.access_eligible === "boolean" ? row.access_eligible : undefined,
   }] as const] : []));
   const projectedAccessRows = !projectedAccessResult.error && Array.isArray(projectedAccessResult.data)
-    ? projectedAccessResult.data as Array<{ customer_id?: string; membership_id?: string; product_id?: string; product_name?: string; product_kind?: string; duration_days?: number | null; is_lifetime?: boolean; membership_status?: string; membership_lifecycle_status?: string; membership_ends_at?: string | null; access_allowed?: boolean; state?: string }>
+    ? projectedAccessResult.data as Array<{ customer_id?: string; membership_id?: string; product_id?: string; product_name?: string; product_kind?: string; duration_days?: number | null; is_lifetime?: boolean; membership_status?: string; membership_lifecycle_status?: string; membership_ends_at?: string | null; access_allowed?: boolean; state?: string; reason?: string | null }>
     : [];
   const projectedAccessByCustomer = Object.fromEntries(projectedAccessRows.flatMap(row =>
     typeof row.customer_id === "string" && typeof row.access_allowed === "boolean"
       ? [[row.customer_id, row.access_allowed] as const] : []));
+  const projectedAccessReasonByCustomer = Object.fromEntries(projectedAccessRows.flatMap(row =>
+    typeof row.customer_id === "string" && typeof row.reason === "string"
+      ? [[row.customer_id, row.reason] as const] : []));
   const customerById = new Map(customers.map(customer => [customer.id, customer]));
   const unlinkedMembershipCustomers = !unlinkedMembershipError && Array.isArray(unlinkedMembershipData)
     ? unlinkedMembershipData.flatMap((value: unknown) => {
@@ -76,6 +79,7 @@ export default async function ClubMembersPage({ searchParams }: { searchParams?:
         ...(typeof row.membership_ends_at === "string" ? { membershipEndsAt: row.membership_ends_at } : {}),
         membershipLifetime: Boolean(typeof row.membership_name === "string" && lifetimeProductNames.has(row.membership_name)),
         ...(facts ? { membershipActive: facts.membershipActive, r12Linked: facts.r12Linked, accountVerified: facts.accountVerified, credentialIssued: facts.credentialIssued, accessEligible: projectedAccessByCustomer[row.id] ?? facts.accessEligible } : {}),
+        ...(projectedAccessReasonByCustomer[row.id] ? { accessReason: projectedAccessReasonByCustomer[row.id] } : {}),
         ...(typeof row.phone === "string" && row.phone.trim() ? { phone: row.phone } : customer?.phone ? { phone: customer.phone } : {}),
         ...(savedHome ? { homeLocation: { id: savedHome.id, name: savedHome.name } } : {}),
       }];
@@ -93,6 +97,7 @@ export default async function ClubMembersPage({ searchParams }: { searchParams?:
   const directoryMembers = members.map(member => {
     const facts = member.customerId ? accessFactsByCustomer.get(member.customerId) : undefined;
     return { ...member, phone: member.customerId ? customerById.get(member.customerId)?.phone : undefined,
+      ...(member.customerId && projectedAccessReasonByCustomer[member.customerId] ? { accessReason: projectedAccessReasonByCustomer[member.customerId] } : {}),
       membershipLifetime: Boolean(member.membershipName && lifetimeProductNames.has(member.membershipName)),
       ...(facts ? { membershipActive: facts.membershipActive, r12Linked: facts.r12Linked, accountVerified: facts.accountVerified, credentialIssued: facts.credentialIssued, accessEligible: member.customerId ? projectedAccessByCustomer[member.customerId] ?? facts.accessEligible : facts.accessEligible } : {}) };
   });
@@ -114,6 +119,7 @@ export default async function ClubMembersPage({ searchParams }: { searchParams?:
     const common = {
       ...(row.product_name ? { membershipName: row.product_name } : {}), membershipStatus,
       ...(typeof row.membership_ends_at === "string" ? { membershipEndsAt: row.membership_ends_at } : {}),
+      ...(typeof row.reason === "string" ? { accessReason: row.reason } : {}),
       membershipLifetime: row.is_lifetime === true, membershipActive: row.access_allowed === true, accessEligible: row.access_allowed === true,
       ...(homeLocation ? { homeLocation: { id: homeLocation.id, name: homeLocation.name } } : {}),
     };
@@ -135,10 +141,10 @@ export default async function ClubMembersPage({ searchParams }: { searchParams?:
     }),
     ...unlinkedMembershipCustomers.map(customer => [customer.id, { id: customer.id, displayName: customer.displayName, email: customer.email, phone: customer.phone }] as const),
   ]).values()];
-  const allowedStatuses = new Set(["all", "active", "lapsed", "expired", "cancelled"]);
+  const allowedStatuses = new Set(["all", "active", "grace", "lapsed", "access_suspended", "expired", "cancelled", "lifetime"]);
   const sort = ["name", "home", "plan", "status", "ends"].includes(params?.sort ?? "") ? params?.sort as "name" | "home" | "plan" | "status" | "ends" : "name";
   const page = Math.max(1, Math.min(100000, Number.parseInt(params?.page ?? "1", 10) || 1));
-  const allowedAccess = new Set(["all", "active_membership", "linked", "credential_issued", "access_eligible"]);
+  const allowedAccess = new Set(["all", "active_membership", "payment_suspended", "linked", "credential_issued", "access_eligible"]);
   return <AppShell className="module-page club-page">
     <PageHeader title="Members" description="Search member records, manage memberships and open access or billing details." />
     <ClubSectionNav organisation={context.organisation} role={context.role} contexts={context.availableContexts} />

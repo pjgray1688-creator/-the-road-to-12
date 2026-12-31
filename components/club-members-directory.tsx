@@ -7,8 +7,8 @@ import type { ClubFinanceMemberCounts } from "@/lib/glow-zone-finance";
 import { clubDirectoryMembershipStatus, clubDirectoryPageCount, compareClubMemberDirectoryRows, formatClubMemberDisplayName, matchesClubMemberDirectoryFilters, type ClubDirectoryRow, type ClubDirectorySortField } from "@/lib/club-member-directory";
 import styles from "./club-members-directory.module.css";
 
-type DirectoryMember = ClubMemberSummaryRead & { phone?: string; paymentMethod?: ClubDirectoryRow["paymentMethod"]; membershipLifetime?: boolean; membershipActive?: boolean; r12Linked?: boolean; accountVerified?: boolean; credentialIssued?: boolean; accessEligible?: boolean };
-type ImportedMember = { id: string; userId?: string; displayName: string; email?: string; phone?: string; paymentMethod?: ClubDirectoryRow["paymentMethod"]; membershipName?: string; membershipStatus?: string; directoryStatus?: string; membershipEndsAt?: string; membershipLifetime?: boolean; membershipActive?: boolean; r12Linked?: boolean; accountVerified?: boolean; credentialIssued?: boolean; accessEligible?: boolean; homeLocation?: { id: string; name: string } };
+type DirectoryMember = ClubMemberSummaryRead & { phone?: string; paymentMethod?: ClubDirectoryRow["paymentMethod"]; accessReason?: string; membershipLifetime?: boolean; membershipActive?: boolean; r12Linked?: boolean; accountVerified?: boolean; credentialIssued?: boolean; accessEligible?: boolean };
+type ImportedMember = { id: string; userId?: string; displayName: string; email?: string; phone?: string; paymentMethod?: ClubDirectoryRow["paymentMethod"]; accessReason?: string; membershipName?: string; membershipStatus?: string; directoryStatus?: string; membershipEndsAt?: string; membershipLifetime?: boolean; membershipActive?: boolean; r12Linked?: boolean; accountVerified?: boolean; credentialIssued?: boolean; accessEligible?: boolean; homeLocation?: { id: string; name: string } };
 type SortField = ClubDirectorySortField;
 type Props = {
   members: DirectoryMember[];
@@ -35,8 +35,8 @@ type Props = {
 };
 
 const pageSize = 25;
-const statusOptions = [["active", "Active"], ["lapsed", "Lapsed"], ["expired", "Expired"], ["cancelled", "Cancelled"], ["all", "All"]] as const;
-const labelStatus = (value?: string) => value ? ({ expired: "Expired", lapsed: "Lapsed", cancelled: "Cancelled", ended: "Expired", former: "Expired", lifetime: "Active" } as Record<string, string>)[value.toLowerCase()] ?? value.replace(/_/g, " ").replace(/\b\w/g, letter => letter.toUpperCase()) : "No current membership";
+const statusOptions = [["active", "Active"], ["grace", "Within grace"], ["lapsed", "Lapsed"], ["access_suspended", "Access suspended"], ["expired", "Expired"], ["cancelled", "Cancelled"], ["lifetime", "Lifetime"], ["all", "All"]] as const;
+const labelStatus = (value?: string) => value ? ({ expired: "Expired", lapsed: "Lapsed", cancelled: "Cancelled", ended: "Expired", former: "Expired", lifetime: "Lifetime", grace: "Within grace", access_suspended: "Access suspended" } as Record<string, string>)[value.toLowerCase()] ?? value.replace(/_/g, " ").replace(/\b\w/g, letter => letter.toUpperCase()) : "No current membership";
 const formatDate = (value?: string) => value ? new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—";
 const normaliseStatus = (value?: string) => (value ?? "").toLowerCase();
 const factLabel = (value: boolean | undefined, yes: string, no: string) => value === undefined ? "Not checked" : value ? yes : no;
@@ -69,13 +69,13 @@ export function ClubMembersDirectory({ members, organisationId, customers = [], 
       paymentMethod: (member.customerId ? paymentMethodsByCustomer[member.customerId] : undefined) ?? "unconfirmed",
       plan: member.membershipName, status: clubDirectoryMembershipStatus(member.membershipStatus, member.membershipEndsAt, new Date(), member.membershipLifetime, Boolean((member.userId && graceUsers.has(member.userId)) || (member.customerId && graceCustomers.has(member.customerId))), projectedAccessByCustomer[member.customerId ?? member.id] === true), endsAt: member.membershipEndsAt,
       homeId: member.homeLocation?.id, homeName: member.homeLocation?.name,
-      ref: (member.customerId ?? member.id).slice(0, 8).toUpperCase(), accessState: member.accessState,
+      ref: (member.customerId ?? member.id).slice(0, 8).toUpperCase(), accessState: member.accessState, accessReason: member.accessReason,
       membershipActive: member.membershipActive, r12Linked: member.r12Linked ?? Boolean(member.userId), accountVerified: member.accountVerified,
       credentialIssued: member.credentialIssued, accessEligible: member.accessEligible, projectedAccessAllowed: projectedAccessByCustomer[member.customerId ?? member.id], imported: false,
     })),
     ...customers.map(customer => ({
       key: `customer:${customer.id}`, id: customer.id, customerId: customer.id, userId: customer.userId, displayName: formatClubMemberDisplayName(customer.displayName),
-      paymentMethod: paymentMethodsByCustomer[customer.id] ?? "unconfirmed",
+      paymentMethod: paymentMethodsByCustomer[customer.id] ?? "unconfirmed", accessReason: customer.accessReason,
       email: customer.email, phone: customer.phone, plan: customer.membershipName,
       status: customer.membershipName
         ? clubDirectoryMembershipStatus(customer.membershipStatus ?? customer.directoryStatus, customer.membershipEndsAt, new Date(), customer.membershipLifetime, Boolean((customer.userId && graceUsers.has(customer.userId)) || graceCustomers.has(customer.id)), projectedAccessByCustomer[customer.id] === true)
@@ -135,10 +135,10 @@ export function ClubMembersDirectory({ members, organisationId, customers = [], 
       <label><span className={styles.filterLabel}>Home gym</span><select aria-label="Filter home gym" value={homeFilter} onChange={event => changeFilter(setHomeFilter, event.target.value)}><option value="all">All home gyms</option>{homes.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
       <label><span className={styles.filterLabel}>Membership or pass type</span><select aria-label="Filter membership or pass type" value={planFilter} onChange={event => changeFilter(setPlanFilter, event.target.value)}><option value="all">All membership and pass types</option>{plans.map(plan => <option key={plan} value={plan}>{plan}</option>)}</select></label>
     </div>
-    <div className={styles.statusViews} role="group" aria-label="Member directory views">{statusOptions.slice(0, 5).map(([value, label]) => <button type="button" key={value} aria-pressed={statusFilter === value} onClick={() => changeFilter(setStatusFilter, value)}>{label}</button>)}</div>
+    <div className={styles.statusViews} role="group" aria-label="Member directory views">{statusOptions.map(([value, label]) => <button type="button" key={value} aria-pressed={statusFilter === value} onClick={() => changeFilter(setStatusFilter, value)}>{label}</button>)}</div>
     <div className={styles.mobileFilters}>
       <label className={styles.mobileSearch}><span className={styles.filterLabel}>Global member search</span><input type="search" aria-label="Search name, email, phone or member reference" placeholder="Name, email, phone or reference" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>
-      <label><span className="sr-only">Filter member access status</span><select aria-label="Filter member access status" value={accessFilter} onChange={event => changeFilter(setAccessFilter, event.target.value)}><option value="all">All access states</option><option value="active_membership">Active membership</option><option value="linked">R12 linked</option><option value="credential_issued">PIN or QR issued</option><option value="access_eligible">Access eligible now</option></select></label>
+      <label><span className="sr-only">Filter member access status</span><select aria-label="Filter member access status" value={accessFilter} onChange={event => changeFilter(setAccessFilter, event.target.value)}><option value="all">All access states</option><option value="active_membership">Active membership</option><option value="payment_suspended">Payment access suspended</option><option value="linked">R12 linked</option><option value="credential_issued">PIN or QR issued</option><option value="access_eligible">Access eligible now</option></select></label>
       <label><span className="sr-only">Filter membership</span><select aria-label="Filter membership" value={statusFilter} onChange={event => changeFilter(setStatusFilter, event.target.value)}>{statusOptions.map(([value,label])=><option value={value} key={value}>{label}</option>)}</select></label>
       <label><span className="sr-only">Filter membership or pass type</span><select aria-label="Filter membership or pass type" value={planFilter} onChange={event=>changeFilter(setPlanFilter,event.target.value)}><option value="all">All membership and pass types</option>{plans.map(plan=><option value={plan} key={plan}>{plan}</option>)}</select></label>
       <label><span className="sr-only">Filter payment method</span><select aria-label="Filter payment method" value={paymentMethodFilter} onChange={event=>changeFilter(setPaymentMethodFilter,event.target.value)}><option value="all">All payment methods</option><option value="cash">Cash</option><option value="in_gym_card">In-gym card</option><option value="stripe">Stripe</option><option value="gocardless">GoCardless</option><option value="bank_transfer">Bank transfer</option><option value="unconfirmed">Unconfirmed</option></select></label>
