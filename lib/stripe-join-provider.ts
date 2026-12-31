@@ -11,6 +11,7 @@ export type StripeCheckoutSession = {
   payment_intent: string | null;
   customer: string | null;
   subscription: string | null;
+  expires_at?: number;
   metadata?: Record<string, string>;
 };
 export type StripeExistingMemberCheckoutSession = {
@@ -212,6 +213,17 @@ export type StripeInvoice = {
 export function retrieveStripeCheckoutSession(id: string, fetcher?: typeof fetch) {
   return (async () => { await verifyStripeMerchantAccount("madhouse_franchise", fetcher); return stripeMerchantRequest<StripeCheckoutSession>("madhouse_franchise", `/checkout/sessions/${encodeURIComponent(id)}`, {}, fetcher); })();
 }
+
+export function expireStripeCheckoutSession(id: string, fetcher?: typeof fetch) {
+  if (!/^cs_[A-Za-z0-9]+$/.test(id)) throw new Error("A verified Stripe Checkout session is required");
+  return (async () => {
+    await verifyStripeMerchantAccount("madhouse_franchise", fetcher);
+    return stripeMerchantRequest<StripeCheckoutSession>("madhouse_franchise", `/checkout/sessions/${encodeURIComponent(id)}/expire`, {
+      method: "POST", headers: { "Idempotency-Key": `r12-expire-unsafe-join-${id}` },
+    }, fetcher);
+  })();
+}
+
 export function retrieveStripeCharge(id: string, fetcher?: typeof fetch) {
   return (async () => { await verifyStripeMerchantAccount("madhouse_franchise", fetcher); return stripeMerchantRequest<StripeCharge>("madhouse_franchise", `/charges/${encodeURIComponent(id)}`, {}, fetcher); })();
 }
@@ -223,6 +235,7 @@ export function retrieveStripeInvoice(id: string, fetcher?: typeof fetch) {
 export function createStripeCheckoutSession(input: {
   requestId: string; generation: number; membershipProductId: string; email: string; productName: string; checkoutKind: string;
   joiningFeeMinor: number; recurringAmountMinor: number; firstPeriodMinor?: number; recurringStartsAt?: string; upfrontAmountMinor: number; currency: string;
+  expiresAt?: number;
   stripeCustomerId?: string | null;
   successUrl: string; cancelUrl: string;
 }, fetcher?: typeof fetch) {
@@ -256,6 +269,13 @@ export function createStripeCheckoutSession(input: {
     body.set("customer", input.stripeCustomerId);
   } else {
     body.set("customer_email", input.email);
+  }
+  if (input.expiresAt !== undefined) {
+    const remaining = input.expiresAt - Math.floor(Date.now() / 1000);
+    if (!Number.isSafeInteger(input.expiresAt) || remaining < 30 * 60 || remaining > 24 * 60 * 60) {
+      throw new Error("Stripe checkout expiry is outside the supported 30-minute to 24-hour window");
+    }
+    body.set("expires_at", String(input.expiresAt));
   }
   if (monthly) {
     body.set("line_items[0][price_data][recurring][interval]", "month");

@@ -8,6 +8,7 @@ import {
   isMadhouseFlashSaleLive,
   isMadhouseFlashSaleProduct,
   madhouseFlashSaleMinimumTotalMinor,
+  madhouseFlashSaleCheckoutExpiry,
 } from "../lib/madhouse-new-year-flash-sale";
 
 const migration = readFileSync("supabase/migrations/2027-04-54-madhouse-new-years-day-flash-sale.sql", "utf8");
@@ -44,6 +45,24 @@ test("public joining requires acceptance and persists 12-month offer terms serve
   assert.match(migration, /madhouse_offer_minimum_total_minor=total/);
   assert.match(migration, /madhouse_offer_commitment_ends_at=started\+interval '12 months'/);
   assert.match(migration, /statement_timestamp\(\)>=starts_at and statement_timestamp\(\)<ends_at/);
-  assert.match(migration, /coalesce\(r\.recurring_amount_minor,r\.first_period_minor\)/);
+  assert.match(migration, /r\.stripe_customer_id,r\.stripe_subscription_id,r\.recurring_amount_minor,p\.currency,''monthly'',v_next/);
+  assert.match(migration, /r\.stripe_subscription_id,r\.recurring_amount_minor,p\.currency,''monthly'',v_next,v_period/);
+  assert.match(migration, /'2027-01-01 00:00:00 Europe\/London'::timestamptz,true,now\(\)/);
+  assert.match(migration, /madhouse_offer_expires_at/);
+});
+
+test("Stripe checkout remains bounded by the London sale deadline", () => {
+  const endsAt = "2027-01-01T00:00:00.000Z";
+  const end = Date.parse(endsAt);
+  assert.equal(madhouseFlashSaleCheckoutExpiry(end - 24 * 60 * 60 * 1000, endsAt), Math.floor(end / 1000));
+  assert.equal(madhouseFlashSaleCheckoutExpiry(end - 30 * 60 * 1000, endsAt), Math.floor(end / 1000));
+  assert.throws(() => madhouseFlashSaleCheckoutExpiry(end - 29 * 60 * 1000, endsAt), /no longer available/);
+  assert.throws(() => madhouseFlashSaleCheckoutExpiry(end, endsAt), /no longer available/);
+  const stripe = readFileSync("lib/stripe-join-provider.ts", "utf8");
+  assert.match(stripe, /body\.set\("expires_at", String\(input\.expiresAt\)\)/);
+  assert.match(stripe, /\/checkout\/sessions\/\$\{encodeURIComponent\(id\)\}\/expire/);
+  const action = readFileSync("app/club/join/actions.ts", "utf8");
+  assert.match(action, /madhouse_offer_campaign_key === "2027-new-years-day-flash"/);
+  assert.match(action, /existing\.expires_at! > deadlineEpoch/);
 });
 

@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { assertGoCardlessConfiguration, createGoCardlessRedirectFlow, retrieveGoCardlessRedirectFlow } from "@/lib/gocardless-join-provider";
 import { siteUrl } from "@/lib/site-url";
-import { createStripeCheckoutSession, retrieveStripeCheckoutSession } from "@/lib/stripe-join-provider";
+import { createStripeCheckoutSession, expireStripeCheckoutSession, retrieveStripeCheckoutSession } from "@/lib/stripe-join-provider";
 import { readStripeMerchantConfig } from "@/lib/stripe-merchant";
 import { assertMadhouseStripeEnvironment } from "@/lib/madhouse-payment-safety";
 import { adminSupabase } from "@/lib/supabase-admin";
@@ -17,7 +17,7 @@ import { encryptReadinessAnswers, healthAnswerEncryptionReady, validReadinessAns
 import { readinessGuidance, readinessNeedsAdvice } from "@/lib/madhouse-health-screening-content";
 import type { ReadinessAnswers } from "@/lib/madhouse-health-screening-content";
 import { validateSecondCouplesApplicant } from "@/lib/madhouse-joining-safety";
-import { MADHOUSE_FLASH_SALE_VERSION } from "@/lib/madhouse-new-year-flash-sale";
+import { MADHOUSE_FLASH_SALE_VERSION, madhouseFlashSaleCheckoutExpiry } from "@/lib/madhouse-new-year-flash-sale";
 
 export type JoiningActionResult = { ok: true; requestId: string; status: string; paymentState: string; productName: string; amountMinor: number; upfrontAmountMinor: number; checkoutKind: string; billing: string; durationDays?: number } | { ok: false; error: string; existingMember?: boolean };
 export type JoinDetails = {
@@ -317,6 +317,7 @@ type ProviderContext = {
   checkout_kind: string; joining_fee_minor: number; first_period_minor: number; recurring_amount_minor?: number; recurring_starts_at?: string | null;
   upfront_payment_state: string; recurring_authority_state: string;
   email: string; stripe_checkout_session_id?: string | null; stripe_checkout_generation: number;
+  madhouse_offer_campaign_key?: string | null; madhouse_offer_expires_at?: string | null;
   stripe_customer_id?: string | null; stripe_account_id?: string | null;
   gocardless_redirect_flow_id?: string | null; gocardless_mandate_id?: string | null; gocardless_flow_generation: number;
 };
@@ -388,9 +389,18 @@ export async function startJoinCardCheckoutAction(requestId: string, continuatio
     if (accountError) throw new Error("Stripe membership account could not be bound to the joining request.");
     if (context.stripe_checkout_session_id) {
       const existing = await retrieveStripeCheckoutSession(context.stripe_checkout_session_id);
-      if (existing.status === "open" && existing.url) return { ok: true, url: existing.url };
+      if (existing.status === "open" && existing.url) {
+        if (context.madhouse_offer_campaign_key === "2027-new-years-day-flash") {
+          const deadline = Date.parse(context.madhouse_offer_expires_at ?? "");
+          if (!Number.isFinite(deadline) || Date.now() >= deadline) throw new Error("The New Year offer has ended. Restart joining to see the current price.");
+          const deadlineEpoch = Math.floor(deadline / 1000);
+          if (!Number.isSafeInteger(existing.expires_at) || existing.expires_at! > deadlineEpoch) {
+            await expireStripeCheckoutSession(existing.id);
+          } else return { ok: true, url: existing.url };
+        } else return { ok: true, url: existing.url };
+      }
       if (existing.status === "complete" && ![context.upfront_payment_state, context.recurring_authority_state].includes("failed")) return { ok: true, pending: true, message: "Stripe is confirming your payment and subscription. This page will update after the signed webhook arrives." };
-      context = await prepareProvider(requestId, "stripe", context.stripe_checkout_session_id);
+      context = await prepareProvider(requestId, "stripe", context.stripe_checkout_session_id!);
       stripeConfig = readStripeMerchantConfig("madhouse_franchise");
       assertMadhouseStripeMode(context.organisation_slug, stripeConfig.mode);
       if (context.stripe_account_id && context.stripe_account_id !== stripeConfig.accountId) {
@@ -400,12 +410,16 @@ export async function startJoinCardCheckoutAction(requestId: string, continuatio
       if (accountError) throw new Error("Stripe membership account could not be bound to the joining request.");
     }
     const base = siteUrl();
+    const flashSaleExpiry = context.madhouse_offer_campaign_key === "2027-new-years-day-flash"
+      ? madhouseFlashSaleCheckoutExpiry(Date.now(), context.madhouse_offer_expires_at ?? "")
+      : undefined;
     const session = await createStripeCheckoutSession({
       requestId, generation: context.stripe_checkout_generation, membershipProductId: context.membership_product_id, email: context.email, productName: context.product_name,
       stripeCustomerId: context.stripe_customer_id,
       checkoutKind: context.checkout_kind, joiningFeeMinor: context.joining_fee_minor,
       firstPeriodMinor: context.first_period_minor, recurringAmountMinor: context.recurring_amount_minor ?? context.first_period_minor,
       recurringStartsAt: context.recurring_starts_at ?? undefined,
+      expiresAt: flashSaleExpiry,
       upfrontAmountMinor: context.upfront_amount_minor, currency: context.currency,
       successUrl: context.organisation_slug === "madhouse-gym" ? `${base}/join/madhouse-gym?billing=card-returned${continuation ? "&programme=transformation-2027" : ""}` : `${base}/join/${encodeURIComponent(context.organisation_slug)}?billing=card-returned`,
       cancelUrl: context.organisation_slug === "madhouse-gym" ? `${base}/join/madhouse-gym?billing=card-cancelled${continuation ? "&programme=transformation-2027" : ""}` : `${base}/join/${encodeURIComponent(context.organisation_slug)}?billing=card-cancelled`,

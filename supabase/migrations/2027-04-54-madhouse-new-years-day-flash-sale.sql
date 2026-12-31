@@ -17,7 +17,9 @@ begin
   select org,p.id,'2027-new-years-day-flash','New Year''s Day Flash Sale',100,
     '2027-01-01 00:00:00 Europe/London'::timestamptz,
     '2027-01-02 00:00:00 Europe/London'::timestamptz,
-    '2027-01-02 00:00:00 Europe/London'::timestamptz,true,now()
+    -- Goodie bags remain part of the existing January offer and stop at the
+    -- flash-sale boundary. The £1 sale itself does not extend that benefit.
+    '2027-01-01 00:00:00 Europe/London'::timestamptz,true,now()
   from public.club_products p where p.organisation_id=org and p.kind='membership' and p.billing='recurring' and p.sellable and p.archived_at is null
     and ((p.name='Standard Monthly' and p.price_minor=2700)
       or (p.name='Concession Monthly' and p.price_minor=2200)
@@ -144,6 +146,13 @@ begin
     if patched=definition then raise exception 'Stripe recurring-price projection changed; refusing flash-sale installation'; end if;
     definition:=patched;
   end if;
+  patched:=replace(definition,
+    '''recurring_starts_at'',r.recurring_starts_at,',
+    '''recurring_starts_at'',r.recurring_starts_at,''madhouse_offer_campaign_key'',r.madhouse_offer_campaign_key,''madhouse_offer_expires_at'',(select active_promo.ends_at from public.club_membership_promotions active_promo where active_promo.id=r.promotion_id and active_promo.organisation_id=r.organisation_id and active_promo.product_id=r.product_id and active_promo.campaign_key=r.madhouse_offer_campaign_key and active_promo.active),');
+  if patched=definition and position('madhouse_offer_expires_at' in definition)=0 then
+    raise exception 'Stripe promotion expiry projection changed; refusing deadline enforcement';
+  end if;
+  definition:=patched;
   needle:='  if r.upfront_payment_state=''confirmed'' and (r.checkout_kind<>''monthly_recurring'' or r.recurring_authority_state=''confirmed'') then raise exception ''Stripe checkout is not required'' using errcode=''22023''; end if;';
   replacement:=needle||E'\n  if r.madhouse_offer_campaign_key=''2027-new-years-day-flash'' or exists(select 1 from public.club_membership_promotions promo where promo.id=r.promotion_id and promo.campaign_key=''2027-new-years-day-flash'') then\n    if r.madhouse_offer_campaign_key is distinct from ''2027-new-years-day-flash''\n      or r.madhouse_offer_accepted_version is distinct from ''madhouse-new-years-day-2027-12-month-v1''\n      or r.madhouse_offer_accepted_at is null or r.madhouse_offer_first_period_minor<>100\n      or r.first_period_minor<>100 or r.joining_fee_minor<>0\n      or r.madhouse_offer_minimum_months<>12\n      or r.madhouse_offer_minimum_total_minor<>100+(r.recurring_amount_minor*11)\n      or not exists(select 1 from public.club_membership_promotions promo where promo.id=r.promotion_id\n        and promo.organisation_id=r.organisation_id and promo.product_id=r.product_id\n        and promo.campaign_key=''2027-new-years-day-flash'' and promo.active\n        and statement_timestamp()>=promo.starts_at and statement_timestamp()<promo.ends_at) then\n      raise exception ''The New Year''''s Day offer has expired or its accepted contract is incomplete; restart joining at the current price'' using errcode=''22023'';\n    end if;\n  end if;';
   patched:=replace(definition,needle,replacement);
@@ -159,12 +168,12 @@ begin
   definition:=pg_get_functiondef('public.club_activate_verified_stripe_join(uuid)'::regprocedure);
   patched:=replace(definition,
     'r.stripe_customer_id,r.stripe_subscription_id,r.first_period_minor,p.currency,''monthly'',v_next',
-    'r.stripe_customer_id,r.stripe_subscription_id,coalesce(r.recurring_amount_minor,r.first_period_minor),p.currency,''monthly'',v_next');
+    'r.stripe_customer_id,r.stripe_subscription_id,r.recurring_amount_minor,p.currency,''monthly'',v_next');
   patched:=replace(patched,
     'r.stripe_subscription_id,r.first_period_minor,p.currency,''monthly'',v_next,v_period',
-    'r.stripe_subscription_id,coalesce(r.recurring_amount_minor,r.first_period_minor),p.currency,''monthly'',v_next,v_period');
-  if position('r.stripe_customer_id,r.stripe_subscription_id,coalesce(r.recurring_amount_minor,r.first_period_minor),p.currency,''monthly'',v_next' in patched)=0
-     or position('r.stripe_subscription_id,coalesce(r.recurring_amount_minor,r.first_period_minor),p.currency,''monthly'',v_next,v_period' in patched)=0 then
+    'r.stripe_subscription_id,r.recurring_amount_minor,p.currency,''monthly'',v_next,v_period');
+  if position('r.stripe_customer_id,r.stripe_subscription_id,r.recurring_amount_minor,p.currency,''monthly'',v_next' in patched)=0
+     or position('r.stripe_subscription_id,r.recurring_amount_minor,p.currency,''monthly'',v_next,v_period' in patched)=0 then
     raise exception 'Stripe activation schedule shape changed; refusing to seed a first-month amount as recurring';
   end if;
   execute patched;
@@ -206,7 +215,9 @@ begin
       or has_function_privilege('anon','public.club_accept_madhouse_new_year_flash_sale_terms(uuid,text,boolean)','EXECUTE')
       or position('2027-new-years-day-flash' in pg_get_functiondef('public.club_prepare_stripe_membership_attempt(uuid,text)'::regprocedure))=0
       or position('promotion_campaign_key' in pg_get_functiondef('public.club_list_joinable_memberships(uuid)'::regprocedure))=0
-      or position('coalesce(r.recurring_amount_minor,r.first_period_minor)' in pg_get_functiondef('public.club_activate_verified_stripe_join(uuid)'::regprocedure))=0
+      or position('r.stripe_customer_id,r.stripe_subscription_id,r.recurring_amount_minor,p.currency,''monthly'',v_next' in pg_get_functiondef('public.club_activate_verified_stripe_join(uuid)'::regprocedure))=0
+      or position('r.stripe_subscription_id,r.recurring_amount_minor,p.currency,''monthly'',v_next,v_period' in pg_get_functiondef('public.club_activate_verified_stripe_join(uuid)'::regprocedure))=0
+      or position('madhouse_offer_expires_at' in pg_get_functiondef('public.club_prepare_stripe_membership_attempt(uuid,text)'::regprocedure))=0
       or position('e.amount_minor=coalesce(r.recurring_amount_minor,r.first_period_minor)' in pg_get_functiondef('public.club_record_stripe_join_financial_event(uuid,text,text,text)'::regprocedure))=0 then
     raise exception 'Madhouse New Year flash-sale postflight failed';
   end if;
