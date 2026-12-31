@@ -34,7 +34,7 @@ test("reception can create a person without activating a paid membership", () =>
 test("member profiles open the existing sale flow against the current customer without offering duplicate-person creation", () => {
   const profileLayout = read("components/club-member-profile-layout.tsx");
   const customerProfile = read("app/club/members/customer/[customerId]/page.tsx");
-  assert.match(profileLayout, /canAssignMemberships \? <Surface[\s\S]*ClubMemberOnboarding/);
+  assert.match(profileLayout, /canAssignMemberships && !hasExpiredActiveMembership \? <Surface[\s\S]*ClubMemberOnboarding/);
   assert.match(profileLayout, /href="#member-profile-sale">Add membership or pass/);
   assert.match(profileLayout, /Surface id="member-profile-sale"/);
   assert.match(profileLayout, /initialCustomerId=\{customerId\} profileMode/);

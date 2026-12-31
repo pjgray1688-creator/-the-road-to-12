@@ -34,7 +34,7 @@ test("member profile surfaces active-but-expired records without offering a dupl
   const linkedPage = read("app/club/members/[userId]/page.tsx");
   const customerPage = read("app/club/members/customer/[customerId]/page.tsx");
   assert.match(layout, /A membership is marked active but its end date has passed/);
-  assert.match(layout, /!current && !hasExpiredActiveMembership/);
+  assert.match(layout, /customerId && canAssignMemberships && !hasExpiredActiveMembership/);
   assert.match(layout, /membershipDisplayLabel/);
   assert.match(layout, /product\.isLifetime/);
   assert.match(linkedPage, /selectMembershipForManagement/);
