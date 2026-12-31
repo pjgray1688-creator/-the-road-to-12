@@ -39,6 +39,15 @@ test("staff counter-sale confirmation links to both payment review and the membe
   assert.match(onboarding, /Payment recorded for review/);
 });
 
+test("Madhouse front desk can record an audited Golden Ticket receipt from the membership form", () => {
+  assert.match(onboarding, /organisationSlug === "madhouse-gym" && product\.kind === "membership" && product\.isLifetime && product\.priceMinor > 0/);
+  assert.match(onboarding, /recordMadhouseGoldenTicketCounterSaleAction/);
+  assert.match(onboarding, /Check the receipt or successful terminal screen before confirming/);
+  assert.match(onboarding, /No recurring collection was created/);
+  assert.match(onboarding, /Lifetime membership · no expiry/);
+  assert.match(actions, /club_record_madhouse_golden_ticket_counter_sale/);
+});
+
 test("membership assignment retries use one client-generated idempotency key", () => {
   assert.match(assignment, /useState\(\(\) => crypto\.randomUUID\(\)\)/);
   assert.match(assignment, /idempotencyKey/);

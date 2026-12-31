@@ -64,7 +64,9 @@ test("assignment and database guards prevent expiry and all billing enrollment f
   assert.match(action, /product\.isLifetime && input\.endsAt/);
   assert.match(action, /Golden Ticket — Lifetime Membership cannot have an end date/);
   const assignment = source("../components/club-membership-assignment.tsx");
-  assert.match(assignment, /products\.filter\(product => product\.kind === "membership" && !product\.archivedAt && !product\.isLifetime\)/);
+  assert.match(assignment, /products\.filter\(product => product\.kind === "membership" && product\.sellable && !product\.archivedAt\)/);
+  assert.match(assignment, /selected\?\.isLifetime && customerId/);
+  assert.match(assignment, /recordMadhouseGoldenTicketCounterSaleAction/);
   assert.match(assignment, /value=\{endsAt\} onChange=\{event => setEndsAt\(event\.target\.value\)\}/);
   assert.match(action, /p_expires_on: input\.endsAt \|\| null/);
   assert.match(migration, /new\.ends_at:=null/);
