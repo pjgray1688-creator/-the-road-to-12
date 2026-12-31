@@ -31,6 +31,14 @@ test("reception can create a person without activating a paid membership", () =>
   assert.match(onboarding, /createClubCustomerAction/);
 });
 
+test("staff counter-sale confirmation links to both payment review and the member profile", () => {
+  const onboarding = readFileSync("components/club-member-onboarding.tsx", "utf8");
+  assert.match(onboarding, /setCreatedCustomerId\(customerId\)/);
+  assert.match(onboarding, /Open payment review/);
+  assert.match(onboarding, /Open member record/);
+  assert.match(onboarding, /Payment recorded for review/);
+});
+
 test("membership assignment retries use one client-generated idempotency key", () => {
   assert.match(assignment, /useState\(\(\) => crypto\.randomUUID\(\)\)/);
   assert.match(assignment, /idempotencyKey/);
