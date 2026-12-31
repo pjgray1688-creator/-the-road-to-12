@@ -6,7 +6,7 @@ import { useState } from "react";
 import type { ClubRole, Organisation } from "@/lib/club";
 import styles from "./club-shell.module.css";
 
-type NavigationAccess = { members: boolean; payments: boolean; paymentSetup?: boolean; memberMessages?: boolean; management?: boolean; finance?: boolean; memberships?: boolean; programmes?: boolean; coachDiary?: boolean; promotions?: boolean; suppliers?: boolean; staff?: boolean; venues?: boolean; reports?: boolean; services?: boolean };
+type NavigationAccess = { members: boolean; payments: boolean; paymentSetup?: boolean; memberMessages?: boolean; memberInvitations?: boolean; management?: boolean; finance?: boolean; memberships?: boolean; programmes?: boolean; coachDiary?: boolean; promotions?: boolean; suppliers?: boolean; staff?: boolean; venues?: boolean; reports?: boolean; services?: boolean };
 type ClubContextOption = { organisation: Organisation; role: ClubRole; navigation?: NavigationAccess };
 type NavigationGroup = "Overview" | "Members" | "Shop" | "Classes & PT" | "Daily Operations" | "Management";
 type NavigationLink = { label: string; href: string; group: NavigationGroup };
@@ -55,6 +55,7 @@ export function ClubSectionNav({ organisation, role, contexts = [], locations = 
     Members: membersAllowed ? [
       { label: "Member directory", href: `/club/members${query()}`, group: "Members" },
       ...(navigation?.memberMessages ? [{ label: "Communications", href: `/club/members/messages${query()}`, group: "Members" as const }] : []),
+      ...(navigation?.memberInvitations && organisation.slug === "madhouse-gym" && ["owner", "gym_admin"].includes(role) ? [{ label: "R12 account invitations", href: `/club/members/activation${query()}`, group: "Members" as const }] : []),
       ...(organisation.slug === "madhouse-gym" && ["owner", "gym_admin"].includes(role) ? [{ label: "Concession eligibility", href: `/club/members/concession-eligibility${query()}`, group: "Members" as const }] : []),
     ] : [],
     "Classes & PT": [

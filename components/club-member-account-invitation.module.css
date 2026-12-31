@@ -1,0 +1,24 @@
+.invitation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid rgba(164, 119, 255, .24);
+  border-radius: 12px;
+  background: rgba(112, 65, 187, .08);
+}
+
+.copy { display: grid; gap: 3px; min-width: 0; }
+.copy strong { font-size: .9rem; }
+.copy span, .copy small, .message { color: #bfb8ca; font-size: .82rem; }
+.copy span { text-transform: capitalize; }
+.copy small { color: #a9a2b4; }
+.button { min-height: 42px; white-space: nowrap; }
+.message { margin: 0; }
+
+@media (max-width: 600px) {
+  .invitation { align-items: stretch; flex-direction: column; }
+  .button { width: 100%; }
+}

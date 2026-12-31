@@ -16,6 +16,10 @@ import { ClubMemberProfileLayout, type MemberAuditActivity } from "@/components/
 import type { AvailableMembershipReceipt } from "@/components/club-membership-manager";
 import type { MemberStaffNote } from "@/components/club-member-staff-notes";
 import { membershipPaidThroughDateInput } from "@/lib/club-date-display";
+import { validInvitationSecret } from "@/lib/madhouse-member-invitation-token";
+import { madhouseCustomerEmailAvailable } from "@/lib/notification-provider";
+import { madhouseInvitationDeliveryMode } from "@/lib/madhouse-acceptance";
+import { memberInvitationView } from "@/lib/club-member-invitation-view";
 
 type BillingRow = { id: string; amount_minor: number; currency: string; state: string; next_due_at: string; payment_method_family?: string; provider_type?: string; stripe_merchant_entity?: string | null; provider_status?: string; provider_charge_date?: string; mandate_status?: string; collection_status?: string; action_required_reason?: string };
 type JoinState = { id: string; status: string; product_name: string; location_name?: string; payment_state: string; checkout_kind?: string; upfront_amount_minor?: number; upfront_payment_state?: string; recurring_authority_state?: string; membership_id?: string; updated_at: string };
@@ -33,7 +37,7 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
   try {
     const member = context.members.find(item => item.userId === decodeURIComponent(userId));
     if (!member) return <AppShell className="module-page club-page"><PageHeader title="Member" /><EmptyState title="Member not found">This person is not part of the selected organisation.</EmptyState><AppNav /></AppShell>;
-    const [loadedProfile, products, joinResult, canChangeMembershipAccess, canManageHousehold, canPerformInduction, canExtendPaymentGrace, locations, canEditMemberContact, canViewEmergencyContact, canManageOrders, canManageMemberships, canRecordMembershipCash, canViewAccessCredentials, canManageFamilyPricing, canTakeMembershipPayment, canViewFinance, orders] = await Promise.all([
+    const [loadedProfile, products, joinResult, canChangeMembershipAccess, canManageHousehold, canPerformInduction, canExtendPaymentGrace, locations, canEditMemberContact, canViewEmergencyContact, canManageOrders, canManageMemberships, canRecordMembershipCash, canViewAccessCredentials, canManageFamilyPricing, canTakeMembershipPayment, canViewFinance, orders, canLinkMemberAccount] = await Promise.all([
       context.repository.getMemberOperationalProfile(context.organisation.id, member.userId),
       context.repository.listProducts(context.organisation.id, true),
       supabase.rpc("club_get_member_join_state", { p_organisation_id: context.organisation.id, p_user_id: member.userId }),
@@ -52,6 +56,7 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
       context.hasCapability("payments.take"),
       context.hasCapability("finance.view"),
       context.repository.listOrdersForMember(context.organisation.id, undefined, member.userId),
+      context.hasCapability("members.link_account"),
     ]);
     const profileProjectionResult = loadedProfile.customer && context.organisation.id === "fa44592a-1593-4ad3-a621-63a4a4bcbceb"
       ? await supabase.rpc("club_list_madhouse_member_access_projections", { p_organisation_id: context.organisation.id })
@@ -72,6 +77,22 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
       } }
       : loadedProfile;
     const customer = profile.customer;
+    const canManageMemberInvitation = canLinkMemberAccount && ["owner", "gym_admin"].includes(context.role);
+    const invitationPreviewResult = customer && context.organisation.slug === "madhouse-gym" && canManageMemberInvitation
+      ? await supabase.rpc("club_preview_madhouse_member_activation_invitations", { p_organisation_id: context.organisation.id })
+      : { data: null, error: null };
+    const invitationRows = invitationPreviewResult.data && typeof invitationPreviewResult.data === "object"
+      ? (invitationPreviewResult.data as { members?: Array<{ customer_id?: string; state?: string; eligibility?: string; masked_email?: string; sendable?: boolean; invite_expires_at?: string | null }> }).members ?? []
+      : [];
+    const invitation = canManageMemberInvitation && context.organisation.slug === "madhouse-gym"
+      ? invitationPreviewResult.error
+        ? { state: "unavailable", eligibility: "status unavailable", sendable: false }
+        : customer ? memberInvitationView(invitationRows, customer.id) : undefined
+      : undefined;
+    const invitationDeliveryReady = madhouseInvitationDeliveryMode().enabled
+      && validInvitationSecret(process.env.R12_MADHOUSE_MEMBER_INVITATION_TOKEN_SECRET)
+      && Boolean(process.env.R12_NOTIFICATION_WORKER_SECRET?.trim() || process.env.CRON_SECRET?.trim())
+      && madhouseCustomerEmailAvailable();
     const canViewPaymentHistory = canTakeMembershipPayment || canViewFinance;
     const projectedMembership = profile.access?.membershipId
       ? profile.memberships.find(item => item.id === profile.access?.membershipId)
@@ -134,7 +155,7 @@ export default async function ClubMemberProfilePage({ params, searchParams }: { 
     const joinState = !joinResult.error && joinResult.data && typeof joinResult.data === "object" ? joinResult.data as JoinState : undefined;
     const memberOrders = orders;
     return <AppShell className="module-page club-page"><PageHeader title={formatClubMemberDisplayName(customer?.displayName)} /><ClubSectionNav organisation={context.organisation} role={context.role} contexts={context.availableContexts} />
-      <ClubMemberProfileLayout organisationId={context.organisation.id} organisationSlug={context.organisation.slug} asOf={Date.now()} memberUserId={member.userId} memberRole={context.role} profile={profile} customerId={customer?.id} contact={contact} emergency={emergency} emergencyContactUnavailable={Boolean(emergencyResult.error)} safetyUnavailable={Boolean(safetyResult.error)} householdUnavailable={Boolean(householdResult.error)} editableProfile={editableProfile} canEditMemberContact={canEditMemberContact} editLoadFailed={Boolean(editableProfileResult.error)} safety={safety} current={current} hasExpiredActiveMembership={hasExpiredActiveMembership} currentPresentation={currentPresentation} membershipDetails={membershipDetails} availableReceipts={availableReceipts} staffNotes={staffNotes} auditActivity={auditActivity} familyContracts={familyContracts} canManageFamilyPricing={canManageFamilyPricing} products={products} locations={locations} household={household} canManageHousehold={canManageHousehold} canChangeMembershipAccess={canChangeMembershipAccess} canManageMemberships={canManageMemberships} canViewAccessCredentials={canViewAccessCredentials} canRecordMembershipCash={canRecordMembershipCash} canExtendPaymentGrace={canExtendPaymentGrace} canTakeMembershipPayment={canTakeMembershipPayment} canPerformInduction={canPerformInduction} canManageOrders={canManageOrders} canCommunicate={context.navigation.memberMessages} joinState={joinState} billingRows={billingRows} billingHistoryUnavailable={Boolean(billingResult.error)} stripeSetupFlows={stripeSetupFlows} allowSyntheticHandover={process.env.VERCEL_ENV === "preview" && context.organisation.id === "59a3cef9-13ce-4ce3-b231-8011d3c678d4" && customer?.id === "31614680-a955-494c-b42d-b166bfc1d9b0" && member.userId === "a04afec0-399e-4afe-af01-9b61d802951b"} goCardlessTransactions={goCardlessTransactions} goCardlessHistoryUnavailable={Boolean(goCardlessResult.error)} stripeTransactions={stripeTransactions} stripeHistoryUnavailable={Boolean(stripeResult.error)} graceContexts={graceContexts} balance={balance} memberOrders={memberOrders} stripeCancellationScheduled={stripeCancellationScheduled} />
+      <ClubMemberProfileLayout organisationId={context.organisation.id} organisationSlug={context.organisation.slug} asOf={Date.now()} memberUserId={member.userId} memberRole={context.role} profile={profile} customerId={customer?.id} invitation={invitation} invitationDeliveryReady={invitationDeliveryReady} contact={contact} emergency={emergency} emergencyContactUnavailable={Boolean(emergencyResult.error)} safetyUnavailable={Boolean(safetyResult.error)} householdUnavailable={Boolean(householdResult.error)} editableProfile={editableProfile} canEditMemberContact={canEditMemberContact} editLoadFailed={Boolean(editableProfileResult.error)} safety={safety} current={current} hasExpiredActiveMembership={hasExpiredActiveMembership} currentPresentation={currentPresentation} membershipDetails={membershipDetails} availableReceipts={availableReceipts} staffNotes={staffNotes} auditActivity={auditActivity} familyContracts={familyContracts} canManageFamilyPricing={canManageFamilyPricing} products={products} locations={locations} household={household} canManageHousehold={canManageHousehold} canChangeMembershipAccess={canChangeMembershipAccess} canManageMemberships={canManageMemberships} canViewAccessCredentials={canViewAccessCredentials} canRecordMembershipCash={canRecordMembershipCash} canExtendPaymentGrace={canExtendPaymentGrace} canTakeMembershipPayment={canTakeMembershipPayment} canPerformInduction={canPerformInduction} canManageOrders={canManageOrders} canCommunicate={context.navigation.memberMessages} joinState={joinState} billingRows={billingRows} billingHistoryUnavailable={Boolean(billingResult.error)} stripeSetupFlows={stripeSetupFlows} allowSyntheticHandover={process.env.VERCEL_ENV === "preview" && context.organisation.id === "59a3cef9-13ce-4ce3-b231-8011d3c678d4" && customer?.id === "31614680-a955-494c-b42d-b166bfc1d9b0" && member.userId === "a04afec0-399e-4afe-af01-9b61d802951b"} goCardlessTransactions={goCardlessTransactions} goCardlessHistoryUnavailable={Boolean(goCardlessResult.error)} stripeTransactions={stripeTransactions} stripeHistoryUnavailable={Boolean(stripeResult.error)} graceContexts={graceContexts} balance={balance} memberOrders={memberOrders} stripeCancellationScheduled={stripeCancellationScheduled} />
       <Link className="club-profile-back" href={pageParams?.returnTo?.startsWith("/club/members?") ? pageParams.returnTo : `/club/members?org=${encodeURIComponent(context.organisation.id)}`}>‹ <span>Back to members</span></Link><AppNav />
     </AppShell>;
   } catch {
