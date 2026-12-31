@@ -17,6 +17,7 @@ import { encryptReadinessAnswers, healthAnswerEncryptionReady, validReadinessAns
 import { readinessGuidance, readinessNeedsAdvice } from "@/lib/madhouse-health-screening-content";
 import type { ReadinessAnswers } from "@/lib/madhouse-health-screening-content";
 import { validateSecondCouplesApplicant } from "@/lib/madhouse-joining-safety";
+import { MADHOUSE_FLASH_SALE_VERSION } from "@/lib/madhouse-new-year-flash-sale";
 
 export type JoiningActionResult = { ok: true; requestId: string; status: string; paymentState: string; productName: string; amountMinor: number; upfrontAmountMinor: number; checkoutKind: string; billing: string; durationDays?: number } | { ok: false; error: string; existingMember?: boolean };
 export type JoinDetails = {
@@ -24,6 +25,7 @@ export type JoinDetails = {
   email: string; phone: string; dateOfBirth?: string; addressLine1: string; addressLine2?: string;
   townCity?: string; postcode: string; emergencyName: string; emergencyPhone: string;
   termsAccepted: boolean; privacyAccepted: boolean; marketingConsent: boolean;
+  flashSaleAccepted?: boolean;
   membershipTermsVersion?: string; membershipTermsUrl?: string;
   membershipTermsSha256?: string;
   privacyNoticeUrl?: string;
@@ -176,6 +178,13 @@ export async function startClubJoiningAction(input: JoinDetails): Promise<Joinin
     }
     const result = (data ?? {}) as Record<string, Record<string, unknown>>;
     const request = result.request ?? {}; const product = result.product ?? {};
+    if (publicMadhouseAgreement) {
+      const flashAcceptance = await supabase.rpc("club_accept_madhouse_new_year_flash_sale_terms", {
+        p_join_request_id: String(request.id), p_terms_version: MADHOUSE_FLASH_SALE_VERSION,
+        p_accepted: input.flashSaleAccepted === true,
+      });
+      if (flashAcceptance.error) return { ok: false, error: "The one-day offer terms could not be verified. Review the current offer and try again; no payment was started." };
+    }
     if (publicMadhouseAgreement && /couples/i.test(String(product.name ?? ""))) {
       const second = input.secondMember;
       if (!second || !second.termsAccepted || !second.screeningCompleted || !second.screeningVersionId || !second.declarationVersionId) {
