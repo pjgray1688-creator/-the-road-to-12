@@ -510,9 +510,9 @@ reset role;
 -- must accept that authoritative provider classification, while retaining the
 -- exact period, location, amount and idempotency checks above.
 insert into public.club_membership_billing_arrangements(id,organisation_id,membership_id,user_id,customer_id,provider_type,payment_method_family,amount_minor,currency,frequency,next_due_at)
-values('40000000-0000-4000-8000-000000000067','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000045','40000000-0000-4000-8000-000000000004','40000000-0000-4000-8000-000000000022','cash','other',2500,'GBP','monthly',now()-interval '10 days');
+values('40000000-0000-4000-8000-000000000074','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000045','40000000-0000-4000-8000-000000000004','40000000-0000-4000-8000-000000000022','cash','other',2500,'GBP','monthly',now()-interval '10 days');
 insert into public.club_membership_billing_obligations(id,organisation_id,arrangement_id,membership_id,user_id,customer_id,provider_type,payment_method_family,amount_minor,currency,frequency,next_due_at,period_key,state,coverage_start_at,coverage_end_at)
-values('40000000-0000-4000-8000-000000000068','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000067','40000000-0000-4000-8000-000000000045','40000000-0000-4000-8000-000000000004','40000000-0000-4000-8000-000000000022','cash','other',2500,'GBP','monthly',now()-interval '10 days','counter-cash-provider-period','due',now()-interval '10 days',public.club_membership_anniversary(now()-interval '10 days',extract(day from (now()-interval '10 days') at time zone 'UTC')::integer,1));
+values('40000000-0000-4000-8000-000000000075','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000074','40000000-0000-4000-8000-000000000045','40000000-0000-4000-8000-000000000004','40000000-0000-4000-8000-000000000022','cash','other',2500,'GBP','monthly',now()-interval '10 days','counter-cash-provider-period','due',now()-interval '10 days',public.club_membership_anniversary(now()-interval '10 days',extract(day from (now()-interval '10 days') at time zone 'UTC')::integer,1));
 select set_config('request.jwt.claim.sub','40000000-0000-4000-8000-000000000001',true);
 select set_config('request.jwt.claim.role','authenticated',true);
 set local role authenticated;
@@ -521,21 +521,21 @@ declare result jsonb; period_start date; period_end date; billing_item jsonb;
 begin
  select item.value into billing_item
  from jsonb_array_elements(public.club_list_customer_billing('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000022')) item(value)
- where item.value->>'id'='40000000-0000-4000-8000-000000000068';
+ where item.value->>'id'='40000000-0000-4000-8000-000000000075';
  if billing_item is null then raise exception 'Counter-sale cash obligation was not visible to authorised payment staff'; end if;
  period_start:=((billing_item->>'coverage_start_at')::timestamptz at time zone 'UTC')::date;
  period_end:=((billing_item->>'coverage_end_at')::timestamptz at time zone 'UTC')::date-1;
- result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000068','40000000-0000-4000-8000-000000000011',2500,'GBP','counter-cash-provider-recovery',current_date,period_start,period_end,period_end,'Synthetic cash receipt against a counter-sale schedule');
+ result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000075','40000000-0000-4000-8000-000000000011',2500,'GBP','counter-cash-provider-recovery',current_date,period_start,period_end,period_end,'Synthetic cash receipt against a counter-sale schedule');
  if result->>'coverageNeedsReview'='true' then raise exception 'Active counter-sale cash recovery unexpectedly required coverage review'; end if;
- result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000068','40000000-0000-4000-8000-000000000011',2500,'GBP','counter-cash-provider-recovery',current_date,period_start,period_end,period_end,'Synthetic cash receipt against a counter-sale schedule');
+ result:=public.club_record_verified_membership_cash_payment('40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000075','40000000-0000-4000-8000-000000000011',2500,'GBP','counter-cash-provider-recovery',current_date,period_start,period_end,period_end,'Synthetic cash receipt against a counter-sale schedule');
 end $$;
 reset role;
 select set_config('request.jwt.claim.sub','',true);
 select set_config('request.jwt.claim.role','',true);
 do $$
 begin
- if (select state from public.club_membership_billing_obligations where id='40000000-0000-4000-8000-000000000068')<>'recovered' then raise exception 'Counter-sale cash receipt did not settle its obligation'; end if;
+ if (select state from public.club_membership_billing_obligations where id='40000000-0000-4000-8000-000000000075')<>'recovered' then raise exception 'Counter-sale cash receipt did not settle its obligation'; end if;
  if (select count(*) from public.club_membership_billing_payments where provider_event_key='counter-cash-provider-recovery')<>1 then raise exception 'Repeated counter-sale cash settlement duplicated payment evidence'; end if;
- if (select count(*) from public.club_membership_billing_obligations where arrangement_id='40000000-0000-4000-8000-000000000067')<>2 then raise exception 'Counter-sale cash recovery did not create exactly one next obligation'; end if;
+ if (select count(*) from public.club_membership_billing_obligations where arrangement_id='40000000-0000-4000-8000-000000000074')<>2 then raise exception 'Counter-sale cash recovery did not create exactly one next obligation'; end if;
 end $$;
 rollback;
