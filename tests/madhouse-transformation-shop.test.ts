@@ -4,9 +4,13 @@ import { readFile } from "node:fs/promises";
 import { effectiveMemberShopCategory, MEMBER_SHOP_CATEGORIES } from "../lib/club-product-taxonomy";
 import { renderMadhouseTransformationPayPalRequestEmail } from "../lib/madhouse-transformation-email";
 
-test("Madhouse programme product is discoverable in the dedicated Programmes filter", () => {
-  assert.ok(MEMBER_SHOP_CATEGORIES.includes("Programmes"));
-  assert.equal(effectiveMemberShopCategory({ name: "Madhouse 10 Week Transformation Programme", category: "Programmes" }), "Programmes");
+test("Madhouse programme product is discoverable alongside PT packages in Services", async () => {
+  assert.ok(MEMBER_SHOP_CATEGORIES.includes("Services"));
+  assert.equal(MEMBER_SHOP_CATEGORIES.includes("Programmes" as never), false);
+  assert.equal(effectiveMemberShopCategory({ name: "Madhouse 10 Week Transformation Programme", category: "Programmes" }), "Services");
+  const page = await readFile(new URL("../app/member-hub/shop/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /category: "Services"/);
+  assert.match(page, /params\?\.category === "Programmes" \|\| params\?\.category === "Services" \? "Services"/);
 });
 
 test("manual PayPal request email preserves quote and safely renders member data", () => {

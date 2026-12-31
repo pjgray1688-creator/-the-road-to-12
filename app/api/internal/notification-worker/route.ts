@@ -147,11 +147,11 @@ export async function GET(request: NextRequest) {
           .or(`next_attempt_at.is.null,next_attempt_at.lte.${new Date().toISOString()}`).select("id").maybeSingle();
         if (claimError || !claimedRow) continue;
         const base = notificationConfig().appBaseUrl.replace(/\/$/, "");
-        const href = typeof candidate.app_path === "string" && candidate.app_path.startsWith("/member-hub/") && !candidate.app_path.startsWith("//") ? `${base}${candidate.app_path}` : `${base}/member-hub/notifications`;
+        const href = typeof candidate.app_path === "string" && candidate.app_path.startsWith("/member-hub/") && !candidate.app_path.startsWith("//") ? `${base}${candidate.app_path}` : null;
         const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[character]!);
         const title = String(candidate.title); const body = String(candidate.body);
-        const html = `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(body).replace(/\n/g,"<br>")}</p><p><a href="${escapeHtml(href)}">Open in R12 Member</a></p>`;
-        const delivery = await deliverNotification({ id: String(candidate.id), recipientEmail: String(candidate.target_email), sender: "members", subject: title, text: `${body}\n\nOpen in R12 Member: ${href}`, html });
+        const link = href ? `<p><a href="${escapeHtml(href)}">Open in R12 Member</a></p>` : "";
+        const delivery = await deliverNotification({ id: String(candidate.id), recipientEmail: String(candidate.target_email), sender: "members", subject: title, text: href ? `${body}\n\nOpen in R12 Member: ${href}` : body, html: `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(body).replace(/\n/g,"<br>")}</p>${link}` });
         const retry = !delivery.ok && delivery.state === "failed" && shouldRetry(attempt, delivery.retryable);
         await client.from("club_madhouse_member_broadcast_email_outbox").update({ state: delivery.ok ? "sent" : delivery.state === "unavailable" ? "suppressed" : retry ? "queued" : "failed", provider_reference: delivery.ok ? delivery.reference : null, sent_at: delivery.ok ? new Date().toISOString() : null, error_code: delivery.ok ? null : delivery.code, next_attempt_at: retry ? new Date(Date.now() + retryDelaySeconds(attempt) * 1000).toISOString() : null }).eq("id", candidate.id).eq("state", "sending");
       }

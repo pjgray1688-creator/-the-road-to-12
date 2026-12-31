@@ -122,7 +122,7 @@ export function ClubDesktopShell({ contexts, locationsByOrganisation, identityCo
     const access = selected.navigation;
     return [
       { label: "Overview", href: `/club${q}`, icon: "overview", match: (path: string) => path === "/club" },
-      ...(access.members ? [{ label: "Members", href: `/club/members${q}`, icon: "members", match: (path: string) => (path.startsWith("/club/members") && !path.startsWith("/club/members/import")) || path.startsWith("/club/join") }] : []),
+      ...(access.members ? [{ label: "Members", href: `/club/members${q}`, icon: "members", match: (path: string) => (path.startsWith("/club/members") && !path.startsWith("/club/members/import") && !path.startsWith("/club/members/messages")) || path.startsWith("/club/join") }] : []),
       { label: "Classes & PT", href: `/club/classes${q}`, icon: "classes", match: (path: string) => path.startsWith("/club/classes") && !path.startsWith("/club/classes/setup") },
       ...(access.memberMessages && selected.organisation.slug === "madhouse-gym" ? [{ label: "Communications", href: `/club/members/messages${q}`, icon: "members", match: (path: string) => path.startsWith("/club/members/messages") }] : []),
       { label: "Shop & Stock", href: `/club/shop${q}&view=sell`, icon: "shop", match: (path: string) => path.startsWith("/club/shop") && !path.startsWith("/club/shop/supplier-catalogue") && searchParams.get("view") !== "cash-review" && searchParams.get("till") !== "close" },

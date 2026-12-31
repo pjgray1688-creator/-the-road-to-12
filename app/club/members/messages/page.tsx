@@ -18,11 +18,12 @@ export default async function ClubMemberMessages({ searchParams }: { searchParam
   }
   const [locations, preview, historyResult] = await Promise.all([
     context.repository.listLocations(context.organisation.id),
-    client.rpc("club_preview_madhouse_member_broadcast", { p_organisation_id: context.organisation.id, p_audience: "all", p_location_id: null, p_customer_ids: [] }),
+    client.rpc("club_preview_madhouse_member_broadcast", { p_organisation_id: context.organisation.id, p_audience: "all", p_location_id: null, p_customer_ids: [], p_include_email: false }),
     client.rpc("club_list_madhouse_member_broadcasts", { p_organisation_id: context.organisation.id }),
   ]);
   const previewData = preview.data && typeof preview.data === "object" ? preview.data as Record<string, unknown> : {};
   const recipients = Array.isArray(previewData.recipients) ? previewData.recipients as Array<Record<string, unknown>> : [];
   const rows = Array.isArray(historyResult.data) ? historyResult.data as Array<Record<string, unknown>> : [];
-  return <AppShell className="module-page club-page"><PageHeader title="Communications" description="Send individual in-app messages or preview a member announcement before queueing it."/><ClubMemberBroadcast organisationId={context.organisation.id} locations={locations.filter(x => x.active).map(x => ({id:x.id,name:x.name}))} recipients={recipients.map(x => ({customer_id:String(x.customer_id),name:String(x.name??"Member"),home_location_id:typeof x.home_location_id==="string"?x.home_location_id:null,linked_account:x.channel==="member_app_and_email"}))} history={rows}/></AppShell>;
+  const initialError = preview.error ? "The recipient preview is unavailable. Apply the communications update and reload before sending." : undefined;
+  return <AppShell className="module-page club-page"><PageHeader title="Communications" description="Send individual Member app messages or prepare a group announcement."/><ClubMemberBroadcast organisationId={context.organisation.id} locations={locations.filter(x => x.active).map(x => ({id:x.id,name:x.name}))} recipients={recipients.map(x => ({customer_id:String(x.customer_id),name:String(x.name??"Member"),home_location_id:typeof x.home_location_id==="string"?x.home_location_id:null,linked_account:x.channel==="in_app"}))} history={rows} initialError={initialError}/></AppShell>;
 }

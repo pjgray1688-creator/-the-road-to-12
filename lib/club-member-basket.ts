@@ -38,6 +38,26 @@ export function memberBasketStorageKey(organisationId: string, userId: string) {
   return `r12:member-basket:${organisationId}:${userId}`;
 }
 
+export function memberBasketCheckoutKeyStorageKey(organisationId: string, userId: string) {
+  return `${memberBasketStorageKey(organisationId, userId)}:checkout-key`;
+}
+
+export function readMemberBasketCheckoutKey(storage: Pick<Storage, "getItem"> | undefined, key: string) {
+  if (!storage) return "";
+  try {
+    const value = storage.getItem(key) ?? "";
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value) ? value : "";
+  } catch { return ""; }
+}
+
+export function writeMemberBasketCheckoutKey(storage: Pick<Storage, "setItem" | "removeItem"> | undefined, key: string, value?: string) {
+  if (!storage) return;
+  try {
+    if (value && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) storage.setItem(key, value);
+    else storage.removeItem(key);
+  } catch { /* Storage can be unavailable in private browsing. */ }
+}
+
 export function sanitiseMemberBasket(value: unknown, sellableProductIds?: ReadonlySet<string>, maximumQuantities?: ReadonlyMap<string, number>): MemberBasketIntent {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const result: MemberBasketIntent = {};

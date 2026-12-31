@@ -22,6 +22,10 @@ test("member card checkout cannot remain indefinitely processing and keeps retri
   assert.match(merchant, /AbortSignal\.timeout\(STRIPE_REQUEST_TIMEOUT_MS\)/);
   assert.match(actions, /\[club-shop\] Stripe checkout start failed/);
   assert.match(actions, /Secure card checkout couldn.t be opened\. Please try again\. Ref:/);
+  assert.match(component, /setCheckoutKey\(readMemberBasketCheckoutKey\(window\.localStorage, checkoutKeyStorageKey\)\)/);
+  assert.match(component, /writeMemberBasketCheckoutKey\(window\.localStorage, checkoutKeyStorageKey, key\)/);
+  assert.match(component, /if \(result\.ok\) window\.location\.assign\(result\.url\)/);
+  assert.match(component, /Stripe confirmed your payment and the order has been reconciled[\s\S]*?writeMemberBasket\(window\.localStorage, basketKey, \{\}\)/);
 });
 
 test("Club shop presents factual order states without fake provider success", () => {
