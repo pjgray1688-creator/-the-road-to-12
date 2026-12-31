@@ -401,6 +401,7 @@
 .summary { grid-column:1/-1; gap:10px; padding:14px 16px!important; background:#fcfaff!important; }
 .summaryHeading { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 10px; }
 .summaryHeading span { color:#6e6476; font-size:12px; }
+.summaryActions { display:flex; flex-wrap:wrap; gap:6px; }
 .summaryFacts { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }
 .summaryFacts span { display:grid; gap:3px; min-width:0; padding:8px 9px; border:1px solid #ece5f1; border-radius:9px; background:#fff; }
 .summaryFacts small,.summaryHousehold small { color:#776c80; font-size:10px; }
@@ -419,4 +420,4 @@
 .household a { color:#563277; font-size:12px; font-weight:750; }
 .household span { color:#746a7d; font-size:10px; text-align:right; }
 .membershipSale { grid-column:1/-1; gap:8px; }
-@media(max-width:760px) { .summaryFacts { grid-template-columns:repeat(2,minmax(0,1fr)); } .profileTabs { top:0; } }
+@media(max-width:760px) { .summaryFacts { grid-template-columns:repeat(2,minmax(0,1fr)); } .profileTabs { top:0; } .summaryActions { width:100%; } }

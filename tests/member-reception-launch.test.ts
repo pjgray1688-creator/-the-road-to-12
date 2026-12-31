@@ -35,6 +35,8 @@ test("member profiles open the existing sale flow against the current customer w
   const profileLayout = read("components/club-member-profile-layout.tsx");
   const customerProfile = read("app/club/members/customer/[customerId]/page.tsx");
   assert.match(profileLayout, /canAssignMemberships \? <Surface[\s\S]*ClubMemberOnboarding/);
+  assert.match(profileLayout, /href="#member-profile-sale">Add membership or pass/);
+  assert.match(profileLayout, /Surface id="member-profile-sale"/);
   assert.match(profileLayout, /initialCustomerId=\{customerId\} profileMode/);
   assert.match(onboarding, /Add a membership or pass/);
   assert.match(onboarding, /useState\(profileMode\)/);
