@@ -509,10 +509,14 @@ reset role;
 -- payment_method_family=other. The current-collection staff settlement path
 -- must accept that authoritative provider classification, while retaining the
 -- exact period, location, amount and idempotency checks above.
+insert into public.club_memberships(id,organisation_id,product_id,status,starts_at,source,assignment_idempotency_key)
+values('40000000-0000-4000-8000-000000000076','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000033','active',now()-interval '60 days','counter_cash_fixture','counter-cash-membership');
+insert into public.club_membership_holders(id,membership_id,organisation_id,user_id)
+values('40000000-0000-4000-8000-000000000077','40000000-0000-4000-8000-000000000076','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000004');
 insert into public.club_membership_billing_arrangements(id,organisation_id,membership_id,user_id,customer_id,provider_type,payment_method_family,amount_minor,currency,frequency,next_due_at)
-values('40000000-0000-4000-8000-000000000074','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000045','40000000-0000-4000-8000-000000000004','40000000-0000-4000-8000-000000000022','cash','other',2500,'GBP','monthly',now()-interval '10 days');
+values('40000000-0000-4000-8000-000000000074','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000076','40000000-0000-4000-8000-000000000004','40000000-0000-4000-8000-000000000022','cash','other',2500,'GBP','monthly',now()-interval '10 days');
 insert into public.club_membership_billing_obligations(id,organisation_id,arrangement_id,membership_id,user_id,customer_id,provider_type,payment_method_family,amount_minor,currency,frequency,next_due_at,period_key,state,coverage_start_at,coverage_end_at)
-values('40000000-0000-4000-8000-000000000075','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000074','40000000-0000-4000-8000-000000000045','40000000-0000-4000-8000-000000000004','40000000-0000-4000-8000-000000000022','cash','other',2500,'GBP','monthly',now()-interval '10 days','counter-cash-provider-period','due',now()-interval '10 days',public.club_membership_anniversary(now()-interval '10 days',extract(day from (now()-interval '10 days') at time zone 'UTC')::integer,1));
+values('40000000-0000-4000-8000-000000000075','40000000-0000-4000-8000-000000000010','40000000-0000-4000-8000-000000000074','40000000-0000-4000-8000-000000000076','40000000-0000-4000-8000-000000000004','40000000-0000-4000-8000-000000000022','cash','other',2500,'GBP','monthly',now()-interval '10 days','counter-cash-provider-period','due',now()-interval '10 days',public.club_membership_anniversary(now()-interval '10 days',extract(day from (now()-interval '10 days') at time zone 'UTC')::integer,1));
 select set_config('request.jwt.claim.sub','40000000-0000-4000-8000-000000000001',true);
 select set_config('request.jwt.claim.role','authenticated',true);
 set local role authenticated;
