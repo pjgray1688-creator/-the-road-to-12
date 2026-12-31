@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { summarizePaymentAttention, type ClubPaymentAttentionRow } from "../lib/club-payment-management";
+import { filterPaymentAttentionRows, summarizePaymentAttention, type ClubPaymentAttentionRow } from "../lib/club-payment-management";
 
 const row = (state: string, options: Partial<ClubPaymentAttentionRow> = {}): ClubPaymentAttentionRow => ({
   membership_id: `membership-${state}`,
@@ -23,6 +23,13 @@ test("payment workspace keeps processing, retries, grace and overdue debts disti
 
 test("non-GBP obligations do not inflate the GBP attention amount", () => {
   assert.equal(summarizePaymentAttention([row("due"), row("due", { currency: "USD", amount_minor: 4000 })]).amountMinor, 2700);
+});
+
+test("payment attention filters search names and venues without mixing processing into overdue", () => {
+  const rows = [row("payment_pending", { display_name: "Josh Robinson", venue_name: "Carlton" }), row("overdue", { display_name: "Alex Smith", venue_name: "Rotherham", access_suspended: true })];
+  assert.deepEqual(filterPaymentAttentionRows(rows, "josh", "payment_pending").map(item => item.display_name), ["Josh Robinson"]);
+  assert.deepEqual(filterPaymentAttentionRows(rows, "rotherham", "suspended").map(item => item.display_name), ["Alex Smith"]);
+  assert.equal(filterPaymentAttentionRows(rows, "", "due_or_overdue").length, 1);
 });
 
 test("workspace renders a direct member action and shows unavailable data separately from empty", () => {

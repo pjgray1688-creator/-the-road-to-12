@@ -31,3 +31,15 @@ export function summarizePaymentAttention(rows: readonly ClubPaymentAttentionRow
       .reduce((sum, row) => sum + (row.currency === "GBP" ? Math.max(0, Number(row.amount_minor) || 0) : 0), 0),
   };
 }
+
+export function filterPaymentAttentionRows(rows: readonly ClubPaymentAttentionRow[], query: string, status: string) {
+  const normalized = query.trim().toLocaleLowerCase("en-GB");
+  return rows.filter(row => {
+    const statusMatches = status === "all"
+      || (status === "due_or_overdue" ? ["due", "overdue"].includes(row.state) : status === "suspended" ? row.access_suspended : row.state === status);
+    if (!statusMatches) return false;
+    if (!normalized) return true;
+    return [row.display_name, row.membership_type, row.venue_name, row.access_status]
+      .some(value => value?.toLocaleLowerCase("en-GB").includes(normalized));
+  });
+}
