@@ -43,6 +43,9 @@ test("member profiles open the existing sale flow against the current customer w
   assert.match(onboarding, /useState<"new" \| "existing">\(initialCustomerId \? "existing" : "new"\)/);
   assert.match(onboarding, /if \(!customerId\) \{ const created = await createClubCustomerAction/);
   assert.match(onboarding, /createSharedMembershipAction/);
+  assert.match(onboarding, /Register another covered member/);
+  assert.match(onboarding, /createClubCustomerAction\(\{ organisationId, displayName, email: newHolderEmail\.trim\(\) \|\| undefined/);
+  assert.match(onboarding, /It has no membership or access until you finish and save the shared contract/);
   assert.match(customerProfile, /canAssignMemberships=\{canManageHousehold\}/);
 });
 
