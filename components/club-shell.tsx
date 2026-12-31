@@ -73,6 +73,7 @@ export function ClubSectionNav({ organisation, role, contexts = [], locations = 
     Management: managementAllowed ? [
       { label: "Finance & Payments", href: `/club/more${query()}&section=finance`, group: "Management" },
       ...(navigation?.paymentSetup ? [{ label: "Recurring payment setup", href: `/club/payments/setup${query()}`, group: "Management" as const }] : []),
+      ...(navigation?.paymentSetup ? [{ label: "Membership payment review", href: `/club/payments/membership${query()}`, group: "Management" as const }] : []),
       { label: "Staff & Rota", href: `/club/more${query()}&section=staff`, group: "Management" },
       { label: "Membership Administration", href: `/club/more${query()}&section=membership`, group: "Management" },
       { label: "Shop Administration", href: `/club/more${query()}&section=shop`, group: "Management" },
