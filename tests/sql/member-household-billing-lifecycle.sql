@@ -452,7 +452,7 @@ select set_config('request.jwt.claim.sub','',true);
 select set_config('request.jwt.claim.role','',true);
 do $$
 begin
- if (select state from public.club_membership_billing_obligations where id='40000000-0000-4000-8000-000000000075')<>'recovered' then raise exception 'Counter-sale cash receipt did not settle its obligation'; end if;
+ if (select state from public.club_membership_billing_obligations where id='40000000-0000-4000-8000-000000000075')<>'paid' then raise exception 'Counter-sale cash receipt did not mark the due obligation paid'; end if;
  if (select count(*) from public.club_membership_billing_payments where provider_event_key='counter-cash-provider-recovery')<>1 then raise exception 'Repeated counter-sale cash settlement duplicated payment evidence'; end if;
  if (select count(*) from public.club_membership_billing_obligations where arrangement_id='40000000-0000-4000-8000-000000000074')<>2 then raise exception 'Counter-sale cash recovery did not create exactly one next obligation'; end if;
 end $$;
