@@ -63,5 +63,5 @@ test("operations directory and customer profile support unlinked people", () => 
   assert.match(directory, /row.imported \|\| !row.userId/);
   assert.match(directory, /`\/club\/members\/customer\/\$\{encodeURIComponent\(row.id\)\}`/);
   assert.match(page, /ClubMemberProfileLayout/);
-  assert.match(profile, /<ClubMembershipAssignment/);
+  assert.match(profile, /<ClubMemberOnboarding[\s\S]*initialCustomerId=\{customerId\}[\s\S]*profileMode/);
 });
