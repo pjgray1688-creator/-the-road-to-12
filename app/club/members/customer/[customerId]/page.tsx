@@ -10,6 +10,7 @@ import type { GraceExtensionContext } from "@/lib/club-payment-grace";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOrganisationContext, isClubStaffRole } from "@/lib/club-server-context";
 import { clubMembershipHasExpiredActiveDates, formatClubMemberDisplayName, selectMembershipForManagement } from "@/lib/club-member-directory";
+import { canonicalMadhouseProfileAccess, type CanonicalMadhouseProfileProjection } from "@/lib/club-member-profile-access";
 import { membershipPresentation } from "@/lib/club-membership-presentation";
 import { type EditableCustomerProfile } from "@/components/club-member-profile-editor";
 import { type MembershipManagementDetail } from "@/components/club-membership-manager";
@@ -45,8 +46,9 @@ export default async function ClubCustomerProfilePage({ params, searchParams }: 
     ? await supabase.rpc("club_list_madhouse_member_access_projections", { p_organisation_id: context.organisation.id })
     : { data: null, error: null };
   const projection = !projectionResult.error && Array.isArray(projectionResult.data)
-    ? (projectionResult.data as Array<{ customer_id?: string; membership_id?: string; membership_lifecycle_status?: string }>).find(row => row.customer_id === customer.id)
+    ? (projectionResult.data as Array<CanonicalMadhouseProfileProjection & { customer_id?: string; membership_lifecycle_status?: string }>).find(row => row.customer_id === customer.id)
     : undefined;
+  const canonicalProfileAccess = canonicalMadhouseProfileAccess(context.organisation.id, projection);
   const memberships = customerMemberships.map(item => ({ id: item.id, productId: products.find(product => product.name === item.product_name)?.id ?? "", productName: item.product_name,
     status: projection?.membership_id === item.id && projection.membership_lifecycle_status && projection.membership_lifecycle_status !== "lifetime" ? projection.membership_lifecycle_status : item.status,
     startsAt: item.starts_at, ...(item.ends_at ? { endsAt: item.ends_at } : {}), source: "migration", holderUserIds: customer.userId ? [customer.userId] : [] }));
@@ -102,7 +104,7 @@ export default async function ClubCustomerProfilePage({ params, searchParams }: 
   const hasExpiredActiveMembership = memberships.some(item => clubMembershipHasExpiredActiveDates(item.status, item.startsAt, item.endsAt));
   const activeProduct = products.find(product => product.id === activeMembership?.productId);
   const membershipWithinDates = membershipIsWithinCurrentDateWindow(activeMembership);
-  const hasCurrentGymAccess = !safetyResult.error && (safety?.membershipEligible === true || Boolean(membershipWithinDates && activeProduct?.entitlements?.some(entitlement => entitlement.entitlementKey === "gym_access")));
+  const hasCurrentGymAccess = canonicalProfileAccess?.accessAllowed ?? (!safetyResult.error && (safety?.membershipEligible === true || Boolean(membershipWithinDates && activeProduct?.entitlements?.some(entitlement => entitlement.entitlementKey === "gym_access"))));
   const entitlements = (activeProduct?.entitlements ?? []).map((grant, index) => ({ id: `${activeMembership?.id ?? customer.id}:${index}`, userId: customer.userId ?? customer.id, organisationId: context.organisation.id, membershipId: activeMembership?.id, entitlementKey: grant.entitlementKey, scope: grant.scope, ...(grant.locationIds ? { locationIds: grant.locationIds } : {}), startsAt: activeMembership?.startsAt ?? new Date(0).toISOString(), ...(activeMembership?.endsAt ? { endsAt: activeMembership.endsAt } : {}), source: "migration" as const, ...(grant.allowance ? { allowance: grant.allowance } : {}), ...(grant.discount ? { discount: grant.discount } : {}) }));
   const customerProfile = {
     member: { id: customer.id, organisationId: context.organisation.id, userId: customer.userId ?? customer.id, role: "member", active: true },
@@ -110,8 +112,8 @@ export default async function ClubCustomerProfilePage({ params, searchParams }: 
     ...(customer.preferredLocationId ? { homeLocation: { id: customer.preferredLocationId, name: locations.find(item => item.id === customer.preferredLocationId)?.name ?? "Home gym" } } : {}),
     memberships, entitlements, serviceCredits: [],
     access: {
-      state: hasCurrentGymAccess && !safety?.blocked ? "active" as const : (memberships.some(item => item.status === "active" || item.status === "paused")) ? "needs_attention" as const : "unavailable" as const,
-      ...(safetyResult.error ? { reason: "Access eligibility could not be verified" } : safety?.reason ? { reason: safety.reason } : !hasCurrentGymAccess ? { reason: "No active gym access benefit" } : {}),
+      state: canonicalProfileAccess?.state ?? (hasCurrentGymAccess && !safety?.blocked ? "active" as const : (memberships.some(item => item.status === "active" || item.status === "paused")) ? "needs_attention" as const : "unavailable" as const),
+      ...(canonicalProfileAccess ? { ...(canonicalProfileAccess.reason ? { reason: canonicalProfileAccess.reason } : {}), ...(canonicalProfileAccess.membershipId ? { membershipId: canonicalProfileAccess.membershipId } : {}), ...(canonicalProfileAccess.validFrom ? { validFrom: canonicalProfileAccess.validFrom } : {}), ...(canonicalProfileAccess.validUntil ? { validUntil: canonicalProfileAccess.validUntil } : {}) } : safetyResult.error ? { reason: "Access eligibility could not be verified" } : safety?.reason ? { reason: safety.reason } : !hasCurrentGymAccess ? { reason: "No active gym access benefit" } : {}),
       ...(activeProduct?.entitlements?.some(entitlement => entitlement.entitlementKey === "gym_access") ? {
         policy: activeProduct.entitlements.find(entitlement => entitlement.entitlementKey === "gym_access")?.scope === "future_locations" ? "future_locations" : activeProduct.entitlements.find(entitlement => entitlement.entitlementKey === "gym_access")?.scope === "locations" ? "locations" : "organisation",
         permittedLocationIds: activeProduct.entitlements.find(entitlement => entitlement.entitlementKey === "gym_access")?.locationIds ?? null,
