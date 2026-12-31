@@ -51,7 +51,7 @@ export function ClubPaymentAttention({ organisationId, locationId, rows, unavail
         <td>{date(row.next_due_at)}</td>
         <td>{row.grace_expires_at ? date(row.grace_expires_at) : "Not applicable"}<small>{row.grace_category?.replaceAll("_", " ") ?? ""}</small></td>
         <td>{row.access_suspended ? <span className="club-payment-status club-payment-status--blocked">Suspended</span> : <span className="club-payment-status">Allowed</span>}</td>
-        <td>{row.customer_id ? <Link className="secondary" href={`/club/members/customer/${encodeURIComponent(row.customer_id)}?${query.toString()}${row.obligation_id ? `&obligation=${encodeURIComponent(row.obligation_id)}` : ""}`}>Open member</Link> : <span>Member link needed</span>}</td>
+        <td>{row.customer_id ? <Link className="secondary" href={`/club/members/customer/${encodeURIComponent(row.customer_id)}?${query.toString()}`}>Open member</Link> : <span>Member link needed</span>}</td>
       </tr>)}</tbody>
     </table></div> : <p className="club-payment-attention-empty">No open membership payment records in this view.</p>}
   </section>;

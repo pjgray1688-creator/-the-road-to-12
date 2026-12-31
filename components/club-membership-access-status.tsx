@@ -15,6 +15,8 @@ export function ClubMembershipAccessStatus({ organisationId, membershipId, statu
   if (!nextStatus) return null;
   const submit = () => {
     if (reason.trim().length < 3) { setMessage("Add a short reason before continuing."); return; }
+    const action = nextStatus === "paused" ? "Pause this membership’s gym access now?" : "Restore this membership’s gym access now?";
+    if (!window.confirm(`${action} This changes access only; it does not change paid-through dates or start, stop, or transfer a payment collection.`)) return;
     startTransition(async () => {
       const result = await setMembershipAccessStatusAction({ organisationId, membershipId, status: nextStatus, reason });
       setMessage(result.ok ? nextStatus === "paused" ? "Access paused. Recurring billing is unchanged." : "Access reactivated." : result.error);

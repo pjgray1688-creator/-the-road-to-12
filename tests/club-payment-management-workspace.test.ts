@@ -34,3 +34,9 @@ test("workspace renders a direct member action and shows unavailable data separa
   assert.match(page, /ClubPaymentAttention/);
   assert.match(page, /club_get_madhouse_open_arrears/);
 });
+
+test("access pause and resume require confirmation and state that billing is unchanged", () => {
+  const component = readFileSync("components/club-membership-access-status.tsx", "utf8");
+  assert.match(component, /window\.confirm/);
+  assert.match(component, /does not change paid-through dates or start, stop, or transfer a payment collection/);
+});
