@@ -198,9 +198,9 @@ insert into public.club_membership_holders(id,membership_id,organisation_id,user
 insert into public.club_membership_shared_contracts(membership_id,organisation_id,arrangement_kind,responsible_payer_customer_id,
   paid_through_date,agreed_amount_minor,currency,frequency,billing_state,terms_set_by,terms_set_at)
 values('40000000-0000-4000-8000-000000000074','40000000-0000-4000-8000-000000000010','couple',
-  '40000000-0000-4000-8000-000000000022',(now() at time zone 'Europe/London')::date+10,5000,'GBP','monthly','40000000-0000-4000-8000-000000000001',now()),
+  '40000000-0000-4000-8000-000000000022',(now() at time zone 'Europe/London')::date+10,5000,'GBP','monthly','active','40000000-0000-4000-8000-000000000001',now()),
  ('40000000-0000-4000-8000-000000000040','40000000-0000-4000-8000-000000000010','couple',
-  '40000000-0000-4000-8000-000000000020',(now() at time zone 'Europe/London')::date+10,5000,'GBP','monthly','40000000-0000-4000-8000-000000000001',now());
+  '40000000-0000-4000-8000-000000000020',(now() at time zone 'Europe/London')::date+10,5000,'GBP','monthly','active','40000000-0000-4000-8000-000000000001',now());
 select set_config('request.jwt.claim.sub','40000000-0000-4000-8000-000000000001',true);
 select set_config('request.jwt.claim.role','authenticated',true);
 set local role authenticated;
