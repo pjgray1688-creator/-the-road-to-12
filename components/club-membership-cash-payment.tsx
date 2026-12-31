@@ -1,5 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { recordMembershipCashPaymentAction } from "@/app/club/shop/actions";
 
 type BillingRow = {
@@ -40,30 +41,36 @@ function periodFor(row: BillingRow) {
   return { start, end: isoDate(boundary) };
 }
 
-export function ClubMembershipCashPayment({ organisationId, locationId, rows }: { organisationId: string; locationId?: string; rows: BillingRow[] }) {
+export function ClubMembershipCashPayment({ organisationId, locations, rows }: { organisationId: string; locations: Array<{ id: string; name: string }>; rows: BillingRow[] }) {
   const due = rows.find(row => row.payment_method_family === "cash" && ["due", "overdue", "grace", "failed", "retry_scheduled"].includes(row.state));
   const period = due ? periodFor(due) : undefined;
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<string>();
+  const [locationId, setLocationId] = useState(locations[0]?.id ?? "");
   const [receiptDate, setReceiptDate] = useState(localDate);
   const [billingPeriodStart, setBillingPeriodStart] = useState(period?.start ?? "");
   const [billingPeriodEnd, setBillingPeriodEnd] = useState(period?.end ?? "");
   const [paidThroughDate, setPaidThroughDate] = useState(period?.end ?? "");
   const [verificationNote, setVerificationNote] = useState("");
   const [amountText, setAmountText] = useState<string>();
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const router = useRouter();
   if (!due) return <p className="muted">No outstanding cash membership payment.</p>;
   const record = () => {
     if (!locationId) { setMessage("A physical location is required."); return; }
     if (!receiptDate || !billingPeriodStart || !billingPeriodEnd || !paidThroughDate || verificationNote.trim().length < 3) { setMessage("Enter the date received, billing period, paid-through date and how the cash was verified."); return; }
     const amountMinor = amountText === undefined ? due.amount_minor : /^\d+(?:\.\d{1,2})?$/.test(amountText.trim()) ? Math.round(Number(amountText) * 100) : NaN;
     if (!Number.isInteger(amountMinor) || amountMinor <= 0) { setMessage("Enter a valid cash amount to the nearest penny."); return; }
+    if (!window.confirm(`Record ${new Intl.NumberFormat("en-GB", { style: "currency", currency: due.currency }).format(amountMinor / 100)} cash received at ${locations.find(item => item.id === locationId)?.name ?? "the selected venue"} for the scheduled membership period? This settles only this obligation and does not start another collection.`)) return;
     startTransition(async () => {
-      const result = await recordMembershipCashPaymentAction({ organisationId, obligationId: due.id, locationId, amountMinor, currency: due.currency, receiptDate, billingPeriodStart, billingPeriodEnd, paidThroughDate, verificationNote: verificationNote.trim() });
-      setMessage(result.ok ? result.coverageNeedsReview ? "Cash receipt recorded for the stated billing period. This membership is expired or inactive; review membership coverage separately before confirming access." : "Verified cash payment recorded for this shared membership period." : result.error);
+      const result = await recordMembershipCashPaymentAction({ organisationId, obligationId: due.id, locationId, amountMinor, currency: due.currency, idempotencyKey, receiptDate, billingPeriodStart, billingPeriodEnd, paidThroughDate, verificationNote: verificationNote.trim() });
+      setMessage(result.ok ? result.coverageNeedsReview ? "Cash receipt recorded for the stated billing period. This membership is expired or inactive; review membership coverage separately before confirming access." : "Verified cash payment recorded and the outstanding period settled." : result.error);
+      if (result.ok) { setIdempotencyKey(crypto.randomUUID()); router.refresh(); }
     });
   };
   return <div>
     <p className="muted">Scheduled {new Date(due.next_due_at).toLocaleDateString("en-GB")} · £{(due.amount_minor / 100).toFixed(2)} · Cash. One payment settles this period for all linked holders; the renewal anniversary remains unchanged.</p>
+    <label>Reception venue<select required value={locationId} onChange={event => setLocationId(event.target.value)}><option value="">Choose venue</option>{locations.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}</select></label>
     <label>Amount received (£)<input type="number" min="0.01" step="0.01" inputMode="decimal" value={amountText ?? (due.amount_minor / 100).toFixed(2)} onChange={event => setAmountText(event.target.value)} /></label>
     <label>Date received<input type="date" value={receiptDate} onChange={event => setReceiptDate(event.target.value)} /></label>
     <label>Billing period starts<input type="date" value={billingPeriodStart} onChange={event => setBillingPeriodStart(event.target.value)} /></label>

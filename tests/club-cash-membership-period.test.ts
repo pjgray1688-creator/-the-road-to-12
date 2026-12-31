@@ -9,6 +9,7 @@ const anchorGuardSuccessFixture = readFileSync("tests/sql/member-billing-anchor-
 const postgresHarness = readFileSync("scripts/validate-coach-nutrition-reconciliation-postgres.sh", "utf8");
 const action = readFileSync("app/club/shop/actions.ts", "utf8");
 const component = readFileSync("components/club-membership-cash-payment.tsx", "utf8");
+const memberManager = readFileSync("components/club-membership-manager.tsx", "utf8");
 const accessSafetyFix = readFileSync("supabase/migrations/2027-01-01-club-access-safety-empty-booking-fix.sql", "utf8");
 const anchorPreflight = readFileSync("supabase/deployment/madhouse-monthly-billing-anchor-preflight.sql", "utf8");
 const anchorRunbook = readFileSync("docs/madhouse-billing-anchor-resolution.md", "utf8");
@@ -33,6 +34,10 @@ test("cash settlement records received date, scheduled billing period and paid-t
   assert.match(component, /Billing period ends/);
   assert.match(component, /Paid through/);
   assert.match(component, /Date received/);
+  assert.match(memberManager, /Settle an outstanding cash payment/);
+  assert.match(memberManager, /<ClubMembershipCashPayment organisationId=\{organisationId\} locations=/);
+  assert.match(component, /This settles only this obligation and does not start another collection/);
+  assert.match(component, /router\.refresh\(\)/);
 });
 
 test("monthly anchor migration stops for unresolved legacy rows and never treats next_due_at as proof", () => {

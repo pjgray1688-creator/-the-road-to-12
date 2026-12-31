@@ -39,6 +39,13 @@ test("Club exposes staff household creation, searchable household selection and 
   assert.match(onboarding,/coverageRole/);
 });
 
+test("shared membership sales expose the payer profile as the next receipt-management step",()=>{
+  const onboarding=read("components/club-member-onboarding.tsx");
+  assert.match(onboarding,/setCreatedMembershipId\(result\.membershipId\)/);
+  assert.match(onboarding,/Open payer profile and record receipt/);
+  assert.match(onboarding,/Existing external collection arrangements were not created or changed/);
+});
+
 test("shared membership SQL records an idempotent contract without touching billing rows",()=>{
   const migration=read("supabase/migrations/2026-12-21-02-club-shared-membership-creation-and-conversion.sql");
   assert.match(migration,/club_create_staff_shared_membership/);
