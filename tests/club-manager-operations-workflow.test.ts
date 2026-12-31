@@ -45,7 +45,7 @@ test("operations dashboard exposes only capability-authorised, tenant-scoped que
   assert.match(overview, /club\/operational-alerts\?org=/);
   assert.match(overview, /club_management_list_orders_secure/);
   assert.match(overview, /isActionableOrder/);
-  assert.match(read("../app/club/members/page.tsx"), /new Set\(\["all", "active", "lapsed"/);
+  assert.match(read("../app/club/members/page.tsx"), /new Set\(\["all", "active", "grace", "lapsed", "access_suspended"/);
 });
 
 test("staff credential viewing decrypts existing codes only and audits without storing secrets", () => {
