@@ -48,7 +48,7 @@ test("Stripe receipt projection fails closed for incomplete evidence and exclude
 
 test("Finance page combines provider, R12 and recorded membership cash evidence without merchant inference", async () => {
   const page = await readFile(new URL("../app/club/payments/page.tsx", import.meta.url), "utf8");
-  assert.match(page, /stripeFinanceCategoryReceiptsMinor\(stripePayload\.counts_by_finance_category\)/);
+  assert.match(page, /stripeFinanceCategoryReceiptsMinor\(\s*stripePayload\.counts_by_finance_category,\s*stripePayload\.counts_by_status\?/);
   assert.match(page, /providerReceiptsMinor:successfulProviderTotalMinor,r12ReceiptsMinor:commercePaymentSummary\?\.receivedMinor/);
   assert.match(page, /club_list_finance_membership_cash_receipts_secure/);
   assert.match(page, /Receiving account identifies the merchant route; it does not determine revenue category/);
