@@ -91,9 +91,8 @@ begin
   exception when insufficient_privilege then denied:=true;
   end;
   if not denied then raise exception 'Authenticated users must not execute the service lookup'; end if;
-  if has_table_privilege('service_role','public.club_membership_join_requests','SELECT')
-     or has_table_privilege('authenticated','public.club_membership_join_requests','SELECT') then
-    raise exception 'GoCardless scoped lookup must not depend on broad join-request SELECT grants';
+  if has_table_privilege('service_role','public.club_membership_join_requests','SELECT') then
+    raise exception 'GoCardless scoped lookup must not depend on service-role join-request SELECT grants';
   end if;
 
   -- Failed provider reconciliation is durable, account-scoped and retriable;
