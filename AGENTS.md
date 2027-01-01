@@ -47,3 +47,34 @@ Use the existing R12 near-black/purple design language, shared components, acces
 ## Validation and git workflow
 
 Before work, inspect `git status`, relevant code, migrations, and package scripts; preserve unrelated changes. Add behaviour-focused regression tests. Run focused tests, then the actual full suite (`npm test`), production build (`npm run build`), lint (`npm run lint`), and `git diff --check`. Do not claim a check passed unless it actually did; report material warnings. Review the diff, commit with a clear conventional message, and push `origin/main` when requested. Do not claim deployment success without verification.
+
+## Mandatory production stability policy
+
+R12 is a live commercial platform handling real paying members, financial transactions and physical gym access. Preserving existing working production behaviour is mandatory and takes priority over introducing new features.
+
+Membership joining, authentication, account linking, Stripe, GoCardless, payment allocation, membership activation, renewals, finance and door access are protected critical workflows.
+
+Before modifying any protected workflow:
+- Establish and document the verified working baseline.
+- Identify all affected dependencies and permissions.
+- Minimise the scope of changes.
+- Add regression coverage for existing working behaviour.
+
+Before production deployment:
+- Run realistic end-to-end integration tests.
+- Test using production-equivalent database permissions and authenticated application roles.
+- Never rely solely on mocked tests, source assertions, administrator-role SQL tests or HTTP 200 responses.
+- Verify migration compatibility with the existing app.
+- Provide a tested rollback or forward recovery plan.
+
+After deployment:
+- Verify critical workflows against production.
+- Check payment, membership and database error logs.
+- Investigate regressions immediately.
+- Do not declare functionality verified unless the relevant workflow has actually been exercised.
+
+Never weaken security, fabricate agreement acceptance, duplicate payments or unnecessarily alter member records.
+
+A regression in a previously working critical workflow is a production release blocker regardless of how many other automated tests pass.
+
+This policy is mandatory across this repository and all future development tasks.

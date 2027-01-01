@@ -21,6 +21,7 @@ on:
       - 'tests/sql/madhouse-member-account-link-recovery.sql'
       - 'scripts/test-member-link-recovery-concurrency-postgres.sh'
       - 'tests/sql/madhouse-new-year-join-retry.sql'
+      - 'tests/sql/madhouse-checkout-evidence-column-grants.sql'
       - 'tests/sql/member-billing-anchor-migration-guard.sql'
       - 'tests/club-membership-management-production-fixes.test.ts'
       - 'tests/club-members-management-table.test.ts'
@@ -49,6 +50,7 @@ on:
       - 'tests/sql/gocardless-external-arrangement-reconciliation.sql'
       - 'tests/sql/madhouse-reconciliation-and-home-gym.sql'
       - 'tests/sql/madhouse-member-account-link-recovery.sql'
+      - 'tests/sql/madhouse-checkout-evidence-column-grants.sql'
       - 'scripts/test-member-link-recovery-concurrency-postgres.sh'
       - 'tests/sql/member-billing-anchor-migration-guard.sql'
       - 'tests/club-membership-management-production-fixes.test.ts'
@@ -439,6 +441,8 @@ jobs:
           # or 04-58, which are exercised below as separate forward changes.
           run_as_postgres supabase/migrations/2027-04-59-madhouse-joining-retry-fee-snapshot.sql
           psql -v ON_ERROR_STOP=1 -X -f tests/sql/madhouse-new-year-join-retry.sql
+          run_as_postgres supabase/migrations/2027-04-60-madhouse-checkout-evidence-column-grants.sql
+          psql -v ON_ERROR_STOP=1 -X -f tests/sql/madhouse-checkout-evidence-column-grants.sql
           psql -v ON_ERROR_STOP=1 -X <<'SQL'
           do $$
           declare
