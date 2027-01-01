@@ -39,7 +39,10 @@ test("completion address is authenticated-encrypted and tampering fails", () => 
   const encrypted = encryptDeletionAddress("verified@example.test");
   assert.doesNotMatch(encrypted, /verified|example/);
   assert.equal(decryptDeletionAddress(encrypted), "verified@example.test");
-  assert.throws(() => decryptDeletionAddress(`${encrypted.slice(0, -1)}x`));
+  const [version, iv, encodedTag, ciphertext] = encrypted.split(".");
+  const tag = Buffer.from(encodedTag ?? "", "base64url");
+  tag[0] = (tag[0] ?? 0) ^ 0xff;
+  assert.throws(() => decryptDeletionAddress([version, iv, tag.toString("base64url"), ciphertext].join(".")));
 });
 
 test("approved execution removes reviewed storage, Auth identity, validates, notifies, then completes", async () => {
