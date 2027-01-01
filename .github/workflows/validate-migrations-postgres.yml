@@ -415,6 +415,19 @@ jobs:
           psql -v ON_ERROR_STOP=1 -X -f tests/sql/madhouse-reconciliation-and-home-gym.sql
           run_as_postgres supabase/migrations/2027-04-58-madhouse-secure-member-account-link-recovery.sql
           psql -v ON_ERROR_STOP=1 -X -f tests/sql/madhouse-member-account-link-recovery.sql
+          # Production has this separately installed, validated amount
+          # invariant. Mirror the invariant in the disposable schema only if
+          # the canonical CI baseline does not already include it.
+          psql -v ON_ERROR_STOP=1 -X <<'SQL'
+          do $$ begin
+            if not exists(select 1 from pg_constraint where conrelid='public.club_membership_join_requests'::regclass
+              and conname='club_join_fee_snapshot_amounts_check') then
+              alter table public.club_membership_join_requests add constraint club_join_fee_snapshot_amounts_check
+                check (joining_fee_minor>=0 and joining_fee_original_minor>=0 and joining_fee_waived_minor>=0
+                  and joining_fee_minor+joining_fee_waived_minor=joining_fee_original_minor);
+            end if;
+          end $$;
+          SQL
           run_as_postgres supabase/migrations/2027-04-59-madhouse-joining-retry-fee-snapshot.sql
           psql -v ON_ERROR_STOP=1 -X -f tests/sql/madhouse-new-year-join-retry.sql
           psql -v ON_ERROR_STOP=1 -X <<'SQL'
