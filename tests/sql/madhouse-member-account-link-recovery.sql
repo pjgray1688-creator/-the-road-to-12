@@ -76,7 +76,8 @@ begin
   -- Customer creation may provision a canonical permanent PIN. Capture that
   -- fixture credential and prove linking leaves it exactly as issued.
   select ac.credential_hash into original_pin from public.club_access_credentials ac
-   where ac.organisation_id=org_id and ac.customer_id=customer_id and ac.credential_type='pin' and ac.permanent and ac.status='active';
+   where ac.organisation_id=org_id and ac.customer_id='50000000-0000-4000-8000-000000000101'
+     and ac.credential_type='pin' and ac.permanent and ac.status='active';
   if original_pin is null then raise exception 'Canonical permanent PIN was not provisioned for test customer'; end if;
 
   perform set_config('request.jwt.claim.role','service_role',true);
