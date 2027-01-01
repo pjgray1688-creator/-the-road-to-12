@@ -411,13 +411,10 @@ jobs:
           # The deployed source is intentionally CREATE OR REPLACE and must be
           # safe to replay in a fresh isolated database.
           run_as_postgres "${migration}"
-          run_as_postgres supabase/migrations/2027-04-57-madhouse-reconciliation-and-home-gym-consistency.sql
-          psql -v ON_ERROR_STOP=1 -X -f tests/sql/madhouse-reconciliation-and-home-gym.sql
-          run_as_postgres supabase/migrations/2027-04-58-madhouse-secure-member-account-link-recovery.sql
-          psql -v ON_ERROR_STOP=1 -X -f tests/sql/madhouse-member-account-link-recovery.sql
           # Production has this separately installed, validated amount
           # invariant. Mirror the invariant in the disposable schema only if
-          # the canonical CI baseline does not already include it.
+          # the canonical CI baseline does not already include it. This is
+          # test setup only; it does not alter or weaken production constraints.
           psql -v ON_ERROR_STOP=1 -X <<'SQL'
           alter table public.club_membership_join_requests
             add column if not exists joining_fee_original_minor integer not null default 0,
@@ -435,6 +432,9 @@ jobs:
             end if;
           end $$;
           SQL
+          # Validate the launch fix directly after the already-applied flash
+          # offer migrations. 04-59 intentionally has no dependency on 04-57
+          # or 04-58, which are exercised below as separate forward changes.
           run_as_postgres supabase/migrations/2027-04-59-madhouse-joining-retry-fee-snapshot.sql
           psql -v ON_ERROR_STOP=1 -X -f tests/sql/madhouse-new-year-join-retry.sql
           psql -v ON_ERROR_STOP=1 -X <<'SQL'
@@ -455,6 +455,10 @@ jobs:
             end if;
           end $$;
           SQL
+          run_as_postgres supabase/migrations/2027-04-57-madhouse-reconciliation-and-home-gym-consistency.sql
+          psql -v ON_ERROR_STOP=1 -X -f tests/sql/madhouse-reconciliation-and-home-gym.sql
+          run_as_postgres supabase/migrations/2027-04-58-madhouse-secure-member-account-link-recovery.sql
+          psql -v ON_ERROR_STOP=1 -X -f tests/sql/madhouse-member-account-link-recovery.sql
 
       - name: Validate Nutrition reconciliation in all recovery states
         run: bash scripts/validate-coach-nutrition-reconciliation-postgres.sh
