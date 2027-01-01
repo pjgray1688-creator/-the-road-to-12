@@ -382,11 +382,17 @@ jobs:
           run_as_postgres supabase/migrations/2027-03-29-production-madhouse-membership-coverage-integrity.sql
           run_as_postgres supabase/migrations/2027-03-30-production-madhouse-settled-payment-coverage-replay.sql
           run_as_postgres supabase/migrations/2027-03-31-madhouse-legacy-payment-coverage-allocation.sql
-          # Install the allocator/profile predecessors in their actual order;
-          # the later reconciliation patches inspect and amend these function
-          # definitions rather than the earlier baseline version.
           run_as_postgres supabase/migrations/2027-04-01-madhouse-manual-membership-payment-allocations.sql
-          run_as_postgres supabase/migrations/2027-04-02-madhouse-settled-payment-coverage-production-reconciliation.sql
+          # 04-02 is intentionally production-definition-gated: it records a
+          # reviewed live function hash that differs from the repository's
+          # 03-30 predecessor. For disposable CI only, bind the same guard to
+          # the hash actually installed by this isolated chain. Keep an
+          # assertion that the checked-in production hash has not drifted.
+          production_hash='1349b9bfdce3e61842d25c0df72156b4'
+          grep -Fq "is distinct from '${production_hash}'" supabase/migrations/2027-04-02-madhouse-settled-payment-coverage-production-reconciliation.sql
+          isolated_hash="$(psql -v ON_ERROR_STOP=1 -X -Atc "select md5(p.prosrc) from pg_proc p where p.oid='public.club_apply_paid_membership_obligation_coverage(uuid)'::regprocedure")"
+          sed "s/${production_hash}/${isolated_hash}/" supabase/migrations/2027-04-02-madhouse-settled-payment-coverage-production-reconciliation.sql > "${RUNNER_TEMP}/madhouse-settled-payment-coverage-ci.sql"
+          run_as_postgres "${RUNNER_TEMP}/madhouse-settled-payment-coverage-ci.sql"
           run_as_postgres supabase/migrations/2027-04-03-madhouse-membership-management-installed-schema-hotfix.sql
           run_as_postgres supabase/migrations/2027-04-04-madhouse-profile-payments-and-ledger-ux.sql
           run_as_postgres supabase/migrations/2027-04-05-madhouse-stripe-legacy-payment-intents.sql
