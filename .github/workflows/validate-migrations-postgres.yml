@@ -300,6 +300,10 @@ jobs:
           on conflict (id) do update set name=excluded.name,kind=excluded.kind,price_minor=excluded.price_minor,
             currency=excluded.currency,billing=excluded.billing,duration_days=excluded.duration_days,sellable=excluded.sellable,archived_at=null;
           SQL
+          # The flash-sale migration extends the existing January promotion
+          # implementation, which owns club_membership_promotions and its
+          # checkout/activation hooks.
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/2026-12-22-madhouse-2027-new-year-offer.sql
           # Migration 20270101102144 has already run in production. This test
           # replays the repository chain only inside this disposable database
           # and verifies its exact fee-waiver and accepted-contract guards.
