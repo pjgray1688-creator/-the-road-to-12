@@ -147,8 +147,8 @@ begin
   insert into public.club_memberships(id,organisation_id,product_id,status,starts_at,ends_at,source)
   values(membership_id,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','10000000-0000-4000-8000-000000000001','active','2026-12-01 00:00:00+00','2027-01-31 23:59:59+00','legacy_import');
   insert into public.club_membership_holders(membership_id,organisation_id,user_id,customer_id,coverage_role) values
-    (membership_id,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000011',payer_customer,'adult'),
-    (membership_id,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000012','57000000-0000-4000-8000-000000000102','adult');
+    (membership_id,'fa44592a-1593-4ad3-a621-63a4a4bcbceb',null,payer_customer,'adult'),
+    (membership_id,'fa44592a-1593-4ad3-a621-63a4a4bcbceb',null,'57000000-0000-4000-8000-000000000102','adult');
   insert into public.club_membership_shared_contracts(membership_id,organisation_id,arrangement_kind,responsible_payer_customer_id,imported,agreed_amount_minor,currency,frequency,billing_state,paid_through_date,provider_reconciliation_state)
   values(membership_id,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','couple',payer_customer,true,2700,'GBP','monthly','active','2027-01-31','reconciled');
   insert into public.club_member_import_batches(id,organisation_id,source_system,original_filename,uploaded_by,status)
@@ -191,8 +191,8 @@ begin
   insert into public.club_memberships(id,organisation_id,product_id,status,starts_at,ends_at,source)
   values('57000000-0000-4000-8000-000000000302','fa44592a-1593-4ad3-a621-63a4a4bcbceb','10000000-0000-4000-8000-000000000001','active','2026-12-01 00:00:00+00','2027-01-31 23:59:59+00','legacy_import');
   insert into public.club_membership_holders(membership_id,organisation_id,user_id,customer_id,coverage_role) values
-    ('57000000-0000-4000-8000-000000000302','fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000011',payer_customer,'adult'),
-    ('57000000-0000-4000-8000-000000000302','fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000012','57000000-0000-4000-8000-000000000102','adult');
+    ('57000000-0000-4000-8000-000000000302','fa44592a-1593-4ad3-a621-63a4a4bcbceb',null,payer_customer,'adult'),
+    ('57000000-0000-4000-8000-000000000302','fa44592a-1593-4ad3-a621-63a4a4bcbceb',null,'57000000-0000-4000-8000-000000000102','adult');
   insert into public.club_membership_shared_contracts(membership_id,organisation_id,arrangement_kind,responsible_payer_customer_id,imported,agreed_amount_minor,currency,frequency,billing_state,paid_through_date,provider_reconciliation_state)
   values('57000000-0000-4000-8000-000000000302','fa44592a-1593-4ad3-a621-63a4a4bcbceb','couple',payer_customer,true,2700,'GBP','monthly','active','2027-01-31','reconciled');
   insert into public.club_member_import_rows(id,organisation_id,batch_id,source_row_number,raw_values,normalized_values,imported_customer_id,imported_membership_id)
