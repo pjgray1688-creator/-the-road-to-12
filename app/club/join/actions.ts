@@ -394,7 +394,11 @@ async function verifyMadhouseJoinCheckoutEvidence(requestId: string, userId: str
     .select("id,user_id,screening_version_id,declaration_version_id,completed_at")
     .eq("organisation_id", request.organisation_id).eq("join_request_id", request.id).eq("user_id", userId)
     .eq("screening_version_id", currentScreening.id).eq("declaration_version_id", currentScreening.declarationId)
-    .not("completed_at", "is", null).maybeSingle();
+    .not("completed_at", "is", null)
+    .order("completed_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
   if (healthError || !healthRecord) throw new Error("Complete and save the current health screening again before paying. No payment was started.");
 
   const { data: product, error: productError } = await admin.from("club_products")

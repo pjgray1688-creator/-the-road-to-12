@@ -26,6 +26,8 @@ on:
       - 'tests/club-membership-lifecycle.test.ts'
       - 'tests/madhouse-operational-payment-management.test.ts'
       - 'tests/madhouse-programme-availability.test.ts'
+      - 'tests/madhouse-join-repeated-screening-checkout.test.ts'
+      - 'app/club/join/actions.ts'
       - '.github/workflows/validate-migrations-postgres.yml'
   pull_request:
     paths:
@@ -51,6 +53,8 @@ on:
       - 'tests/club-membership-lifecycle.test.ts'
       - 'tests/madhouse-operational-payment-management.test.ts'
       - 'tests/madhouse-programme-availability.test.ts'
+      - 'tests/madhouse-join-repeated-screening-checkout.test.ts'
+      - 'app/club/join/actions.ts'
       - '.github/workflows/validate-migrations-postgres.yml'
 
 jobs:
