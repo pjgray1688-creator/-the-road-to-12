@@ -179,8 +179,9 @@ begin
   result:=public.club_reconcile_stripe_legacy_payment_intent_v2('ci:shared:1','madhouse_franchise','acct_CIFixture','pi_CIShared','ch_CIShared','cus_CIShared',2700,'GBP','2027-02-01 12:00:00+00','ca_CIFixture',100);
   first_elapsed_ms:=extract(epoch from (clock_timestamp()-started))*1000;
   if result->>'reason' is distinct from 'allocated' and coalesce((result->>'allocated')::boolean,false)=false then
-    raise exception 'Verified shared household payment was not reconciled: %, frequency %, imported end date %',result,
+    raise exception 'Verified shared household payment was not reconciled: %, frequency %, imported membership %, imported end date %',result,
       (select sh.frequency from public.club_membership_shared_contracts sh where sh.membership_id='57000000-0000-4000-8000-000000000301'),
+      (select ir.normalized_values->>'membershipName' from public.club_member_import_rows ir where ir.id=import_id),
       (select normalized_values->>'endDate' from public.club_member_import_rows where id=import_id);
   end if;
   if first_elapsed_ms>30000 then raise exception 'Indexed shared membership candidate pass exceeded test limit: % ms',first_elapsed_ms; end if;
