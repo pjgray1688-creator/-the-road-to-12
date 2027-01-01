@@ -283,6 +283,23 @@ jobs:
       - name: Validate applied Madhouse flash-sale migration history in disposable PostgreSQL
         run: |
           set -euo pipefail
+          # 04-54 intentionally checks the real Madhouse organisation and all
+          # four catalogue plans. Provide disposable synthetic catalogue rows
+          # so this migration path is exercised rather than skipped by a
+          # missing-fixture preflight.
+          psql -v ON_ERROR_STOP=1 -X <<'SQL'
+          insert into public.club_organisations(id,name,slug,active)
+          values ('fa44592a-1593-4ad3-a621-63a4a4bcbceb','Madhouse Gym CI fixture','madhouse-gym',true)
+          on conflict (id) do update set name=excluded.name,slug=excluded.slug,active=excluded.active;
+          insert into public.club_products(id,organisation_id,name,kind,price_minor,currency,billing,duration_days,sellable)
+          values
+            ('10000000-0000-4000-8000-000000000001','fa44592a-1593-4ad3-a621-63a4a4bcbceb','Standard Monthly','membership',2700,'GBP','recurring',null,true),
+            ('10000000-0000-4000-8000-000000000002','fa44592a-1593-4ad3-a621-63a4a4bcbceb','Concession Monthly','membership',2200,'GBP','recurring',null,true),
+            ('10000000-0000-4000-8000-000000000003','fa44592a-1593-4ad3-a621-63a4a4bcbceb','Off Peak','membership',1499,'GBP','recurring',null,true),
+            ('10000000-0000-4000-8000-000000000004','fa44592a-1593-4ad3-a621-63a4a4bcbceb','Couples Membership','membership',4500,'GBP','recurring',null,true)
+          on conflict (id) do update set name=excluded.name,kind=excluded.kind,price_minor=excluded.price_minor,
+            currency=excluded.currency,billing=excluded.billing,duration_days=excluded.duration_days,sellable=excluded.sellable,archived_at=null;
+          SQL
           # Migration 20270101102144 has already run in production. This test
           # replays the repository chain only inside this disposable database
           # and verifies its exact fee-waiver and accepted-contract guards.
