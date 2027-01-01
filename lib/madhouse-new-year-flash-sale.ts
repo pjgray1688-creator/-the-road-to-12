@@ -1,5 +1,5 @@
-export const MADHOUSE_FLASH_SALE_START = Date.parse("2026-12-31T00:00:00Z");
-export const MADHOUSE_FLASH_SALE_END = Date.parse("2027-01-01T00:00:00Z");
+export const MADHOUSE_FLASH_SALE_START = Date.parse("2027-01-01T00:00:00Z");
+export const MADHOUSE_FLASH_SALE_END = Date.parse("2027-01-02T00:00:00Z");
 export const MADHOUSE_FLASH_SALE_VERSION = "madhouse-new-years-day-2027-12-month-v1";
 
 const eligibleNames = new Set([
