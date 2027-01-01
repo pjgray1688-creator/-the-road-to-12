@@ -300,13 +300,23 @@ jobs:
           on conflict (id) do update set name=excluded.name,kind=excluded.kind,price_minor=excluded.price_minor,
             currency=excluded.currency,billing=excluded.billing,duration_days=excluded.duration_days,sellable=excluded.sellable,archived_at=null;
           SQL
-          # The deployed flash-sale definitions extend the existing Stripe
-          # join, provider-finance, and January-promotion implementations. Install those exact
-          # prerequisites in the disposable database before validating the
-          # applied January 1 forward migration.
+          # Install the actual join and provider-finance predecessor chain in
+          # its dependency order. These are required because the flash-sale
+          # forward migration patches the live joining, activation and finance
+          # functions; validating against only a stubbed schema would miss
+          # incompatible function shapes.
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/2026-12-01-paid-member-provider-checkout.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/2026-12-01-gocardless-account-routing.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/2026-12-02-gocardless-recurring-collections.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/2026-12-03-gocardless-verified-arrangement-linking.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/2026-12-22-madhouse-2027-new-year-offer.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/2027-01-11-stripe-membership-subscriptions.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/2027-01-12-two-stripe-merchant-isolation.sql
-          psql -v ON_ERROR_STOP=1 -f supabase/migrations/2026-12-22-madhouse-2027-new-year-offer.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/2027-02-18-gocardless-arrangement-link-role-context.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/2027-02-24-gocardless-external-arrangement-reconciliation.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/2027-02-27-gocardless-paid-out-settlement-semantics.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/2027-02-28-gocardless-financial-reconciliation-workflow.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/2027-03-02-gocardless-provider-customer-identity-links.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/2027-03-03-stripe-provider-financial-history.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/2027-03-24-production-madhouse-joining-stripe-finance.sql
           # Migration 20270101102144 has already run in production. This test
