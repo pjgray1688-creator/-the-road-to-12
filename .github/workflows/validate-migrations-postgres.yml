@@ -327,9 +327,6 @@ jobs:
           run_as_postgres supabase/migrations/2027-01-03-paypal-pay-in-3-checkout-foundation.sql
           run_as_postgres supabase/migrations/2027-01-11-stripe-membership-subscriptions.sql
           run_as_postgres supabase/migrations/2027-01-12-two-stripe-merchant-isolation.sql
-          # Although the filename carries a December date, this promotion
-          # patch targets the Stripe membership-attempt RPC introduced above.
-          run_as_postgres supabase/migrations/2026-12-22-madhouse-2027-new-year-offer.sql
           run_as_postgres supabase/migrations/2026-12-22-member-import-home-location.sql
           run_as_postgres supabase/migrations/2027-01-25-family-shared-memberships-and-billing.sql
           # The review migration validates shared-contract billing terms and
@@ -372,6 +369,9 @@ jobs:
           run_as_postgres supabase/migrations/2026-11-18-club-historical-import-categories.sql
           run_as_postgres supabase/migrations/2027-01-31-club-historical-membership-review.sql
           run_as_postgres supabase/migrations/2027-02-02-club-fixed-term-memberships.sql
+          # Apply the promotion projection after fixed-term metadata so the
+          # public joinable-products RPC retains both contracts for 04-54.
+          run_as_postgres supabase/migrations/2026-12-22-madhouse-2027-new-year-offer.sql
           run_as_postgres supabase/migrations/2027-02-18-gocardless-arrangement-link-role-context.sql
           run_as_postgres supabase/migrations/2027-02-24-gocardless-external-arrangement-reconciliation.sql
           run_as_postgres supabase/migrations/2027-02-27-gocardless-paid-out-settlement-semantics.sql
