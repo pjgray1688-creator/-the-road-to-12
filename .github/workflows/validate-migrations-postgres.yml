@@ -377,6 +377,11 @@ jobs:
           run_as_postgres supabase/migrations/2027-03-24-production-madhouse-joining-stripe-finance.sql
           run_as_postgres supabase/migrations/2027-03-31-madhouse-legacy-payment-coverage-allocation.sql
           run_as_postgres supabase/migrations/2027-04-05-madhouse-stripe-legacy-payment-intents.sql
+          # The reconciliation migration below references the lifetime product
+          # discriminator. The production schema includes it from this applied
+          # migration, so install the real predecessor instead of stubbing the
+          # column into CI's schema.
+          run_as_postgres supabase/migrations/2027-01-02-golden-ticket-lifetime-memberships.sql
           run_as_postgres supabase/migrations/2027-04-06-madhouse-production-reconciliation-profile-fixes.sql
           run_as_postgres supabase/migrations/2027-04-07-madhouse-cross-provider-legacy-reconciliation.sql
           run_as_postgres supabase/migrations/2027-04-08-madhouse-reconciliation-worker-progress.sql
