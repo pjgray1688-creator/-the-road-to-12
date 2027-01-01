@@ -323,6 +323,8 @@ jobs:
           run_as_postgres supabase/migrations/2026-12-04-member-pin-qr-access-pass.sql
           run_as_postgres supabase/migrations/2026-12-13-stripe-webhook-classification-ledger.sql
           run_as_postgres supabase/migrations/2026-12-13-stripe-webhook-connect-event-context.sql
+          run_as_postgres supabase/migrations/2027-01-02-golden-ticket-lifetime-memberships.sql
+          run_as_postgres supabase/migrations/2027-01-03-paypal-pay-in-3-checkout-foundation.sql
           run_as_postgres supabase/migrations/2027-01-11-stripe-membership-subscriptions.sql
           run_as_postgres supabase/migrations/2027-01-12-two-stripe-merchant-isolation.sql
           # Although the filename carries a December date, this promotion
@@ -368,6 +370,7 @@ jobs:
           where not exists(select 1 from information_schema.columns c where c.table_schema='public' and c.table_name=required.table_name and c.column_name=required.column_name);
           SQL
           run_as_postgres supabase/migrations/2027-01-31-club-historical-membership-review.sql
+          run_as_postgres supabase/migrations/2027-02-02-club-fixed-term-memberships.sql
           run_as_postgres supabase/migrations/2027-02-18-gocardless-arrangement-link-role-context.sql
           run_as_postgres supabase/migrations/2027-02-24-gocardless-external-arrangement-reconciliation.sql
           run_as_postgres supabase/migrations/2027-02-27-gocardless-paid-out-settlement-semantics.sql
@@ -386,11 +389,6 @@ jobs:
           run_as_postgres supabase/migrations/2027-04-03-madhouse-membership-management-installed-schema-hotfix.sql
           run_as_postgres supabase/migrations/2027-04-04-madhouse-profile-payments-and-ledger-ux.sql
           run_as_postgres supabase/migrations/2027-04-05-madhouse-stripe-legacy-payment-intents.sql
-          # The reconciliation migration below references the lifetime product
-          # discriminator. The production schema includes it from this applied
-          # migration, so install the real predecessor instead of stubbing the
-          # column into CI's schema.
-          run_as_postgres supabase/migrations/2027-01-02-golden-ticket-lifetime-memberships.sql
           run_as_postgres supabase/migrations/2027-04-06-madhouse-production-reconciliation-profile-fixes.sql
           run_as_postgres supabase/migrations/2027-04-07-madhouse-cross-provider-legacy-reconciliation.sql
           run_as_postgres supabase/migrations/2027-04-08-madhouse-reconciliation-worker-progress.sql
