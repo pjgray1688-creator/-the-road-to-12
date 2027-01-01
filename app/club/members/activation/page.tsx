@@ -9,6 +9,7 @@ import { madhouseCustomerEmailAvailable } from "@/lib/notification-provider";
 import { serverSupabase } from "@/lib/supabase-server";
 import { madhouseServerOrganisationId } from "@/lib/madhouse-server-tenant";
 import { madhouseInvitationDeliveryMode } from "@/lib/madhouse-acceptance";
+import { ClubMemberLinkRecoveryReviews } from "@/components/club-member-link-recovery-reviews";
 
 export default async function MadhouseMemberActivationPage({ searchParams }: { searchParams?: Promise<{ org?: string }> }) {
   const params = await searchParams;
@@ -26,6 +27,8 @@ export default async function MadhouseMemberActivationPage({ searchParams }: { s
     return <AppShell className="module-page club-page"><PageHeader eyebrow="R12 CLUB · MEMBERS" title="Member activation" /><Surface><EmptyState title="Management access required">Only authorised Madhouse management can preview or send existing-member activation invitations.</EmptyState></Surface><AppNav /></AppShell>;
   }
   const { data: previewData, error: previewError } = await supabase.rpc("club_preview_madhouse_member_activation_invitations", { p_organisation_id: context.organisation.id });
+  const { data: recoveryReviewData, error: recoveryReviewError } = await supabase.rpc("club_list_madhouse_member_link_recovery_reviews", { p_organisation_id: context.organisation.id });
+  const recoveryReviews = !recoveryReviewError && Array.isArray(recoveryReviewData) ? recoveryReviewData as Array<{ id: string; account_email?: string; account_name?: string; original_email: string; customer_id?: string | null; requested_at: string }> : [];
   const preview = !previewError && previewData && typeof previewData === "object"
     ? previewData as { members?: Array<{ id: string; customer_id: string; display_name: string; masked_email: string; eligibility: string; state: string; sendable: boolean; invite_id?: string | null; invite_expires_at?: string | null }>; eligible_count?: number; counts?: Record<string, number> }
     : undefined;
@@ -42,6 +45,7 @@ export default async function MadhouseMemberActivationPage({ searchParams }: { s
     <Surface>
       <p>Invitations are tied to one existing Madhouse customer and expire after seven days. Members must verify the exact invited email. Shared emails and identity conflicts require staff review.</p>
       {preview ? <ClubMemberActivationInvitations organisationId={context.organisation.id} preview={preview} deliveryReady={deliveryReady} /> : <EmptyState title="Preview unavailable">{safePreviewFailure(previewError?.code)} No email has been sent. Refresh the page after the reported database or permission issue is corrected.</EmptyState>}
+      <section className="club-section"><h2>Member account-link reviews</h2><p className="muted">Members with a shared email or identity conflict are listed here. Verify identity using the existing account-link workflow before closing a request.</p>{recoveryReviewError ? <p role="alert">Account-link review requests could not be loaded.</p> : <ClubMemberLinkRecoveryReviews reviews={recoveryReviews} />}</section>
       <p><Link className="secondary" href={`/club/members?org=${encodeURIComponent(context.organisation.id)}`}>Back to Members</Link></p>
     </Surface>
     <AppNav />
