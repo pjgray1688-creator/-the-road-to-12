@@ -35,6 +35,10 @@ test("profile reads do not create emergency-view audit entries or synthetic acco
 
 test("GoCardless joining reference lookup is organisation and webhook-account scoped", () => {
   assert.doesNotMatch(webhook, /club_find_join_request_by_provider_reference/);
-  assert.match(webhook, /eq\("organisation_id", MADHOUSE_ORGANISATION_ID\)\.eq\(column, parsed\.reference\)/);
-  assert.match(webhook, /query = query\.eq\("gocardless_account_key", account\)/);
+  const lookup = webhook.slice(webhook.indexOf('stage = "join_request_reference_lookup"'), webhook.indexOf('stage = "join_request_event_record"'));
+  assert.match(lookup, /club_lookup_gocardless_join_request/);
+  assert.match(lookup, /p_organisation_id: MADHOUSE_ORGANISATION_ID/);
+  assert.match(lookup, /p_account_key: account/);
+  assert.match(lookup, /p_provider_reference: parsed\.reference/);
+  assert.match(lookup, /if \(lookupError\) throw lookupError/);
 });
