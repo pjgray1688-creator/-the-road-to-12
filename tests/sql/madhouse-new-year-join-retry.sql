@@ -45,7 +45,7 @@ begin
   -- Fresh joining, explicit acceptance, and repeated pre-checkout retries keep
   -- the original fee/waiver and the £1 / normal-recurring amounts consistent.
   perform set_config('request.jwt.claim.sub',user_retry::text,true);
-  result:=public.club_start_membership_joining(org,standard_product,venue,'Fee','Retry','fee-retry@example.invalid','07123456789',null,
+  result:=public.club_start_membership_joining_optional_home_location(org,standard_product,venue,'Fee','Retry','fee-retry@example.invalid','07123456789',null,
     '1 Test Street',null,'Rotherham','S60 1AA','Emergency Contact','07123456780',true,true,false,'card','fee-retry-key');
   request_retry:=(result->'request'->>'id')::uuid;
   result:=public.club_accept_madhouse_new_year_flash_sale_terms(request_retry,'madhouse-new-years-day-2027-12-month-v1',true);
@@ -56,7 +56,7 @@ begin
      or before_request.upfront_amount_minor<>100 or before_request.recurring_amount_minor<>2700
      or before_request.stripe_checkout_generation<>0 then raise exception 'Accepted flash snapshot was not stored as expected'; end if;
   for n in 1..3 loop
-    result:=public.club_start_membership_joining(org,standard_product,venue,'Fee','Retry','fee-retry@example.invalid','07123456789',null,
+    result:=public.club_start_membership_joining_optional_home_location(org,standard_product,venue,'Fee','Retry','fee-retry@example.invalid','07123456789',null,
       '1 Test Street',null,'Rotherham','S60 1AA','Emergency Contact','07123456780',true,true,false,'card','fee-retry-key');
     select * into after_request from public.club_membership_join_requests where id=request_retry;
     if after_request.joining_fee_minor<>0 or after_request.joining_fee_original_minor<>before_request.joining_fee_original_minor
