@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { stripeFinanceCategoryReceiptsMinor } from "@/lib/club-provider-finance";
 import { recordedCustomerPaymentsMinor } from "@/lib/club-finance-totals";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -24,8 +25,30 @@ test("incomplete provider or R12 source does not become a misleading total", () 
   assert.equal(recordedCustomerPaymentsMinor({ providerReceiptsMinor: 1000 }), undefined);
 });
 
+test("Stripe receipt projection counts deduplicated provider receipts plus authoritative R12 joining and recurring receipts once", () => {
+  const categories = [
+    { category: "franchise_monthly_membership", provider_account_key: "madhouse_franchise", event_kind: "payment", count: 11, amount_minor: 584438, currency: "GBP" },
+    { category: "other_products_services", provider_account_key: "madhouse_products_services", event_kind: "payment", count: 1, amount_minor: 100, currency: "GBP" },
+    { category: "franchise_refund_unallocated", provider_account_key: "madhouse_franchise", event_kind: "refund", count: 1, amount_minor: -1000, currency: "GBP" },
+    { category: "products_services", provider_account_key: "madhouse_products_services", event_kind: "payment", count: 1, amount_minor: 2500, currency: "USD" },
+  ];
+  const stripeReceipts = stripeFinanceCategoryReceiptsMinor(categories);
+  assert.equal(stripeReceipts, 584538);
+  assert.equal(stripeReceipts! - 571045, 13493, "the historical December checkpoint is reconciled from category receipts, not a balancing entry");
+  assert.equal(recordedCustomerPaymentsMinor({ providerReceiptsMinor: stripeReceipts, r12ReceiptsMinor: 0, membershipCashReceiptsMinor: 0 }), 584538);
+});
+
+test("Stripe receipt projection fails closed for incomplete evidence and excludes non-GBP and refund rows", () => {
+  assert.equal(stripeFinanceCategoryReceiptsMinor(undefined), undefined);
+  assert.equal(stripeFinanceCategoryReceiptsMinor([{ category: "membership", provider_account_key: "madhouse_franchise", event_kind: "payment", count: 1, amount_minor: Number.NaN, currency: "GBP" }]), undefined);
+  assert.equal(stripeFinanceCategoryReceiptsMinor([{ category: "products_services", provider_account_key: "madhouse_products_services", event_kind: "payment", count: 1, amount_minor: 1000, currency: "USD" }]), 0);
+  assert.equal(stripeFinanceCategoryReceiptsMinor([], [{ status: "succeeded", event_kind: "payment", amount_minor: 1499, currency: "GBP" }]), undefined);
+  assert.equal(stripeFinanceCategoryReceiptsMinor([], [{ status: "succeeded", event_kind: "payment", amount_minor: 1499, currency: "GBP", r12_duplicate: true }]), 0);
+});
+
 test("Finance page combines provider, R12 and recorded membership cash evidence without merchant inference", async () => {
   const page = await readFile(new URL("../app/club/payments/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /stripeFinanceCategoryReceiptsMinor\(stripePayload\.counts_by_finance_category\)/);
   assert.match(page, /providerReceiptsMinor:successfulProviderTotalMinor,r12ReceiptsMinor:commercePaymentSummary\?\.receivedMinor/);
   assert.match(page, /club_list_finance_membership_cash_receipts_secure/);
   assert.match(page, /Receiving account identifies the merchant route; it does not determine revenue category/);

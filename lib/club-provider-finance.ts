@@ -55,6 +55,37 @@ export function successfulProviderPaymentMinor(
   return success.filter(row => row.currency === "GBP" && row.r12_duplicate !== true).reduce((sum, row) => sum + row.amount_minor, 0);
 }
 
+export type StripeFinanceCategoryTotal = {
+  category: string;
+  provider_account_key: string;
+  event_kind: string;
+  count: number;
+  amount_minor: number;
+  currency: string;
+};
+
+/**
+ * Return the receipt projection from the Stripe finance RPC. Unlike
+ * counts_by_status, this projection excludes provider events already
+ * represented by an R12 receipt and adds authoritative joining and recurring
+ * membership receipts that do not exist in the imported provider ledger.
+ * Refund rows are deliberately excluded here and handled by the separate
+ * dated refund projection.
+ */
+export function stripeFinanceCategoryReceiptsMinor(
+  rows: readonly StripeFinanceCategoryTotal[] | undefined,
+  statusRows?: readonly { status: string; event_kind: string; amount_minor: number; currency: string; r12_duplicate?: boolean }[],
+) {
+  if (!rows || rows.some(row => !row.category || !row.provider_account_key || !row.event_kind
+    || !Number.isSafeInteger(row.count) || row.count < 0
+    || !Number.isSafeInteger(row.amount_minor) || (row.event_kind === "payment" && row.amount_minor < 0)
+    || !/^[A-Z]{3}$/.test(row.currency))) return undefined;
+  if (statusRows && (!statusRows.every(row => Number.isSafeInteger(row.amount_minor) && row.amount_minor >= 0 && /^[A-Z]{3}$/.test(row.currency))
+    || rows.length === 0 && statusRows.some(row => row.status === "succeeded" && row.event_kind === "payment" && row.currency === "GBP" && row.r12_duplicate !== true && row.amount_minor > 0))) return undefined;
+  return rows.filter(row => row.currency === "GBP" && row.event_kind === "payment")
+    .reduce((sum, row) => sum + row.amount_minor, 0);
+}
+
 export function historicalStripeClassification(row: Pick<ProviderFinanceTransaction, "provider_status" | "event_kind" | "finance_category" | "r12_duplicate" | "classification_override">) {
   if (row.r12_duplicate) return "Already recorded in R12";
   if (row.classification_override) return row.classification_override.category;
