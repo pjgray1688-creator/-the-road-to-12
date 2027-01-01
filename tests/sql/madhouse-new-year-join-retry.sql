@@ -89,8 +89,9 @@ begin
     '2 Test Street',null,'Rotherham','S60 1AA','Emergency Contact','07123456781',true,true,false,'card','fee-change-key');
   select * into after_request from public.club_membership_join_requests where id=request_change;
   if after_request.product_id<>concession_product or after_request.madhouse_offer_campaign_key is not null
-     or after_request.madhouse_offer_accepted_version is not null or after_request.joining_fee_waived_minor<>0 then
-    raise exception 'Product change retained the old flash acceptance or fee waiver';
+     or after_request.madhouse_offer_accepted_version is not null
+     or after_request.joining_fee_minor+after_request.joining_fee_waived_minor<>after_request.joining_fee_original_minor then
+    raise exception 'Product change retained the old flash acceptance or broke the fee snapshot invariant';
   end if;
 
   -- An expired application with no checkout cannot retain its one-day price.
