@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { retrieveGoCardlessPaymentPage } from "../lib/gocardless-account-reconciliation";
 import { checkpointPaymentPage, resolveMandateOwnedCustomer } from "../lib/reconciliation-worker-progress";
@@ -39,6 +40,17 @@ test("mandate fallback fills an absent customer and rejects contradictory provid
 
 test("failed provider RPC keeps the exact page cursor eligible for the next worker run", () => {
   assert.deepEqual(checkpointPaymentPage({ currentCursor: "PM20", nextCursor: "PM40", hasMore: true, paymentFailed: true }), { cursor: "PM20", complete: false });
+  assert.deepEqual(checkpointPaymentPage({ currentCursor: "PM20", nextCursor: "PM40", hasMore: true, paymentFailed: true, failureRecorded: true }), { cursor: "PM40", complete: false });
   assert.deepEqual(checkpointPaymentPage({ currentCursor: "PM20", nextCursor: "PM40", hasMore: true, paymentFailed: false }), { cursor: "PM40", complete: false });
   assert.deepEqual(checkpointPaymentPage({ currentCursor: "PM20", nextCursor: null, hasMore: false, paymentFailed: false }), { cursor: null, complete: true });
+});
+
+test("legacy Stripe reconciliation routes failures through durable backoff instead of blocking a provider page", () => {
+  const route = readFileSync("app/api/internal/stripe-legacy-payment-reconciliation/route.ts", "utf8");
+  const migration = readFileSync("supabase/migrations/2027-04-57-madhouse-reconciliation-and-home-gym-consistency.sql", "utf8");
+  assert.match(route, /club_record_madhouse_stripe_reconciliation_failure/);
+  assert.match(route, /club_list_madhouse_stripe_reconciliation_failures/);
+  assert.match(route, /club_resolve_madhouse_stripe_reconciliation_failure/);
+  assert.match(migration, /next_attempt_at=now\(\)\+make_interval/);
+  assert.match(route, /failureRecorded: pageFailureRecorded/);
 });

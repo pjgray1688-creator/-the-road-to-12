@@ -34,10 +34,16 @@ test("existing capabilities gate finance, management, supplier administration an
 test("home gym edits reuse the guarded organisation RPC and never grant access", () => {
   const action = read("app/club/members/[userId]/actions.ts");
   const component = read("components/club-member-home-gym-control.tsx");
+  const migration = read("supabase/migrations/2027-04-57-madhouse-reconciliation-and-home-gym-consistency.sql");
   assert.match(action, /memberships\.assign/);
   assert.match(action, /item\.id === input\.locationId && item\.active/);
-  assert.match(action, /setMemberHomeLocation\(context\.organisation\.id, input\.userId, location\.id\)/);
+  assert.match(action, /location\?\.id \?\? null/);
+  assert.match(component, /locationId: locationId \|\| null/);
+  assert.match(component, /locationId === \(currentLocationId \?\? ""\)/);
+  assert.match(migration, /update public\.club_customers set preferred_location_id=p_location_id/);
+  assert.match(migration, /update public\.club_members set preferred_location_id=p_location_id/);
   assert.match(component, /Membership access is unchanged/);
+  assert.doesNotMatch(migration.slice(migration.indexOf("-- Home gym is a preference")), /club_entitlement|club_memberships/);
   assert.doesNotMatch(action, /entitlement|club_memberships/);
 });
 

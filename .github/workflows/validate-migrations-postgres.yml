@@ -17,6 +17,7 @@ on:
       - 'tests/sql/club-station-pin-reauth.sql'
       - 'tests/sql/member-household-billing-lifecycle.sql'
       - 'tests/sql/gocardless-external-arrangement-reconciliation.sql'
+      - 'tests/sql/madhouse-reconciliation-and-home-gym.sql'
       - 'tests/sql/member-billing-anchor-migration-guard.sql'
       - 'tests/club-membership-management-production-fixes.test.ts'
       - 'tests/club-members-management-table.test.ts'
@@ -42,6 +43,7 @@ on:
       - 'tests/sql/club-station-pin-reauth.sql'
       - 'tests/sql/member-household-billing-lifecycle.sql'
       - 'tests/sql/gocardless-external-arrangement-reconciliation.sql'
+      - 'tests/sql/madhouse-reconciliation-and-home-gym.sql'
       - 'tests/sql/member-billing-anchor-migration-guard.sql'
       - 'tests/club-membership-management-production-fixes.test.ts'
       - 'tests/club-members-management-table.test.ts'
@@ -319,6 +321,8 @@ jobs:
           # Although the filename carries a December date, this promotion
           # patch targets the Stripe membership-attempt RPC introduced above.
           run_as_postgres supabase/migrations/2026-12-22-madhouse-2027-new-year-offer.sql
+          run_as_postgres supabase/migrations/2027-01-25-family-shared-memberships-and-billing.sql
+          run_as_postgres supabase/migrations/2027-01-31-club-historical-membership-review.sql
           run_as_postgres supabase/migrations/2027-02-18-gocardless-arrangement-link-role-context.sql
           run_as_postgres supabase/migrations/2027-02-24-gocardless-external-arrangement-reconciliation.sql
           run_as_postgres supabase/migrations/2027-02-27-gocardless-paid-out-settlement-semantics.sql
@@ -326,6 +330,11 @@ jobs:
           run_as_postgres supabase/migrations/2027-03-02-gocardless-provider-customer-identity-links.sql
           run_as_postgres supabase/migrations/2027-03-03-stripe-provider-financial-history.sql
           run_as_postgres supabase/migrations/2027-03-24-production-madhouse-joining-stripe-finance.sql
+          run_as_postgres supabase/migrations/2027-03-31-madhouse-legacy-payment-coverage-allocation.sql
+          run_as_postgres supabase/migrations/2027-04-05-madhouse-stripe-legacy-payment-intents.sql
+          run_as_postgres supabase/migrations/2027-04-06-madhouse-production-reconciliation-profile-fixes.sql
+          run_as_postgres supabase/migrations/2027-04-07-madhouse-cross-provider-legacy-reconciliation.sql
+          run_as_postgres supabase/migrations/2027-04-08-madhouse-reconciliation-worker-progress.sql
           # Migration 20270101102144 has already run in production. This test
           # replays the repository chain only inside this disposable database
           # and verifies its exact fee-waiver and accepted-contract guards.
@@ -335,6 +344,8 @@ jobs:
           # The deployed source is intentionally CREATE OR REPLACE and must be
           # safe to replay in a fresh isolated database.
           run_as_postgres "${migration}"
+          run_as_postgres supabase/migrations/2027-04-57-madhouse-reconciliation-and-home-gym-consistency.sql
+          psql -v ON_ERROR_STOP=1 -X -f tests/sql/madhouse-reconciliation-and-home-gym.sql
           psql -v ON_ERROR_STOP=1 -X <<'SQL'
           do $$
           declare

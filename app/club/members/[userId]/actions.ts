@@ -4,19 +4,21 @@ import { revalidatePath } from "next/cache";
 import { serverSupabase } from "@/lib/supabase-server";
 import { resolveClubOperationalContext } from "@/lib/club-server-context";
 
-export async function updateMemberHomeGymAction(input: { organisationId: string; userId: string; locationId: string }) {
+export async function updateMemberHomeGymAction(input: { organisationId: string; userId: string; locationId: string | null }) {
   const client = await serverSupabase();
   const { data: { user } } = await client.auth.getUser();
   if (!user) return { ok: false as const, error: "Sign in to update this member." };
   const context = await resolveClubOperationalContext(client, user.id, input.organisationId);
   if (!context || !(await context.repository.hasCapability(context.organisation.id, user.id, "memberships.assign"))) return { ok: false as const, error: "You do not have permission to change a member’s home gym." };
   const memberExists = context.members.some(member => member.userId === input.userId && member.active);
-  const location = (await context.repository.listLocations(context.organisation.id)).find(item => item.id === input.locationId && item.active);
-  if (!memberExists || !location) return { ok: false as const, error: "Choose an active member and gym in this organisation." };
+  const location = input.locationId
+    ? (await context.repository.listLocations(context.organisation.id)).find(item => item.id === input.locationId && item.active)
+    : null;
+  if (!memberExists || (input.locationId && !location)) return { ok: false as const, error: "Choose an active member and gym in this organisation." };
   try {
-    await context.repository.setMemberHomeLocation(context.organisation.id, input.userId, location.id);
+    await context.repository.setMemberHomeLocation(context.organisation.id, input.userId, location?.id ?? null);
     revalidatePath(`/club/members/${encodeURIComponent(input.userId)}`);
-    return { ok: true as const, locationName: location.name };
+    return { ok: true as const, locationName: location?.name ?? "No preference" };
   } catch {
     return { ok: false as const, error: "The home gym could not be saved. No membership access was changed." };
   }

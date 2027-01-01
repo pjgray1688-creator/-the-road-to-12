@@ -210,20 +210,12 @@ export async function POST(request: NextRequest) {
       const parsed = goCardlessJoinEvent(event);
       if (parsed) {
         stage = "join_request_reference_lookup";
-        const findReference = (column: "gocardless_redirect_flow_id" | "gocardless_mandate_id") => {
-          let query = admin.from("club_membership_join_requests").select("id")
-            .eq("organisation_id", MADHOUSE_ORGANISATION_ID).eq(column, parsed.reference);
-          if (account) query = query.eq("gocardless_account_key", account);
-          return query.maybeSingle();
-        };
-        const [flowMatch, mandateMatch] = await Promise.all([
-          findReference("gocardless_redirect_flow_id"), findReference("gocardless_mandate_id"),
-        ]);
-        if (flowMatch.error) throw flowMatch.error;
-        if (mandateMatch.error) throw mandateMatch.error;
-        const requestIds = [...new Set([flowMatch.data?.id, mandateMatch.data?.id].filter((id): id is string => Boolean(id)))];
-        if (requestIds.length > 1) throw new Error("GoCardless join reference matched multiple requests");
-        const joinRequestId = requestIds[0];
+        const { data: joinRequestId, error: lookupError } = await admin.rpc("club_lookup_gocardless_join_request", {
+          p_organisation_id: MADHOUSE_ORGANISATION_ID,
+          p_account_key: account,
+          p_provider_reference: parsed.reference,
+        });
+        if (lookupError) throw lookupError;
         if (joinRequestId) {
           stage = "join_request_event_record";
           const { error } = await admin.rpc("club_record_join_provider_event", {
