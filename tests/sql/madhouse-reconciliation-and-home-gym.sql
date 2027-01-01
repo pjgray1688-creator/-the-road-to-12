@@ -54,7 +54,9 @@ begin
     (request_replaced,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000016','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','payment_required','ci-gc-replaced','carlton','RECI_OLD','MD_CI_OLD','failed'),
     (request_ambiguous_a,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000017','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','payment_required','ci-gc-amb-a','carlton','RECI_AMBIGUOUS',null,'pending'),
     (request_ambiguous_b,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000018','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','payment_required','ci-gc-amb-b','carlton',null,'MD_CI_AMBIGUOUS','pending'),
-    (request_expired,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000019','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','payment_required','ci-gc-expired','rotherham','RECI_EXPIRED','MD_CI_EXPIRED','expired')
+    -- Expired is a provider-side mandate status, not a join-request enum;
+    -- retain the valid local failure state while proving its reference lookup.
+    (request_expired,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000019','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','payment_required','ci-gc-expired','rotherham','RECI_EXPIRED','MD_CI_EXPIRED','failed')
   on conflict(id) do nothing;
   update public.club_membership_join_requests set gocardless_redirect_flow_id='RECI_NEW',gocardless_mandate_id='MD_CI_NEW'
     where id=request_replaced;
