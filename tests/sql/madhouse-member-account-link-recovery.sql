@@ -92,10 +92,10 @@ begin
   if result->>'state'<>'not_verified' then raise exception 'Recovery code replay was accepted'; end if;
   if not exists(select 1 from public.club_customers where id=customer_id and user_id=apple_user and email='original-apple@example.test') then raise exception 'Link did not preserve original customer email'; end if;
   if not exists(select 1 from public.club_membership_holders h where h.membership_id='50000000-0000-4000-8000-000000000201' and h.user_id=apple_user and h.customer_id is null) then raise exception 'Existing membership holder was not linked to authenticated account'; end if;
-  if not exists(select 1 from public.club_membership_shared_contracts where membership_id=couple_membership_id and responsible_payer_customer_id=customer_id and agreed_amount_minor=4500) then raise exception 'Couples payer or agreed terms changed'; end if;
-  if not exists(select 1 from public.club_membership_holders where membership_id=couple_membership_id and customer_id=partner_id) then raise exception 'Couples partner holder was changed'; end if;
-  if (select count(*) from public.club_membership_holders where membership_id=family_membership_id)=3
-     and exists(select 1 from public.club_membership_shared_contracts where membership_id=family_membership_id and responsible_payer_customer_id=customer_id and arrangement_kind='family') then null;
+  if not exists(select 1 from public.club_membership_shared_contracts sc where sc.membership_id=couple_membership_id and sc.responsible_payer_customer_id=customer_id and sc.agreed_amount_minor=4500) then raise exception 'Couples payer or agreed terms changed'; end if;
+  if not exists(select 1 from public.club_membership_holders holder where holder.membership_id=couple_membership_id and holder.customer_id=partner_id) then raise exception 'Couples partner holder was changed'; end if;
+  if (select count(*) from public.club_membership_holders holder where holder.membership_id=family_membership_id)=3
+     and exists(select 1 from public.club_membership_shared_contracts sc where sc.membership_id=family_membership_id and sc.responsible_payer_customer_id=customer_id and sc.arrangement_kind='family') then null;
   else raise exception 'Family holders or responsible payer changed'; end if;
   if not exists(select 1 from public.club_access_credentials ac where ac.customer_id='50000000-0000-4000-8000-000000000101' and ac.credential_type='pin' and ac.credential_hash=original_pin and ac.permanent and ac.status='active') then raise exception 'Existing permanent PIN was changed or removed'; end if;
   if not exists(select 1 from public.club_memberships where id=membership_id and status='active' and starts_at=original_start and ends_at=original_end) then raise exception 'Membership state or coverage changed during account linking'; end if;
