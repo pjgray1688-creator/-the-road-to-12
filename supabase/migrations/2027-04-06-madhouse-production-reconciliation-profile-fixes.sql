@@ -232,7 +232,7 @@ begin
     when lower(coalesce(import_row.normalized_values->>'membershipName','')) like '%quarter%' then 'quarterly'
     when lower(coalesce(import_row.normalized_values->>'membershipName','')) ~ '(annual|yearly)' then 'annual'
     when lower(coalesce(import_row.normalized_values->>'membershipName','')) like '%month%' then 'monthly' else null end;
-  if billing_interval is null or coalesce(import_row.normalized_values->>'endDate','') !~ '^\d{4}-\d{2}-\d{2}$' then
+  if billing_interval is null or coalesce(import_row.normalized_values->>'endDate','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
     insert into public.club_membership_legacy_payment_coverage_review(organisation_id,provider_transaction_id,reason_code,candidate_membership_ids,provider_evidence,review_state,last_checked_at)
     values(org_id,tx.id,'legacy_billing_period_evidence_incomplete',candidate_ids,evidence,'open',now()) on conflict(organisation_id,provider_transaction_id) do update
       set reason_code=excluded.reason_code,candidate_membership_ids=excluded.candidate_membership_ids,provider_evidence=excluded.provider_evidence,last_checked_at=now();
