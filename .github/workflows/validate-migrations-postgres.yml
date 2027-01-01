@@ -33,6 +33,7 @@ on:
       - 'tests/madhouse-programme-availability.test.ts'
       - 'tests/madhouse-member-link-recovery.test.ts'
       - 'tests/account-deletion-executor.test.ts'
+      - 'tests/madhouse-join-checkout-evidence.test.ts'
       - '.github/workflows/validate-migrations-postgres.yml'
   pull_request:
     paths:
@@ -64,6 +65,7 @@ on:
       - 'tests/madhouse-programme-availability.test.ts'
       - 'tests/madhouse-member-link-recovery.test.ts'
       - 'tests/account-deletion-executor.test.ts'
+      - 'tests/madhouse-join-checkout-evidence.test.ts'
       - '.github/workflows/validate-migrations-postgres.yml'
 
 jobs:

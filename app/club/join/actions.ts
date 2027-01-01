@@ -18,6 +18,7 @@ import { readinessGuidance, readinessNeedsAdvice } from "@/lib/madhouse-health-s
 import type { ReadinessAnswers } from "@/lib/madhouse-health-screening-content";
 import { validateSecondCouplesApplicant } from "@/lib/madhouse-joining-safety";
 import { MADHOUSE_FLASH_SALE_VERSION, madhouseFlashSaleCheckoutExpiry } from "@/lib/madhouse-new-year-flash-sale";
+import { latestMadhouseJoinScreeningEvidence } from "@/lib/madhouse-join-checkout-evidence";
 
 export type JoiningActionResult = { ok: true; requestId: string; status: string; paymentState: string; productName: string; amountMinor: number; upfrontAmountMinor: number; checkoutKind: string; billing: string; durationDays?: number } | { ok: false; error: string; existingMember?: boolean };
 export type JoinDetails = {
@@ -390,11 +391,13 @@ async function verifyMadhouseJoinCheckoutEvidence(requestId: string, userId: str
 
   const currentScreening = await getCurrentMadhouseHealthScreening(request.organisation_id);
   if (!currentScreening) throw new Error("The current Madhouse health screening is unavailable. No payment was started.");
-  const { data: healthRecord, error: healthError } = await admin.from("club_madhouse_health_screening_records")
-    .select("id,user_id,screening_version_id,declaration_version_id,completed_at")
-    .eq("organisation_id", request.organisation_id).eq("join_request_id", request.id).eq("user_id", userId)
-    .eq("screening_version_id", currentScreening.id).eq("declaration_version_id", currentScreening.declarationId)
-    .not("completed_at", "is", null).maybeSingle();
+  const { data: healthRecord, error: healthError } = await latestMadhouseJoinScreeningEvidence(admin, {
+    organisationId: request.organisation_id,
+    joinRequestId: request.id,
+    userId,
+    screeningVersionId: currentScreening.id,
+    declarationVersionId: currentScreening.declarationId,
+  });
   if (healthError || !healthRecord) throw new Error("Complete and save the current health screening again before paying. No payment was started.");
 
   const { data: product, error: productError } = await admin.from("club_products")
