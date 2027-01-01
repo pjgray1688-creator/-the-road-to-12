@@ -139,9 +139,9 @@ begin
   if c.user_id is not null
      or exists(select 1 from public.club_customers other where other.organisation_id=r.organisation_id and other.user_id=p_user_id and other.id<>c.id)
      or public.club_imported_member_email_is_ambiguous(r.organisation_id,c.id,r.original_email)
-     or exists(select 1 from public.club_membership_holders h join public.club_membership_holders same_person
-        on same_person.membership_id=h.membership_id and same_person.organisation_id=h.organisation_id and same_person.user_id=p_user_id
-        where h.organisation_id=r.organisation_id and h.customer_id=c.id) then
+     or exists(select 1 from public.club_membership_holders existing_holder join public.club_membership_holders same_person
+        on same_person.membership_id=existing_holder.membership_id and same_person.organisation_id=existing_holder.organisation_id and same_person.user_id=p_user_id
+        where existing_holder.organisation_id=r.organisation_id and existing_holder.customer_id=c.id) then
     update public.club_madhouse_member_link_recovery set state='staff_review',code_digest=null where id=r.id;
     return jsonb_build_object('state','staff_review');
   end if;
