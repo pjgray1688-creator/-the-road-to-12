@@ -22,6 +22,11 @@ declare
   standard_fee integer;
   n integer;
 begin
+  -- The canonical disposable migration seed has the Madhouse catalogue but
+  -- no active venue; the public join wrapper requires one to be present.
+  insert into public.club_locations(id,organisation_id,name,active)
+    values('57000000-0000-4000-8000-000000000904',org,'Flash retry test venue',true)
+    on conflict(id) do update set active=true;
   select id into venue from public.club_locations where organisation_id=org and active order by id limit 1;
   select id into standard_product from public.club_products where organisation_id=org and name='Standard Monthly' and sellable and archived_at is null limit 1;
   select id into concession_product from public.club_products where organisation_id=org and name='Concession Monthly' and sellable and archived_at is null limit 1;
