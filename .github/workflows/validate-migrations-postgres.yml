@@ -419,6 +419,13 @@ jobs:
           # invariant. Mirror the invariant in the disposable schema only if
           # the canonical CI baseline does not already include it.
           psql -v ON_ERROR_STOP=1 -X <<'SQL'
+          alter table public.club_membership_join_requests
+            add column if not exists joining_fee_original_minor integer not null default 0,
+            add column if not exists joining_fee_waived_minor integer not null default 0,
+            add column if not exists joining_fee_promotion_name text;
+          update public.club_membership_join_requests
+             set joining_fee_original_minor=joining_fee_minor
+           where joining_fee_original_minor=0 and joining_fee_waived_minor=0 and joining_fee_minor>0;
           do $$ begin
             if not exists(select 1 from pg_constraint where conrelid='public.club_membership_join_requests'::regclass
               and conname='club_join_fee_snapshot_amounts_check') then

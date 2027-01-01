@@ -99,6 +99,33 @@ begin
   patched:=replace(fn,needle,replacement);
   if patched=fn then raise exception 'Joining retry fee assignment changed; refusing fee-snapshot patch'; end if;
   execute patched;
+  fn:=pg_get_functiondef('public.club_start_membership_joining(uuid,uuid,uuid,text,text,text,text,date,text,text,text,text,text,text,boolean,boolean,boolean,text,text)'::regprocedure);
+  needle:='checkout_kind,joining_fee_minor,first_period_minor,upfront_amount_minor,upfront_provider';
+  replacement:='checkout_kind,joining_fee_minor,joining_fee_original_minor,joining_fee_waived_minor,joining_fee_promotion_name,first_period_minor,upfront_amount_minor,upfront_provider';
+  patched:=replace(fn,needle,replacement);
+  if patched=fn then raise exception 'Joining insert fee snapshot columns changed; refusing fee-snapshot patch'; end if;
+  fn:=patched;
+  needle:='v_checkout,v_joining_fee,v_first_period,v_upfront,case when v_checkout=''free'' then null else ''stripe'' end';
+  replacement:='v_checkout,v_joining_fee,v_joining_fee,0,null,v_first_period,v_upfront,case when v_checkout=''free'' then null else ''stripe'' end';
+  patched:=replace(fn,needle,replacement);
+  if patched=fn then raise exception 'Joining insert fee snapshot values changed; refusing fee-snapshot patch'; end if;
+  fn:=patched;
+  execute fn;
+
+  -- The promotion trigger also runs BEFORE the constrained row update. Keep
+  -- its fee mutation internally consistent with the production snapshot
+  -- constraint, including when a retry changes to a different live offer.
+  fn:=pg_get_functiondef('public.club_apply_membership_promotion_to_join()'::regprocedure);
+  needle:='new.joining_fee_minor:=0;';
+  replacement:='new.joining_fee_minor:=0; new.joining_fee_waived_minor:=new.joining_fee_original_minor; new.joining_fee_promotion_name:=promo.title;';
+  patched:=replace(fn,needle,replacement);
+  if patched=fn then raise exception 'Promotion fee-waiver assignment changed; refusing atomic snapshot patch'; end if;
+  fn:=patched;
+  needle:='new.first_period_minor:=p.price_minor;';
+  replacement:='new.joining_fee_original_minor:=new.joining_fee_minor; new.joining_fee_waived_minor:=0; new.joining_fee_promotion_name:=null; new.first_period_minor:=p.price_minor;';
+  patched:=replace(fn,needle,replacement);
+  if patched=fn then raise exception 'Expired promotion fee restoration changed; refusing atomic snapshot patch'; end if;
+  execute patched;
 end;
 $patch$;
 
@@ -106,8 +133,13 @@ do $postflight$
 declare definition text;
 begin
   definition:=pg_get_functiondef('public.club_start_membership_joining(uuid,uuid,uuid,text,text,text,text,date,text,text,text,text,text,text,boolean,boolean,boolean,text,text)'::regprocedure);
+  if position('new.joining_fee_waived_minor:=new.joining_fee_original_minor' in pg_get_functiondef('public.club_apply_membership_promotion_to_join()'::regprocedure))=0
+     or position('new.joining_fee_original_minor:=new.joining_fee_minor' in pg_get_functiondef('public.club_apply_membership_promotion_to_join()'::regprocedure))=0 then
+    raise exception 'Promotion trigger does not preserve fee snapshots atomically';
+  end if;
   if position('v_preserve_flash' in definition)=0
      or position('joining_fee_waived_minor=case when v_preserve_flash' in definition)=0
+     or position('v_joining_fee,0,null,v_first_period' in definition)=0
      or position('This Stripe checkout can no longer be resumed' in definition)=0
      or not exists(select 1 from pg_constraint where conrelid='public.club_membership_join_requests'::regclass
        and conname='club_join_fee_snapshot_amounts_check' and convalidated) then
