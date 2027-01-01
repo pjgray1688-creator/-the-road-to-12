@@ -12,12 +12,12 @@ import { ClubFinanceActivityHistory } from "@/components/club-finance-activity-h
 import { comparePeriodValues, parseClubFinanceMemberCounts, parseGlowZoneFinanceReport, summarizeCompletedGlowSales } from "@/lib/glow-zone-finance";
 import { financeDateRangeIsSupported, parseFinanceLocationFilter } from "@/lib/club-finance-filters";
 import { ClubProviderTransactionHistory } from "@/components/club-provider-transaction-history";
-import { goCardlessFinancePeriodDate, historicalStripeClassification, stripeFinanceCategoryReceiptsMinor, successfulProviderPaymentMinor, summarizeStripeClassificationOverrides } from "@/lib/club-provider-finance";
+import { goCardlessFinancePeriodDate, historicalStripeClassification, stripeFinanceCategoryReceiptsMinor, stripeFinanceCategoryRefundsMinor, successfulProviderPaymentMinor, summarizeStripeClassificationOverrides } from "@/lib/club-provider-finance";
 import type { ProviderFinanceTransaction, StripeFinanceCategoryTotal } from "@/lib/club-provider-finance";
 import { categoryNetSales, financeTransactionsCsv, knownProcessorFeesMinor, moneyMinor, sumGbpRefunds, summarizeCommercePayments, type FinanceExportRecord } from "@/lib/club-finance-dashboard";
 import { mapCommerceProduct } from "@/lib/supabase-club-repository";
 import { calculateStockValuation } from "@/lib/club-stock-valuation";
-import { recordedCustomerPaymentsMinor as calculateRecordedCustomerPaymentsMinor } from "@/lib/club-finance-totals";
+import { attributedProviderReceiptsMinor, recordedCustomerPaymentsMinor as calculateRecordedCustomerPaymentsMinor } from "@/lib/club-finance-totals";
 
 async function loadPhysicalStockValuation(client: Awaited<ReturnType<typeof serverSupabase>>, organisationId: string, locationId?: string | null) {
   const products: Array<ReturnType<typeof mapCommerceProduct> & { costExVatVerified: boolean }> = [];
@@ -227,12 +227,29 @@ export default async function ClubPaymentsPage({ searchParams }: { searchParams?
   const membershipPaymentMethodTotals=membershipCashTransactions.reduce<Record<string,number>>((totals,row)=>{const method=row.payment_method??"cash";totals[method]=(totals[method]??0)+(row.currency==="GBP"?Number(row.amount_minor):0);return totals;},{});
   const membershipIncomeMinor=sumKnown([stripeMembershipMinor,goCardlessPaidOutMinor===undefined||goCardlessRefundMinor===undefined||goCardlessChargebackMinor===undefined?undefined:goCardlessPaidOutMinor-goCardlessRefundMinor-goCardlessChargebackMinor,commerceMembershipMinor,verifiedMembershipCashMinor]);
   const dayWeekPassesMinor=sumKnown([stripePassesMinor,commercePassesMinor]);
-  const successfulProviderTotalMinor = stripeSuccessfulPaymentsMinor===undefined||goCardlessPaidOutMinor===undefined?undefined:stripeSuccessfulPaymentsMinor+goCardlessPaidOutMinor;
+  const successfulProviderTotalMinor = attributedProviderReceiptsMinor({stripeReceiptsMinor:stripeSuccessfulPaymentsMinor,goCardlessReceiptsMinor:goCardlessPaidOutMinor,venueScoped:Boolean(locationId)});
   const recordedCustomerPayments=calculateRecordedCustomerPaymentsMinor({providerReceiptsMinor:successfulProviderTotalMinor,r12ReceiptsMinor:commercePaymentSummary?.receivedMinor,membershipCashReceiptsMinor:verifiedMembershipCashMinor});
   const providerHistoryExpected=Number(goCardlessPayload?.total_count??0)+Number(locationId?0:stripePayload?.total_count??0)+Number(membershipCashPayload?.total_count??0);
   const providerHistoryLoaded=scopedProviderTransactions.length+(locationId?0:stripeTransactions.length)+membershipCashTransactions.length;
-  const stripeRefundMinor = stripePayload?.counts_by_status?.filter(row=>row.currency==="GBP"&&row.status==="succeeded"&&row.event_kind==="refund"&&row.r12_duplicate!==true).reduce((sum,row)=>sum+Number(row.amount_minor||0),0);
-  const allRefundMinor = sumKnown([refundSummary?.amountMinor,goCardlessRefundMinor,stripeRefundMinor]);
+  const stripeRefundMinor = stripeResult.error||!stripePayload?undefined:stripeFinanceCategoryRefundsMinor(
+    stripePayload.counts_by_finance_category,
+    stripePayload.counts_by_status?.map(row=>({status:row.status,event_kind:row.event_kind,amount_minor:Number(row.amount_minor),currency:row.currency,r12_duplicate:row.r12_duplicate})),
+  );
+  const allRefundMinor = locationId
+    ? stripeRefundMinor===0?sumKnown([refundSummary?.amountMinor,goCardlessRefundMinor,0]):undefined
+    : sumKnown([refundSummary?.amountMinor,goCardlessRefundMinor,stripeRefundMinor]);
+  const stripeVenueAttributionDetail = locationId
+    ? stripeSuccessfulPaymentsMinor===undefined
+      ? "Stripe receipts are excluded from this venue total because venue attribution is unavailable and the organisation-wide projection could not be loaded."
+      : stripeSuccessfulPaymentsMinor>0
+        ? `${moneyMinor(stripeSuccessfulPaymentsMinor)} of organisation-wide Stripe receipts are excluded from this venue total because no verified venue attribution is available.`
+        : "No GBP Stripe receipts were reported for the period; venue attribution remains unavailable."
+    : "";
+  const stripeRefundVenueAttributionDetail = locationId&&stripeRefundMinor!==0
+    ? stripeRefundMinor===undefined
+      ? " Stripe refunds are unavailable for venue reporting because verified venue attribution is missing."
+      : ` ${moneyMinor(stripeRefundMinor)} of organisation-wide Stripe refunds lack verified venue attribution and are excluded from the venue refund total.`
+    : "";
   const stripeChargebackMinor = stripeTransactions.filter(row=>row.event_kind==="dispute"&&row.provider_status.toLowerCase()==="lost"&&row.currency==="GBP"&&row.r12_duplicate!==true).reduce((sum,row)=>sum+Math.max(0,Number(row.gross_minor??row.amount_minor)),0);
   const processorFeesMinor=knownProcessorFeesMinor({
     stripe:stripeTransactions,
@@ -252,11 +269,11 @@ export default async function ClubPaymentsPage({ searchParams }: { searchParams?
   const accessPopulationForView=locationId?accessPopulationCounts?.locations.find(item=>item.id===locationId):accessPopulationCounts;
   const memberChange=populationComparison?.change_percent;
   const cards = [
-    { title: "Total received income", value: moneyMinor(recordedCustomerPayments), detail: `Deduplicated Stripe finance-category receipts and GoCardless receipts ${moneyMinor(successfulProviderTotalMinor)} plus paid R12 commerce receipts ${moneyMinor(commercePaymentSummary?.receivedMinor)}${verifiedMembershipCashMinor ? ` and membership cash ${moneyMinor(verifiedMembershipCashMinor)}` : ""}. Provider duplicates are excluded. This is not a bank-settlement total; some receipts may await category review.${membershipCashResult.error?" Membership cash history could not be loaded, so it is omitted from this figure.":""}` },
+    { title: "Total received income", value: moneyMinor(recordedCustomerPayments), detail: `Deduplicated provider receipts ${moneyMinor(successfulProviderTotalMinor)} plus paid R12 commerce receipts ${moneyMinor(commercePaymentSummary?.receivedMinor)}${verifiedMembershipCashMinor ? ` and membership cash ${moneyMinor(verifiedMembershipCashMinor)}` : ""}. Provider duplicates are excluded. This is not a bank-settlement total; some receipts may await category review.${locationId?` ${stripeVenueAttributionDetail}`:""}${membershipCashResult.error?" Membership cash history could not be loaded, so it is omitted from this figure.":""}` },
     { title: "Membership income", value: moneyMinor(membershipIncomeMinor), detail: `Includes confirmed membership links and provisional historical Stripe membership classification of ${moneyMinor(stripeProvisionalMembershipMinor)}. GoCardless historical paid collections are memberships even when not linked to an individual R12 membership.` },
     { title: "Joining fees", value: moneyMinor(stripeJoiningFeesMinor), detail: "Split only from linked membership checkout records with a recorded joining-fee amount." },
     { title: "Day and week passes", value: moneyMinor(dayWeekPassesMinor), detail: "Known subtotal from linked one-day or seven-day membership product or commerce category evidence." },
-    { title: "Refunds", value: moneyMinor(allRefundMinor), detail: "R12, Stripe and GoCardless refunds with a verified refund date. GoCardless chargebacks without a reversal timestamp are listed separately as undated and are not assigned to the original charge date." },
+    { title: "Refunds", value: moneyMinor(allRefundMinor), detail: `R12, Stripe and GoCardless refunds with a verified refund date. GoCardless chargebacks without a reversal timestamp are listed separately as undated and are not assigned to the original charge date.${stripeRefundVenueAttributionDetail}` },
     { title: "GoCardless chargebacks", value: moneyMinor(goCardlessChargebackMinor), detail: `${goCardlessChargebackCount ?? "Unavailable"} dated chargebacks in the selected reporting window. ${Number(goCardlessPayload?.undated_chargeback_count ?? 0)} chargebacks totalling ${moneyMinor(Number(goCardlessPayload?.undated_chargeback_amount_minor ?? 0))} have no reversal date and are kept outside dated totals. Original charge dates are never treated as reversal dates.` },
     { title: "Processor fees", value: moneyMinor(processorFeesMinor), detail: "Recorded fees for successful non-duplicate Stripe, GoCardless and R12 card receipts. Missing fee evidence makes this total unavailable; settlement is not assumed." },
     { title: "Products & Services net sales", value: moneyMinor(pAndSSales), detail: pAndSSales === undefined ? "Verified order sales and refunds could not be loaded." : "All confirmed ordinary shop orders, apparel, food and drink, supplements, classes and services, including products without a detailed category. Glow Zone is shown separately. Madhouse Balance redemptions are not new cash receipts." },

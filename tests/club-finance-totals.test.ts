@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { stripeFinanceCategoryReceiptsMinor } from "@/lib/club-provider-finance";
-import { recordedCustomerPaymentsMinor } from "@/lib/club-finance-totals";
+import { stripeFinanceCategoryReceiptsMinor, stripeFinanceCategoryRefundsMinor } from "@/lib/club-provider-finance";
+import { attributedProviderReceiptsMinor, recordedCustomerPaymentsMinor } from "@/lib/club-finance-totals";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 
@@ -25,6 +25,18 @@ test("incomplete provider or R12 source does not become a misleading total", () 
   assert.equal(recordedCustomerPaymentsMinor({ providerReceiptsMinor: 1000 }), undefined);
 });
 
+test("December income components reconcile using latest provider and manual receipt evidence", () => {
+  const providerReceiptsMinor = attributedProviderReceiptsMinor({ stripeReceiptsMinor: 235538, goCardlessReceiptsMinor: 273398, venueScoped: false });
+  assert.equal(recordedCustomerPaymentsMinor({ providerReceiptsMinor, membershipCashReceiptsMinor: 78500, r12ReceiptsMinor: 100 }), 587536);
+  assert.equal(587536 - 569546, 17990, "the previously excluded ten receipts are recovered by the authoritative Stripe projection");
+});
+
+test("venue totals exclude organisation-wide Stripe receipts without verified venue attribution", () => {
+  assert.equal(attributedProviderReceiptsMinor({ stripeReceiptsMinor: 235538, goCardlessReceiptsMinor: 273398, venueScoped: true }), 273398);
+  assert.equal(attributedProviderReceiptsMinor({ stripeReceiptsMinor: 235538, goCardlessReceiptsMinor: undefined, venueScoped: true }), undefined);
+  assert.equal(attributedProviderReceiptsMinor({ stripeReceiptsMinor: undefined, goCardlessReceiptsMinor: 273398, venueScoped: true }), 273398, "missing organisation-wide Stripe data does not prevent a complete source-scoped venue projection");
+});
+
 test("Stripe receipt projection counts deduplicated provider receipts plus authoritative R12 joining and recurring receipts once", () => {
   const categories = [
     { category: "franchise_monthly_membership", provider_account_key: "madhouse_franchise", event_kind: "payment", count: 11, amount_minor: 584438, currency: "GBP" },
@@ -46,10 +58,28 @@ test("Stripe receipt projection fails closed for incomplete evidence and exclude
   assert.equal(stripeFinanceCategoryReceiptsMinor([], [{ status: "succeeded", event_kind: "payment", amount_minor: 1499, currency: "GBP", r12_duplicate: true }]), 0);
 });
 
+test("Stripe refund projection includes authoritative R12 membership refunds once", () => {
+  const categories = [
+    { category: "franchise_refund_unallocated", provider_account_key: "madhouse_franchise", event_kind: "refund", count: 1, amount_minor: -2200, currency: "GBP" },
+    { category: "franchise_refund_unallocated", provider_account_key: "madhouse_franchise", event_kind: "refund", count: 1, amount_minor: -17990, currency: "GBP" },
+    { category: "franchise_refund_unallocated", provider_account_key: "madhouse_franchise", event_kind: "refund", count: 1, amount_minor: -900, currency: "USD" },
+  ];
+  const statuses = [
+    { status: "succeeded", event_kind: "refund", amount_minor: 2200, currency: "GBP", r12_duplicate: false },
+    { status: "succeeded", event_kind: "refund", amount_minor: 17990, currency: "GBP", r12_duplicate: true },
+  ];
+  assert.equal(stripeFinanceCategoryRefundsMinor(categories, statuses), 20190);
+  assert.equal(stripeFinanceCategoryRefundsMinor([], [{ status: "succeeded", event_kind: "refund", amount_minor: 2200, currency: "GBP" }]), undefined);
+  assert.equal(stripeFinanceCategoryRefundsMinor(undefined, statuses), undefined);
+});
+
 test("Finance page combines provider, R12 and recorded membership cash evidence without merchant inference", async () => {
   const page = await readFile(new URL("../app/club/payments/page.tsx", import.meta.url), "utf8");
   assert.match(page, /stripeFinanceCategoryReceiptsMinor\(\s*stripePayload\.counts_by_finance_category,\s*stripePayload\.counts_by_status\?/);
-  assert.match(page, /providerReceiptsMinor:successfulProviderTotalMinor,r12ReceiptsMinor:commercePaymentSummary\?\.receivedMinor/);
+  assert.match(page, /attributedProviderReceiptsMinor\(\{stripeReceiptsMinor:stripeSuccessfulPaymentsMinor,goCardlessReceiptsMinor:goCardlessPaidOutMinor,venueScoped:Boolean\(locationId\)\}\)/);
+  assert.match(page, /stripeFinanceCategoryRefundsMinor\(/);
+  assert.match(page, /organisation-wide Stripe receipts are excluded from this venue total because no verified venue attribution is available/);
+  assert.match(page, /const allRefundMinor = locationId/);
   assert.match(page, /club_list_finance_membership_cash_receipts_secure/);
   assert.match(page, /Receiving account identifies the merchant route; it does not determine revenue category/);
   assert.match(page, /providerHistoryExpected>providerHistoryLoaded/);
