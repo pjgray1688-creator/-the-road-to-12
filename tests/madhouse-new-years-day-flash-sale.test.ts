@@ -15,8 +15,8 @@ const migration = readFileSync("supabase/migrations/2027-04-54-madhouse-new-year
 const join = readFileSync("components/madhouse-public-join.tsx", "utf8");
 
 test("flash sale uses the exclusive Europe/London New Year's Day window", () => {
-  assert.equal(new Date(MADHOUSE_FLASH_SALE_START).toISOString(), "2026-12-31T00:00:00.000Z");
-  assert.equal(new Date(MADHOUSE_FLASH_SALE_END).toISOString(), "2027-01-01T00:00:00.000Z");
+  assert.equal(new Date(MADHOUSE_FLASH_SALE_START).toISOString(), "2027-01-01T00:00:00.000Z");
+  assert.equal(new Date(MADHOUSE_FLASH_SALE_END).toISOString(), "2027-01-02T00:00:00.000Z");
   assert.equal(isMadhouseFlashSaleLive(MADHOUSE_FLASH_SALE_START - 1), false);
   assert.equal(isMadhouseFlashSaleLive(MADHOUSE_FLASH_SALE_START), true);
   assert.equal(isMadhouseFlashSaleLive(MADHOUSE_FLASH_SALE_END - 1), true);
@@ -52,7 +52,7 @@ test("public joining requires acceptance and persists 12-month offer terms serve
 });
 
 test("Stripe checkout remains bounded by the London sale deadline", () => {
-  const endsAt = "2027-01-01T00:00:00.000Z";
+  const endsAt = "2027-01-02T00:00:00.000Z";
   const end = Date.parse(endsAt);
   assert.equal(madhouseFlashSaleCheckoutExpiry(end - 24 * 60 * 60 * 1000, endsAt), Math.floor(end / 1000));
   assert.equal(madhouseFlashSaleCheckoutExpiry(end - 30 * 60 * 1000, endsAt), Math.floor(end / 1000));
