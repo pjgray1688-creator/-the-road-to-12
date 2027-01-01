@@ -154,7 +154,7 @@ begin
   insert into public.club_member_import_batches(id,organisation_id,source_system,original_filename,uploaded_by,status)
   values(batch_id,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','clubmanager','disposable stripe candidate fixture.csv','57000000-0000-4000-8000-000000000010','completed');
   insert into public.club_member_import_rows(id,organisation_id,batch_id,source_row_number,raw_values,normalized_values,imported_customer_id,imported_membership_id)
-  values(import_id,'fa44592a-1593-4ad3-a621-63a4a4bcbceb',batch_id,2,'{"membership":"Standard Monthly","expiry_date":"2027-01-31"}'::jsonb,
+  values(import_id,'fa44592a-1593-4ad3-a621-63a4a4bcbceb',batch_id,2,'{"membership":"Standard Monthly","expiry_date":"2027-01-31","email":"ci-home-member@example.invalid"}'::jsonb,
     '{"membershipName":"Standard Monthly","billingAmount":"27.00","billingInterval":"monthly","endDate":"2027-01-31"}'::jsonb,
     payer_customer,membership_id);
   insert into public.club_member_import_package_mappings(organisation_id,batch_id,source_package,club_product_id,status)
@@ -199,7 +199,7 @@ begin
   insert into public.club_membership_shared_contracts(membership_id,organisation_id,arrangement_kind,responsible_payer_customer_id,imported,agreed_amount_minor,currency,frequency,billing_state,paid_through_date,provider_reconciliation_state)
   values('57000000-0000-4000-8000-000000000302','fa44592a-1593-4ad3-a621-63a4a4bcbceb','couple',payer_customer,true,2700,'GBP','monthly','active','2027-01-31','reconciled');
   insert into public.club_member_import_rows(id,organisation_id,batch_id,source_row_number,raw_values,normalized_values,imported_customer_id,imported_membership_id)
-  values('57000000-0000-4000-8000-000000000412','fa44592a-1593-4ad3-a621-63a4a4bcbceb',batch_id,2003,'{"membership":"Standard Monthly","expiry_date":"2027-01-31"}'::jsonb,
+  values('57000000-0000-4000-8000-000000000412','fa44592a-1593-4ad3-a621-63a4a4bcbceb',batch_id,2003,'{"membership":"Standard Monthly","expiry_date":"2027-01-31","email":"ci-home-member@example.invalid"}'::jsonb,
     '{"membershipName":"Standard Monthly","billingAmount":"27.00","billingInterval":"monthly","endDate":"2027-01-31"}'::jsonb,
     payer_customer,'57000000-0000-4000-8000-000000000302');
   insert into public.club_legacy_membership_review(organisation_id,import_row_id,customer_id,canonical_product_id,
