@@ -75,6 +75,7 @@ export default async function GymJoinPage({ params, searchParams }: { params: Pr
     const currentState = current && (!publicSearch?.request_id || current.id === publicSearch.request_id) ? {
       id: String(current.id ?? ""), status: String(current.status ?? ""), payment_state: String(current.payment_state ?? ""), product_name: String(current.product_name ?? ""),
       checkout_kind: String(current.checkout_kind ?? ""), upfront_payment_state: String(current.upfront_payment_state ?? ""), recurring_authority_state: String(current.recurring_authority_state ?? ""), paid_through_at: String(current.paid_through_at ?? ""),
+      stripe_checkout_ready: current.stripe_checkout_ready === true,
     } : null;
     const account = user?.email_confirmed_at && user.email ? {
       email: user.email,

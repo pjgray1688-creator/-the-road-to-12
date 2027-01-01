@@ -13,6 +13,7 @@ import { isGoodieBagCompletionEligible, isMembershipPromotionActive } from "@/li
 import { getCurrentJoinHealthDeclaration, getCurrentMadhouseHealthScreening, retryJoinPaymentAction, startClubJoiningAction } from "@/app/club/join/actions";
 import { MadhouseCouplesApplicant } from "@/components/madhouse-couples-applicant";
 import { isMadhouseFlashSaleLive, isMadhouseFlashSaleProduct, madhouseFlashSaleCommitmentEndLabel, madhouseFlashSaleMinimumTotalMinor } from "@/lib/madhouse-new-year-flash-sale";
+import { madhouseJoinResumeStep } from "@/lib/madhouse-join-resume";
 import { MADHOUSE_READINESS_QUESTIONS, MADHOUSE_SCREENING_SOURCE_URL, readinessGuidance, readinessNeedsAdvice, type ReadinessAnswers, type ReadinessAnswer } from "@/lib/madhouse-health-screening-content";
 import "./madhouse-public-join.css";
 
@@ -22,7 +23,7 @@ const price = (value: number) => new Intl.NumberFormat("en-GB", { style: "curren
 const prettyDate = (value?: string) => { if (!value) return ""; const date = new Date(value); return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "Europe/London" }).format(date) : ""; };
 const validityDate = (value?: string) => value ? membershipPaidThroughDate(value) : "";
 
-type JoinState = { id: string; status: string; payment_state: string; product_name: string; checkout_kind: string; upfront_payment_state: string; recurring_authority_state: string; paid_through_at?: string } | null;
+type JoinState = { id: string; status: string; payment_state: string; product_name: string; checkout_kind: string; upfront_payment_state: string; recurring_authority_state: string; stripe_checkout_ready?: boolean; paid_through_at?: string } | null;
 type HealthDeclaration = { id: string; title: string; body: string; required: boolean };
 type ReadinessScreening = { id: string; version: string; title: string; questions: Array<{ key: string; text: string }>; declarationId: string; sourceReference: string; storageAllowed: boolean };
 
@@ -70,8 +71,10 @@ function agreementBlocks(content: string) {
 }
 
 export function MadhousePublicJoin({ organisationId, products, locations, initialState, initialProductId, billing, account, programmeContinuation = false, healthDeclaration: initialHealthDeclaration, screening: initialScreening, membershipTerms }: { organisationId: string; products: Product[]; locations: Location[]; initialState?: JoinState; initialProductId?: string; billing?: string; account?: { email: string; firstName: string; lastName: string }; programmeContinuation?: boolean; healthDeclaration?: HealthDeclaration; screening?: ReadinessScreening; membershipTerms?: { version: string; url: string; content: string; contentSha256: string; testOnly: boolean; privacyNoticeUrl: string | null } }) {
-  const [product, setProduct] = useState<Product | null>(() => products.find(item => item.id === initialProductId) ?? products.find(item => item.name === initialState?.product_name) ?? null);
-  const [step, setStep] = useState(() => initialState?.status === "active" ? "success" : initialState ? "payment" : "products");
+  const [product, setProduct] = useState<Product | null>(() => initialState
+    ? products.find(item => item.name === initialState.product_name) ?? null
+    : products.find(item => item.id === initialProductId) ?? null);
+  const [step, setStep] = useState(() => madhouseJoinResumeStep(initialState));
   const [fields, setFields] = useState<Record<string, string>>((): Record<string, string> => account ? { email: account.email, emailConfirm: account.email, firstName: account.firstName, lastName: account.lastName } : {});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -104,7 +107,7 @@ export function MadhousePublicJoin({ organisationId, products, locations, initia
           setStep(selected ? "details" : "products");
         } else {
           if (saved?.fields) setFields(saved.fields);
-          if (["account", "verify", "details"].includes(saved?.step ?? "")) setStep(saved!.step!);
+          if (["account", "verify", "details"].includes(saved?.step ?? "")) setStep(saved!.step as "account" | "verify" | "details");
         }
       } catch { sessionStorage.removeItem("madhouse.join.progress"); }
       setRestored(true);

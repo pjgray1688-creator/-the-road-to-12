@@ -337,6 +337,82 @@ async function prepareProvider(requestId: string, provider: "stripe" | "gocardle
   return data as ProviderContext;
 }
 
+/** Prevent a resumed Madhouse application from reaching Stripe unless its
+ * exact accepted agreement and current health screening are durably attached.
+ * If only the immutable agreement snapshot is missing, it may be reconstructed
+ * from the request's already-recorded exact version/hash/acceptance timestamp.
+ * No consent timestamp or payment evidence is created by this recovery. */
+async function verifyMadhouseJoinCheckoutEvidence(requestId: string, userId: string) {
+  const admin = adminSupabase();
+  const { data: request, error: requestError } = await admin.from("club_membership_join_requests")
+    .select("id,organisation_id,user_id,product_id,membership_terms_version,membership_terms_url,privacy_notice_url,membership_terms_sha256,terms_accepted_at")
+    .eq("id", requestId).eq("user_id", userId).maybeSingle();
+  if (requestError || !request) throw new Error("This joining application could not be verified. No payment was started.");
+  const { data: organisation, error: organisationError } = await admin.from("club_organisations")
+    .select("slug").eq("id", request.organisation_id).maybeSingle();
+  if (organisationError) throw new Error("The membership organisation could not be verified. No payment was started.");
+  if (organisation?.slug !== "madhouse-gym") return;
+
+  const agreement = readMadhouseMembershipAgreement();
+  const privacyNoticeUrl = readMadhousePrivacyNoticeUrl();
+  if (!agreement || !privacyNoticeUrl || !request.terms_accepted_at
+      || request.membership_terms_version !== agreement.version
+      || request.membership_terms_url !== agreement.url
+      || request.membership_terms_sha256 !== agreement.contentSha256
+      || request.privacy_notice_url !== privacyNoticeUrl) {
+    throw new Error("Review the current Madhouse membership agreement and privacy notice again before paying. No payment was started.");
+  }
+
+  let { data: snapshot, error: snapshotError } = await admin.from("club_madhouse_join_agreement_snapshots")
+    .select("user_id,agreement_version,agreement_url,privacy_notice_url,agreement_content,agreement_sha256,accepted_at")
+    .eq("organisation_id", request.organisation_id).eq("join_request_id", request.id).maybeSingle();
+  if (snapshotError) throw new Error("The accepted membership agreement could not be verified. No payment was started.");
+  if (!snapshot) {
+    const { error } = await admin.rpc("club_record_madhouse_join_agreement_snapshot", {
+      p_join_request_id: request.id, p_user_id: request.user_id, p_agreement_version: agreement.version,
+      p_agreement_url: agreement.url, p_privacy_notice_url: privacyNoticeUrl,
+      p_agreement_content: agreement.content, p_agreement_sha256: agreement.contentSha256,
+    });
+    if (error) throw new Error("The accepted membership agreement snapshot could not be recovered. Return to joining and review it again; no payment was started.");
+    const verified = await admin.from("club_madhouse_join_agreement_snapshots")
+      .select("user_id,agreement_version,agreement_url,privacy_notice_url,agreement_content,agreement_sha256,accepted_at")
+      .eq("organisation_id", request.organisation_id).eq("join_request_id", request.id).maybeSingle();
+    snapshot = verified.data;
+    snapshotError = verified.error;
+  }
+  if (snapshotError || !snapshot || snapshot.user_id !== userId
+      || snapshot.agreement_version !== agreement.version || snapshot.agreement_url !== agreement.url
+      || snapshot.privacy_notice_url !== privacyNoticeUrl || snapshot.agreement_content !== agreement.content
+      || snapshot.agreement_sha256 !== agreement.contentSha256
+      || new Date(snapshot.accepted_at).getTime() !== new Date(request.terms_accepted_at).getTime()) {
+    throw new Error("The accepted membership agreement does not match this application. No payment was started.");
+  }
+
+  const currentScreening = await getCurrentMadhouseHealthScreening(request.organisation_id);
+  if (!currentScreening) throw new Error("The current Madhouse health screening is unavailable. No payment was started.");
+  const { data: healthRecord, error: healthError } = await admin.from("club_madhouse_health_screening_records")
+    .select("id,user_id,screening_version_id,declaration_version_id,completed_at")
+    .eq("organisation_id", request.organisation_id).eq("join_request_id", request.id).eq("user_id", userId)
+    .eq("screening_version_id", currentScreening.id).eq("declaration_version_id", currentScreening.declarationId)
+    .not("completed_at", "is", null).maybeSingle();
+  if (healthError || !healthRecord) throw new Error("Complete and save the current health screening again before paying. No payment was started.");
+
+  const { data: product, error: productError } = await admin.from("club_products")
+    .select("name").eq("id", request.product_id).eq("organisation_id", request.organisation_id).maybeSingle();
+  if (productError || !product) throw new Error("The selected membership could not be verified. No payment was started.");
+  if (/^couples membership$/i.test(String(product.name))) {
+    const { data: partner, error: partnerError } = await admin.from("club_madhouse_join_coparticipants")
+      .select("terms_version,terms_sha256,privacy_notice_url,screening_version_id,declaration_version_id,consent_attested_at,screening_completed_at,state")
+      .eq("organisation_id", request.organisation_id).eq("join_request_id", request.id).maybeSingle();
+    if (partnerError || !partner || partner.terms_version !== agreement.version
+        || partner.terms_sha256 !== agreement.contentSha256 || partner.privacy_notice_url !== privacyNoticeUrl
+        || partner.screening_version_id !== currentScreening.id || partner.declaration_version_id !== currentScreening.declarationId
+        || !partner.consent_attested_at || !partner.screening_completed_at || !["ready", "holder_created"].includes(partner.state)) {
+      throw new Error("The second Couples member must review the current agreement and screening before payment. No payment was started.");
+    }
+  }
+}
+
 async function storeProviderResource(input: { requestId: string; provider: "stripe" | "gocardless"; primaryReference: string; paymentReference?: string | null; customerReference?: string | null; bankReference?: string | null; mandateReference?: string | null }) {
   const { error } = input.provider === "stripe"
     ? await adminSupabase().rpc("club_store_stripe_join_resource", {
@@ -363,6 +439,10 @@ export async function startJoinCardCheckoutAction(requestId: string, continuatio
       }
     }
     if (!process.env.STRIPE_FRANCHISE_SECRET_KEY) throw new Error("Madhouse Franchise Stripe checkout is not configured");
+    const joiningClient = await serverSupabase();
+    const { data: joiningUser } = await joiningClient.auth.getUser();
+    if (!joiningUser.user?.email_confirmed_at) throw new Error("Sign in with your verified email before continuing.");
+    await verifyMadhouseJoinCheckoutEvidence(requestId, joiningUser.user.id);
     let context = await prepareProvider(requestId, "stripe");
     if (madhousePublicJoiningAcceptanceOnly() && (context.organisation_slug !== "madhouse-gym" || context.checkout_kind !== "day_pass"
       || context.upfront_amount_minor !== 500 || context.first_period_minor !== 500 || context.joining_fee_minor !== 0
