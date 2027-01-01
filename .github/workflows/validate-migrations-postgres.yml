@@ -311,6 +311,7 @@ jobs:
           # incompatible function shapes.
           run_as_postgres supabase/migrations/2026-12-01-paid-member-provider-checkout.sql
           run_as_postgres supabase/migrations/2026-12-01-gocardless-account-routing.sql
+          run_as_postgres supabase/migrations/2026-12-01-gocardless-dual-account-webhook-observations.sql
           run_as_postgres supabase/migrations/2026-12-02-gocardless-recurring-collections.sql
           run_as_postgres supabase/migrations/2026-12-03-gocardless-verified-arrangement-linking.sql
           run_as_postgres supabase/migrations/2027-01-11-stripe-membership-subscriptions.sql
