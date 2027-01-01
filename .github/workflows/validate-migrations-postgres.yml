@@ -376,6 +376,13 @@ jobs:
           run_as_postgres supabase/migrations/2027-03-03-stripe-provider-financial-history.sql
           run_as_postgres supabase/migrations/2027-03-24-production-madhouse-joining-stripe-finance.sql
           run_as_postgres supabase/migrations/2027-03-31-madhouse-legacy-payment-coverage-allocation.sql
+          # Install the allocator/profile predecessors in their actual order;
+          # the later reconciliation patches inspect and amend these function
+          # definitions rather than the earlier baseline version.
+          run_as_postgres supabase/migrations/2027-04-01-madhouse-manual-membership-payment-allocations.sql
+          run_as_postgres supabase/migrations/2027-04-02-madhouse-settled-payment-coverage-production-reconciliation.sql
+          run_as_postgres supabase/migrations/2027-04-03-madhouse-membership-management-installed-schema-hotfix.sql
+          run_as_postgres supabase/migrations/2027-04-04-madhouse-profile-payments-and-ledger-ux.sql
           run_as_postgres supabase/migrations/2027-04-05-madhouse-stripe-legacy-payment-intents.sql
           # The reconciliation migration below references the lifetime product
           # discriminator. The production schema includes it from this applied
