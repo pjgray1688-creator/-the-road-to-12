@@ -62,7 +62,11 @@ begin
   if v_org is null then return jsonb_build_object('should_send',false); end if;
   select email_confirmed_at into v_verified from auth.users where id=p_user_id;
   if v_verified is null then return jsonb_build_object('should_send',false); end if;
+  -- Lock order is stable across start and verify: authenticated user, source
+  -- challenge row (when present), then customer row. The IP lock serialises
+  -- per-IP rate accounting across different authenticated users.
   perform pg_advisory_xact_lock(hashtextextended('madhouse-member-link:'||p_user_id::text,0));
+  perform pg_advisory_xact_lock(hashtextextended('madhouse-member-link-ip:'||p_ip_digest,0));
   delete from public.club_madhouse_member_link_recovery where created_at<now()-interval '30 days' and state<>'staff_review';
   if (select count(*) from public.club_madhouse_member_link_recovery r where r.user_id=p_user_id and r.created_at>now()-interval '15 minutes')>=5
      or (select count(*) from public.club_madhouse_member_link_recovery r where r.ip_digest=p_ip_digest and r.created_at>now()-interval '15 minutes')>=20
@@ -76,7 +80,11 @@ begin
   if v_count=1 then
     select c.* into v_customer from public.club_customers c where c.organisation_id=v_org and lower(btrim(c.email))=v_email
       and exists(select 1 from public.club_membership_holders h where h.organisation_id=c.organisation_id and h.customer_id=c.id) for update;
-    if v_customer.user_id=p_user_id then return jsonb_build_object('should_send',false); end if;
+    if v_customer.user_id=p_user_id then
+      insert into public.club_madhouse_member_link_recovery(organisation_id,user_id,original_email,email_digest,ip_digest,state,expires_at)
+        values(v_org,p_user_id,v_email,p_email_digest,p_ip_digest,'closed',now());
+      return jsonb_build_object('should_send',false);
+    end if;
     if v_customer.user_id is not null
        or exists(select 1 from public.club_customers other where other.organisation_id=v_org and other.user_id=p_user_id and other.id<>v_customer.id)
        or public.club_imported_member_email_is_ambiguous(v_org,v_customer.id,v_email)
@@ -95,6 +103,12 @@ begin
   elsif v_count>1 then
     insert into public.club_madhouse_member_link_recovery(organisation_id,user_id,original_email,email_digest,ip_digest,state,expires_at)
       values(v_org,p_user_id,v_email,p_email_digest,p_ip_digest,'staff_review',now());
+  else
+    -- Keep unsuccessful/unmatched valid lookups in the private attempt ledger
+    -- so they count toward both account and source-IP limits without revealing
+    -- whether a membership email exists. No code is generated or delivered.
+    insert into public.club_madhouse_member_link_recovery(organisation_id,user_id,original_email,email_digest,ip_digest,state,expires_at)
+      values(v_org,p_user_id,v_email,p_email_digest,p_ip_digest,'closed',now());
   end if;
   return jsonb_build_object('should_send',false);
 end; $$;
@@ -115,6 +129,10 @@ declare
 begin
   if coalesce(auth.role(),'')<>'service_role' then raise exception 'Service access required' using errcode='42501'; end if;
   if p_user_id is null or p_email_digest !~ '^[a-f0-9]{64}$' or p_code_digest !~ '^[a-f0-9]{64}$' then return jsonb_build_object('state','not_verified'); end if;
+  -- Match club_begin_madhouse_member_link_recovery's lock order. Taking the
+  -- same user lock before the pending challenge and customer rows prevents a
+  -- start-vs-verify deadlock and serialises simultaneous claims for this user.
+  perform pg_advisory_xact_lock(hashtextextended('madhouse-member-link:'||p_user_id::text,0));
   select * into r from public.club_madhouse_member_link_recovery x where x.user_id=p_user_id and x.email_digest=p_email_digest
     and x.state='pending' and x.expires_at>now() order by x.created_at desc limit 1 for update;
   if not found then return jsonb_build_object('state','not_verified'); end if;
@@ -145,15 +163,9 @@ begin
     update public.club_madhouse_member_link_recovery set state='staff_review',code_digest=null where id=r.id;
     return jsonb_build_object('state','staff_review');
   end if;
-  perform pg_advisory_xact_lock(hashtextextended('madhouse-member-link:'||p_user_id::text,0));
-  -- Recheck both identity edges after serializing by R12 user, so two
-  -- simultaneous recovery requests cannot link one account to two customers.
-  select * into c from public.club_customers where id=r.customer_id and organisation_id=r.organisation_id for update;
-  if not found or c.user_id is not null
-     or exists(select 1 from public.club_customers other where other.organisation_id=r.organisation_id and other.user_id=p_user_id and other.id<>c.id) then
-    update public.club_madhouse_member_link_recovery set state='staff_review',code_digest=null where id=r.id;
-    return jsonb_build_object('state','staff_review');
-  end if;
+  -- The user lock was acquired before the challenge and customer row locks.
+  -- The customer row is now locked and identity ownership is rechecked from
+  -- its current version above before any link changes are made.
   insert into public.club_members(organisation_id,user_id,role,active) values(r.organisation_id,p_user_id,'member',true) on conflict(organisation_id,user_id) do nothing;
   update public.club_customers set user_id=p_user_id,updated_at=now() where id=c.id;
   for h in select holder.membership_id,m.product_id,m.starts_at,m.ends_at,m.source,m.organisation_id

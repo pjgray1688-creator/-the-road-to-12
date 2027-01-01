@@ -52,6 +52,14 @@ test("database proofs are service-only, rate-limited, single-use and preserve ca
   assert.match(sql, /attempts\+1>=5/);
   assert.match(sql, /expires_at>now\(\)/);
   assert.match(sql, /pg_advisory_xact_lock/);
+  assert.match(sql, /madhouse-member-link-ip:/);
+  assert.match(sql, /unmatched valid lookups[\s\S]*state,expires_at\)[\s\S]*'closed'/);
+  const beginLock = sql.indexOf("pg_advisory_xact_lock(hashtextextended('madhouse-member-link:'||p_user_id::text,0))", sql.indexOf("create or replace function public.club_begin_madhouse_member_link_recovery"));
+  const beginRecoveryWrite = sql.indexOf("update public.club_madhouse_member_link_recovery set state='expired'", beginLock);
+  const verifyLock = sql.indexOf("pg_advisory_xact_lock(hashtextextended('madhouse-member-link:'||p_user_id::text,0))", sql.indexOf("create or replace function public.club_verify_madhouse_member_link_recovery"));
+  const verifyRecoveryRead = sql.indexOf("from public.club_madhouse_member_link_recovery x", verifyLock);
+  assert.ok(beginLock >= 0 && beginRecoveryWrite > beginLock, "start must lock user before challenge rows");
+  assert.ok(verifyLock >= 0 && verifyRecoveryRead > verifyLock, "verify must lock user before challenge rows");
   assert.match(sql, /member\.account_self_claimed/);
   assert.match(sql, /update public\.club_customers set user_id=p_user_id,updated_at=now\(\)/);
   assert.doesNotMatch(sql, /update public\.club_customers set[^;]*email\s*=/i);

@@ -20,11 +20,13 @@ insert into auth.users(id,email) values
   ('57000000-0000-4000-8000-000000000016','ci-gc-replaced@example.invalid'),
   ('57000000-0000-4000-8000-000000000017','ci-gc-ambiguous-a@example.invalid'),
   ('57000000-0000-4000-8000-000000000018','ci-gc-ambiguous-b@example.invalid'),
-  ('57000000-0000-4000-8000-000000000019','ci-gc-expired@example.invalid')
+  ('57000000-0000-4000-8000-000000000019','ci-gc-expired@example.invalid'),
+  ('57000000-0000-4000-8000-000000000020','ci-home-member-without-customer@example.invalid')
 on conflict(id) do nothing;
 insert into public.club_members(organisation_id,user_id,role,active,preferred_location_id) values
   ('fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000010','owner',true,'57000000-0000-4000-8000-000000000001'),
-  ('fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000011','member',true,'57000000-0000-4000-8000-000000000001')
+  ('fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000011','member',true,'57000000-0000-4000-8000-000000000001'),
+  ('fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000020','member',true,'57000000-0000-4000-8000-000000000001')
 on conflict(organisation_id,user_id) do update set active=true,role=excluded.role;
 insert into public.club_customers(id,organisation_id,user_id,display_name,email,status,preferred_location_id) values
   ('57000000-0000-4000-8000-000000000101','fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000011','CI Home Gym Member','ci-home-member@example.invalid','member','57000000-0000-4000-8000-000000000001'),
@@ -89,6 +91,33 @@ begin
   exception when insufficient_privilege then denied:=true;
   end;
   if not denied then raise exception 'Authenticated users must not execute the service lookup'; end if;
+  if has_table_privilege('service_role','public.club_membership_join_requests','SELECT')
+     or has_table_privilege('authenticated','public.club_membership_join_requests','SELECT') then
+    raise exception 'GoCardless scoped lookup must not depend on broad join-request SELECT grants';
+  end if;
+
+  -- Failed provider reconciliation is durable, account-scoped and retriable;
+  -- resolving the exception removes it from the due queue without touching
+  -- provider payment records or allocations.
+  perform set_config('request.jwt.claim.role','service_role',true);
+  perform public.club_record_madhouse_stripe_reconciliation_failure(
+    'madhouse_franchise','pi_CIWorkerFailure','ch_CIWorkerFailure','cus_CIWorkerFailure',
+    'acct_CIFixture','ca_CIFixture',2700,now(),100,'57000');
+  perform public.club_record_madhouse_stripe_reconciliation_failure(
+    'madhouse_franchise','pi_CIWorkerFailure','ch_CIWorkerFailure','cus_CIWorkerFailure',
+    'acct_CIFixture','ca_CIFixture',2700,now(),100,'57001');
+  if (select attempt_count from public.club_madhouse_stripe_reconciliation_failures where payment_intent_reference='pi_CIWorkerFailure')<>2 then
+    raise exception 'Repeated Stripe exception did not update one durable retry row';
+  end if;
+  update public.club_madhouse_stripe_reconciliation_failures set next_attempt_at=now() where payment_intent_reference='pi_CIWorkerFailure';
+  if not exists(select 1 from public.club_list_madhouse_stripe_reconciliation_failures('madhouse_franchise',10) where payment_intent_reference='pi_CIWorkerFailure')
+     or exists(select 1 from public.club_list_madhouse_stripe_reconciliation_failures('madhouse_products_services',10) where payment_intent_reference='pi_CIWorkerFailure') then
+    raise exception 'Stripe retry exception was lost or crossed merchant account boundary';
+  end if;
+  if not public.club_resolve_madhouse_stripe_reconciliation_failure('madhouse_franchise','pi_CIWorkerFailure','review_required')
+     or exists(select 1 from public.club_list_madhouse_stripe_reconciliation_failures('madhouse_franchise',10) where payment_intent_reference='pi_CIWorkerFailure') then
+    raise exception 'Resolved Stripe exception remained in the due retry queue';
+  end if;
 
   -- Home preference set/change/clear stays synchronised across customer and
   -- member rows, with no membership lifecycle mutation.
@@ -99,6 +128,15 @@ begin
      or (select preferred_location_id from public.club_customers where id='57000000-0000-4000-8000-000000000101') is distinct from '57000000-0000-4000-8000-000000000002'::uuid then
     raise exception 'Home preference was not synchronised on change';
   end if;
+  -- Changing again to Rotherham proves both venue values persist on reload.
+  perform public.club_set_member_home_location('fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000011','57000000-0000-4000-8000-000000000001');
+  if (select preferred_location_id from public.club_members where organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb' and user_id='57000000-0000-4000-8000-000000000011') is distinct from '57000000-0000-4000-8000-000000000001'::uuid
+     or (select preferred_location_id from public.club_customers where id='57000000-0000-4000-8000-000000000101') is distinct from '57000000-0000-4000-8000-000000000001'::uuid then raise exception 'Rotherham preference did not persist'; end if;
+  -- A Club member record with no customer row is still editable and persists.
+  perform public.club_set_member_home_location('fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000020','57000000-0000-4000-8000-000000000002');
+  if (select preferred_location_id from public.club_members where organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb' and user_id='57000000-0000-4000-8000-000000000020') is distinct from '57000000-0000-4000-8000-000000000002'::uuid then raise exception 'Unlinked member home preference did not persist'; end if;
+  perform public.club_set_member_home_location('fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000020',null);
+  if (select preferred_location_id from public.club_members where organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb' and user_id='57000000-0000-4000-8000-000000000020') is not null then raise exception 'Unlinked member home preference did not clear'; end if;
   perform public.club_set_member_home_location('fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000011',null);
   if (select preferred_location_id from public.club_members where organisation_id='fa44592a-1593-4ad3-a621-63a4a4bcbceb' and user_id='57000000-0000-4000-8000-000000000011') is not null
      or (select preferred_location_id from public.club_customers where id='57000000-0000-4000-8000-000000000101') is not null then

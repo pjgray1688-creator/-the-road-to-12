@@ -9,6 +9,7 @@ declare
   staff_user uuid := '50000000-0000-4000-8000-000000000004';
   wrong_user uuid := '50000000-0000-4000-8000-000000000005';
   expired_user uuid := '50000000-0000-4000-8000-000000000006';
+  unmatched_user uuid := '50000000-0000-4000-8000-000000000007';
   customer_id uuid := '50000000-0000-4000-8000-000000000101';
   partner_id uuid := '50000000-0000-4000-8000-000000000102';
   other_customer_id uuid := '50000000-0000-4000-8000-000000000103';
@@ -42,7 +43,8 @@ begin
     (google_user,'different-google@example.test',now()),
     (staff_user,'link-review-staff@example.test',now()),
     (wrong_user,'wrong-code@example.test',now()),
-    (expired_user,'expired-code@example.test',now())
+    (expired_user,'expired-code@example.test',now()),
+    (unmatched_user,'unmatched-code@example.test',now())
   on conflict(id) do update set email=excluded.email,email_confirmed_at=excluded.email_confirmed_at;
   insert into public.club_members(organisation_id,user_id,role,active) values(org_id,owner_id,'owner',true),(org_id,staff_user,'gym_admin',true)
   on conflict(organisation_id,user_id) do update set active=true;
@@ -124,20 +126,45 @@ begin
   end;
 
   perform set_config('request.jwt.claim.role','service_role',true);
-  result:=public.club_begin_madhouse_member_link_recovery(apple_user,'original-apple@example.test',repeat('1',64),repeat('2',64),repeat('e',64));
-  if result->>'should_send'<>'false' then raise exception 'Already linked user should not create another membership link'; end if;
+  result:=public.club_begin_madhouse_member_link_recovery(apple_user,'original-apple@example.test',repeat('f',64),repeat('2',64),repeat('e',64));
+  if result->>'should_send'<>'false' or not exists(select 1 from public.club_madhouse_member_link_recovery where user_id=apple_user and email_digest=repeat('f',64) and state='closed') then
+    raise exception 'Already linked user lookup was not safely closed and rate counted';
+  end if;
   result:=public.club_begin_madhouse_member_link_recovery(wrong_user,'wrong-code-original@example.test',repeat('7',64),repeat('8',64),repeat('f',64));
   if result->>'should_send'<>'true' then raise exception 'Wrong-code test did not create a valid challenge'; end if;
   for i in 1..5 loop
     result:=public.club_verify_madhouse_member_link_recovery(wrong_user,repeat('7',64),repeat('0',64));
   end loop;
   if exists(select 1 from public.club_madhouse_member_link_recovery where user_id=wrong_user and state='pending') then raise exception 'Five invalid codes did not expire the challenge'; end if;
+  -- Unmatched and already-linked lookups are recorded privately, so they
+  -- consume account/IP limits without changing the generic response or sending
+  -- a code. Five unmatched attempts are allowed; the sixth is throttled.
+  for i in 1..5 loop
+    result:=public.club_begin_madhouse_member_link_recovery(unmatched_user,'missing-'||i||'@example.test',lpad(to_hex(i),64,'a'),repeat('8',64),repeat('9',64));
+    if result->>'should_send'<>'false' then raise exception 'Unmatched membership email unexpectedly created a challenge'; end if;
+  end loop;
+  select count(*) into i from public.club_madhouse_member_link_recovery where user_id=unmatched_user and state='closed';
+  if i<>5 then raise exception 'Unmatched lookups were not counted in the private rate ledger'; end if;
+  result:=public.club_begin_madhouse_member_link_recovery(unmatched_user,'sixth-missing@example.test',repeat('c',64),repeat('8',64),repeat('d',64));
+  if result->>'should_send'<>'false' or (select count(*) from public.club_madhouse_member_link_recovery where user_id=unmatched_user)<>5 then
+    raise exception 'Account rate limit did not stop the sixth unmatched lookup';
+  end if;
+
   result:=public.club_begin_madhouse_member_link_recovery(expired_user,'expired-code-original@example.test',repeat('9',64),repeat('a',64),repeat('9',64));
   if result->>'should_send'<>'true' then raise exception 'Expiry test did not create a challenge'; end if;
   request_id:=(result->>'challenge_id')::uuid;
   update public.club_madhouse_member_link_recovery set expires_at=now()-interval '1 second' where id=request_id;
   result:=public.club_verify_madhouse_member_link_recovery(expired_user,repeat('9',64),repeat('9',64));
   if result->>'state'<>'not_verified' then raise exception 'Expired verification code was accepted'; end if;
+  -- Both RPCs acquire the account advisory lock before locking recovery
+  -- records. That shared order is the invariant that serializes concurrent
+  -- starts and verification without a start/verify lock inversion.
+  if position('pg_advisory_xact_lock(hashtextextended(''madhouse-member-link:''||p_user_id::text,0))' in
+       pg_get_functiondef('public.club_begin_madhouse_member_link_recovery(uuid,text,text,text,text)'::regprocedure))=0
+     or position('pg_advisory_xact_lock(hashtextextended(''madhouse-member-link:''||p_user_id::text,0))' in
+       pg_get_functiondef('public.club_verify_madhouse_member_link_recovery(uuid,text,text)'::regprocedure))=0 then
+    raise exception 'Account recovery start and verification do not share the user-lock order';
+  end if;
   if has_table_privilege('authenticated','public.club_madhouse_member_link_recovery','select')
     or has_table_privilege('service_role','public.club_madhouse_member_link_recovery','select') then raise exception 'Recovery table has broad SELECT grants'; end if;
   if has_function_privilege('authenticated','public.club_verify_madhouse_member_link_recovery(uuid,text,text)','execute') then raise exception 'Authenticated clients can call service-only verification RPC'; end if;
