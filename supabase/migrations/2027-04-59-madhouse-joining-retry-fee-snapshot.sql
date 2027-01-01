@@ -9,7 +9,6 @@ begin
      or to_regclass('public.club_membership_initial_charges') is null
      or to_regprocedure('public.club_start_membership_joining(uuid,uuid,uuid,text,text,text,text,date,text,text,text,text,text,text,boolean,boolean,boolean,text,text)') is null
      or to_regprocedure('public.club_start_membership_joining_optional_home_location(uuid,uuid,uuid,text,text,text,text,date,text,text,text,text,text,text,boolean,boolean,boolean,text,text)') is null
-     or to_regprocedure('public.club_sync_madhouse_monthly_fee_snapshot()') is null
      or to_regprocedure('public.club_apply_membership_promotion_to_join()') is null
      or not exists(select 1 from pg_constraint where conrelid='public.club_membership_join_requests'::regclass
        and conname='club_join_fee_snapshot_amounts_check' and convalidated)
