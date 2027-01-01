@@ -378,6 +378,7 @@ jobs:
           run_as_postgres supabase/migrations/2027-02-28-gocardless-financial-reconciliation-workflow.sql
           run_as_postgres supabase/migrations/2027-03-02-gocardless-provider-customer-identity-links.sql
           run_as_postgres supabase/migrations/2027-03-03-stripe-provider-financial-history.sql
+          run_as_postgres supabase/migrations/2027-03-07-stripe-identity-constraint-correction.sql
           run_as_postgres supabase/migrations/2027-03-24-production-madhouse-joining-stripe-finance.sql
           run_as_postgres supabase/migrations/2027-03-29-production-madhouse-membership-coverage-integrity.sql
           run_as_postgres supabase/migrations/2027-03-30-production-madhouse-settled-payment-coverage-replay.sql
