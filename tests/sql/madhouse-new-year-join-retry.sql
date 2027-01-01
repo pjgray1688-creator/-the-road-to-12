@@ -40,6 +40,9 @@ begin
   update public.club_membership_promotions set starts_at=statement_timestamp()-interval '1 hour',
     ends_at=statement_timestamp()+interval '1 hour',goodie_bag_until=statement_timestamp()+interval '1 hour'
    where id=flash_promo;
+  insert into public.club_membership_initial_charges(organisation_id,product_id,charge_type,amount_minor,currency,required,active)
+    values(org,standard_product,'joining_fee',2200,'GBP',true,true)
+    on conflict(organisation_id,product_id,charge_type) do update set amount_minor=excluded.amount_minor,required=true,active=true;
   select coalesce(sum(amount_minor),0)::integer into standard_fee from public.club_membership_initial_charges
    where organisation_id=org and product_id=standard_product and charge_type='joining_fee' and required and active;
   if standard_fee<>2200 then raise exception 'Fixture expected £22 configured joining fee, received %',standard_fee; end if;
