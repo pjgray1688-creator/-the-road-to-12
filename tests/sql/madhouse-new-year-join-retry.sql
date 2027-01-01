@@ -3,6 +3,15 @@
 begin;
 set local statement_timeout='30s';
 
+-- This final-state CI chain does not replay the already-deployed couples
+-- second-holder migration. The flash acceptance function reads these three
+-- columns, so provide only the empty relation required by the test path.
+create table if not exists public.club_madhouse_join_coparticipants(
+  join_request_id uuid primary key,
+  organisation_id uuid not null,
+  normalized_email text not null
+);
+
 do $test$
 declare
   org uuid:='fa44592a-1593-4ad3-a621-63a4a4bcbceb';
