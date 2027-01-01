@@ -22,6 +22,7 @@ declare
   standard_fee integer;
   n integer;
 begin
+  update public.club_organisations set active=true,member_joinable=true where id=org;
   -- The canonical disposable migration seed has the Madhouse catalogue but
   -- no active venue; the public join wrapper requires one to be present.
   insert into public.club_locations(id,organisation_id,name,active)
