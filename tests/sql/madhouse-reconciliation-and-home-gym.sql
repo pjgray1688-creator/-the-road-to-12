@@ -13,7 +13,14 @@ on conflict(id) do nothing;
 insert into auth.users(id,email) values
   ('57000000-0000-4000-8000-000000000010','ci-home-manager@example.invalid'),
   ('57000000-0000-4000-8000-000000000011','ci-home-member@example.invalid'),
-  ('57000000-0000-4000-8000-000000000012','ci-shared-holder@example.invalid')
+  ('57000000-0000-4000-8000-000000000012','ci-shared-holder@example.invalid'),
+  ('57000000-0000-4000-8000-000000000013','ci-gc-failed@example.invalid'),
+  ('57000000-0000-4000-8000-000000000014','ci-gc-cancelled@example.invalid'),
+  ('57000000-0000-4000-8000-000000000015','ci-gc-legacy@example.invalid'),
+  ('57000000-0000-4000-8000-000000000016','ci-gc-replaced@example.invalid'),
+  ('57000000-0000-4000-8000-000000000017','ci-gc-ambiguous-a@example.invalid'),
+  ('57000000-0000-4000-8000-000000000018','ci-gc-ambiguous-b@example.invalid'),
+  ('57000000-0000-4000-8000-000000000019','ci-gc-expired@example.invalid')
 on conflict(id) do nothing;
 insert into public.club_members(organisation_id,user_id,role,active,preferred_location_id) values
   ('fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000010','owner',true,'57000000-0000-4000-8000-000000000001'),
@@ -41,13 +48,13 @@ begin
   insert into public.club_membership_join_requests(id,organisation_id,user_id,customer_id,product_id,status,idempotency_key,gocardless_account_key,gocardless_redirect_flow_id,gocardless_mandate_id,recurring_authority_state)
   values
     (request_active,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000011','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','payment_required','ci-gc-active','rotherham','RECI_ACTIVE','MD_CI_ACTIVE','confirmed'),
-    (request_failed,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000011','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','payment_required','ci-gc-failed','rotherham','RECI_FAILED','MD_CI_FAILED','failed'),
-    (request_cancelled,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000011','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','cancelled','ci-gc-cancelled','carlton','RECI_CANCELLED','MD_CI_CANCELLED','failed'),
-    (request_legacy,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000011','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','payment_required','ci-gc-legacy',null,'RECI_LEGACY','MD_CI_LEGACY','pending'),
-    (request_replaced,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000011','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','payment_required','ci-gc-replaced','carlton','RECI_OLD','MD_CI_OLD','failed'),
-    (request_ambiguous_a,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000011','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','payment_required','ci-gc-amb-a','carlton','RECI_AMBIGUOUS',null,'pending'),
-    (request_ambiguous_b,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000011','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','payment_required','ci-gc-amb-b','carlton',null,'MD_CI_AMBIGUOUS','pending'),
-    (request_expired,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000011','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','payment_required','ci-gc-expired','rotherham','RECI_EXPIRED','MD_CI_EXPIRED','expired')
+    (request_failed,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000013','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','payment_required','ci-gc-failed','rotherham','RECI_FAILED','MD_CI_FAILED','failed'),
+    (request_cancelled,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000014','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','cancelled','ci-gc-cancelled','carlton','RECI_CANCELLED','MD_CI_CANCELLED','failed'),
+    (request_legacy,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000015','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','payment_required','ci-gc-legacy',null,'RECI_LEGACY','MD_CI_LEGACY','pending'),
+    (request_replaced,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000016','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','payment_required','ci-gc-replaced','carlton','RECI_OLD','MD_CI_OLD','failed'),
+    (request_ambiguous_a,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000017','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','payment_required','ci-gc-amb-a','carlton','RECI_AMBIGUOUS',null,'pending'),
+    (request_ambiguous_b,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000018','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','payment_required','ci-gc-amb-b','carlton',null,'MD_CI_AMBIGUOUS','pending'),
+    (request_expired,'fa44592a-1593-4ad3-a621-63a4a4bcbceb','57000000-0000-4000-8000-000000000019','57000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','payment_required','ci-gc-expired','rotherham','RECI_EXPIRED','MD_CI_EXPIRED','expired')
   on conflict(id) do nothing;
   update public.club_membership_join_requests set gocardless_redirect_flow_id='RECI_NEW',gocardless_mandate_id='MD_CI_NEW'
     where id=request_replaced;
