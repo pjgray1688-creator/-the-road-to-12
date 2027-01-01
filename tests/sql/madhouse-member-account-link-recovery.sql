@@ -30,7 +30,7 @@ declare
   i integer;
   original_start timestamptz := now()-interval '1 month';
   original_end timestamptz := now()+interval '1 month';
-  original_pin bytea := decode(repeat('ab',32),'hex');
+  original_pin bytea;
 begin
   if to_regclass('public.club_madhouse_member_link_recovery') is null then raise exception 'Member account recovery table was not installed'; end if;
   select id into product_id from public.club_products where organisation_id=org_id and name='Standard Monthly' order by created_at limit 1;
@@ -73,8 +73,11 @@ begin
   insert into public.club_membership_shared_contracts(membership_id,organisation_id,arrangement_kind,responsible_payer_customer_id,paid_through_date,agreed_amount_minor,currency,frequency,billing_state)
     values(couple_membership_id,org_id,'couple',customer_id,current_date+30,4500,'GBP','monthly','active'),
       (family_membership_id,org_id,'family',customer_id,current_date+30,6000,'GBP','monthly','active');
-  insert into public.club_access_credentials(organisation_id,customer_id,credential_type,credential_hash,secret_ciphertext,display_suffix,permanent,valid_from,status)
-    values(org_id,customer_id,'pin',original_pin,decode('01','hex'),'42',true,now(),'active');
+  -- Customer creation may provision a canonical permanent PIN. Capture that
+  -- fixture credential and prove linking leaves it exactly as issued.
+  select ac.credential_hash into original_pin from public.club_access_credentials ac
+   where ac.organisation_id=org_id and ac.customer_id=customer_id and ac.credential_type='pin' and ac.permanent and ac.status='active';
+  if original_pin is null then raise exception 'Canonical permanent PIN was not provisioned for test customer'; end if;
 
   perform set_config('request.jwt.claim.role','service_role',true);
   result:=public.club_begin_madhouse_member_link_recovery(apple_user,' ORIGINAL-APPLE@example.test ',repeat('1',64),repeat('2',64),repeat('a',64));
