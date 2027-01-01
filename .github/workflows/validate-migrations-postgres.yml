@@ -280,6 +280,37 @@ jobs:
             psql -v ON_ERROR_STOP=1 -f "${migration}"
           done
 
+      - name: Validate applied Madhouse flash-sale migration history in disposable PostgreSQL
+        run: |
+          set -euo pipefail
+          # Migration 20270101102144 has already run in production. This test
+          # replays the repository chain only inside this disposable database
+          # and verifies its exact fee-waiver and accepted-contract guards.
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/2027-04-54-madhouse-new-years-day-flash-sale.sql
+          migration=supabase/migrations/20270101102144_madhouse_flash_sale_fee_snapshot_and_checkout_guard.sql
+          psql -v ON_ERROR_STOP=1 -f "${migration}"
+          # The deployed source is intentionally CREATE OR REPLACE and must be
+          # safe to replay in a fresh isolated database.
+          psql -v ON_ERROR_STOP=1 -f "${migration}"
+          psql -v ON_ERROR_STOP=1 -X <<'SQL'
+          do $$
+          declare
+            accept_definition text := pg_get_functiondef('public.club_accept_madhouse_new_year_flash_sale_terms(uuid,text,boolean)'::regprocedure);
+            prepare_definition text := pg_get_functiondef('public.club_prepare_stripe_membership_attempt(uuid,text)'::regprocedure);
+          begin
+            if position('joining_fee_waived_minor=r.joining_fee_original_minor' in accept_definition)=0
+              or position('madhouse-new-years-day-2027-12-month-v1' in accept_definition)=0
+              or position('r.joining_fee_waived_minor' in prepare_definition)=0
+              or position('r.madhouse_offer_minimum_months is distinct from 12' in prepare_definition)=0
+              or position('r.upfront_amount_minor is distinct from 100' in prepare_definition)=0
+              or not has_function_privilege('authenticated','public.club_accept_madhouse_new_year_flash_sale_terms(uuid,text,boolean)','EXECUTE')
+              or has_function_privilege('anon','public.club_accept_madhouse_new_year_flash_sale_terms(uuid,text,boolean)','EXECUTE')
+              or has_function_privilege('anon','public.club_prepare_stripe_membership_attempt(uuid,text)','EXECUTE') then
+              raise exception 'Applied Madhouse flash-sale migration postflight failed';
+            end if;
+          end $$;
+          SQL
+
       - name: Validate Nutrition reconciliation in all recovery states
         run: bash scripts/validate-coach-nutrition-reconciliation-postgres.sh
 
