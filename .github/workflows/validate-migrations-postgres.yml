@@ -322,6 +322,11 @@ jobs:
           # patch targets the Stripe membership-attempt RPC introduced above.
           run_as_postgres supabase/migrations/2026-12-22-madhouse-2027-new-year-offer.sql
           run_as_postgres supabase/migrations/2027-01-25-family-shared-memberships-and-billing.sql
+          # The review migration validates shared-contract billing terms and
+          # counter-payment schema, which are introduced by these migrations.
+          # Keep this dependency order explicit in the disposable database.
+          run_as_postgres supabase/migrations/2027-01-26-membership-payment-grace-extensions.sql
+          run_as_postgres supabase/migrations/2027-01-27-club-counter-membership-payments.sql
           run_as_postgres supabase/migrations/2027-01-31-club-historical-membership-review.sql
           run_as_postgres supabase/migrations/2027-02-18-gocardless-arrangement-link-role-context.sql
           run_as_postgres supabase/migrations/2027-02-24-gocardless-external-arrangement-reconciliation.sql
