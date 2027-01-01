@@ -301,11 +301,14 @@ jobs:
             currency=excluded.currency,billing=excluded.billing,duration_days=excluded.duration_days,sellable=excluded.sellable,archived_at=null;
           SQL
           # The deployed flash-sale definitions extend the existing Stripe
-          # join and January-promotion implementations. Install those exact
+          # join, provider-finance, and January-promotion implementations. Install those exact
           # prerequisites in the disposable database before validating the
           # applied January 1 forward migration.
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/2027-01-11-stripe-membership-subscriptions.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/2027-01-12-two-stripe-merchant-isolation.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/2026-12-22-madhouse-2027-new-year-offer.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/2027-03-03-stripe-provider-financial-history.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/2027-03-24-production-madhouse-joining-stripe-finance.sql
           # Migration 20270101102144 has already run in production. This test
           # replays the repository chain only inside this disposable database
           # and verifies its exact fee-waiver and accepted-contract guards.
