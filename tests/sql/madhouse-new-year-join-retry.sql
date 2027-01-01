@@ -27,7 +27,10 @@ begin
   select id into concession_product from public.club_products where organisation_id=org and name='Concession Monthly' and sellable and archived_at is null limit 1;
   select id into flash_promo from public.club_membership_promotions where organisation_id=org and product_id=standard_product and campaign_key='2027-new-years-day-flash';
   if venue is null or standard_product is null or concession_product is null or flash_promo is null then
-    raise exception 'Flash joining retry fixture catalogue is incomplete';
+    raise exception 'Flash retry fixture missing row(s): venue %, standard %, concession %, promo %, products %, promos %',
+      venue,standard_product,concession_product,flash_promo,
+      (select count(*) from public.club_products where organisation_id=org and kind='membership' and billing='recurring' and sellable and archived_at is null),
+      (select count(*) from public.club_membership_promotions where organisation_id=org and campaign_key='2027-new-years-day-flash');
   end if;
   update public.club_membership_promotions set starts_at=statement_timestamp()-interval '1 hour',
     ends_at=statement_timestamp()+interval '1 hour',goodie_bag_until=statement_timestamp()+interval '1 hour'
