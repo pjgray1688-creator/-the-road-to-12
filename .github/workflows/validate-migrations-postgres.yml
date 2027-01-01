@@ -321,6 +321,7 @@ jobs:
           # Although the filename carries a December date, this promotion
           # patch targets the Stripe membership-attempt RPC introduced above.
           run_as_postgres supabase/migrations/2026-12-22-madhouse-2027-new-year-offer.sql
+          run_as_postgres supabase/migrations/2026-12-22-member-import-home-location.sql
           run_as_postgres supabase/migrations/2027-01-25-family-shared-memberships-and-billing.sql
           # The review migration validates shared-contract billing terms and
           # counter-payment schema, which are introduced by these migrations.
