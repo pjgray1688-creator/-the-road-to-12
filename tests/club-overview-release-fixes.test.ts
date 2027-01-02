@@ -5,7 +5,7 @@ const read=(path:string)=>readFileSync(new URL(path,import.meta.url),"utf8");
 test("overview shows exactly four operational categories with permission-aware unavailable counts",()=>{
  const page=read("../app/club/page.tsx"), nav=read("../components/club-shell.tsx"), more=read("../app/club/more/page.tsx");
  assert.match(page,/priceMatchError/); assert.match(page,/unavailable: !systemAdministrator \|\| !context\.navigation\.finance \|\| priceMatchError/);
- assert.match(page,/Open payment arrears/); assert.match(page,/New members · last 7 days/); assert.match(page,/Outstanding orders/); assert.match(page,/Sales price checks/);
+ assert.match(page,/Payment & renewal attention/); assert.match(page,/New members · last 7 days/); assert.match(page,/Outstanding orders/); assert.match(page,/Sales price checks/);
  assert.match(page,/club_list_price_match_requests/); assert.match(page,/href: `\/club\/price-matches/);
  assert.doesNotMatch(page,/expired_memberships|expired_passes|new_customers|accounts_missing/);
  assert.match(nav,/systemAdministrator[\s\S]*Price match requests/); assert.match(more,/systemAdminContext[\s\S]*Price match requests/);
@@ -13,7 +13,7 @@ test("overview shows exactly four operational categories with permission-aware u
 test("arrears details expose grace, due, and access facts without false zeros",()=>{
  const alert=read("../app/club/operational-alerts/page.tsx"), page=read("../app/club/page.tsx"), migration=read("../supabase/migrations/2027-04-13-madhouse-four-category-operations-dashboard.sql"), lifecycle=read("../supabase/migrations/2027-04-12-madhouse-recurring-grace-lifecycle.sql");
  assert.match(alert,/grace_category/); assert.match(alert,/grace_expires_at/); assert.match(alert,/This list could not be loaded/);
- assert.match(page,/club_get_madhouse_open_arrears/); assert.match(page,/club_list_madhouse_recent_membership_sales/);
+ assert.match(page,/club_list_madhouse_membership_payment_attention/); assert.match(page,/club_list_madhouse_recent_membership_sales/);
  assert.match(page,/club_management_list_orders_secure/); assert.match(page,/club_list_price_match_requests/);
  assert.match(migration,/grace_category/); assert.match(migration,/customer\.acceptance_test is not true/);
  assert.match(lifecycle,/review_pending and not prior_paid/); assert.match(lifecycle,/Provider payment evidence is awaiting membership review/);

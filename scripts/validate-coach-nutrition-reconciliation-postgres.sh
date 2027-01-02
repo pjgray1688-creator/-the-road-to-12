@@ -318,6 +318,17 @@ psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-01-ma
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-03-madhouse-membership-management-installed-schema-hotfix.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-04-madhouse-profile-payments-and-ledger-ux.sql
 psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-56-madhouse-cash-obligation-counter-sale-compat.sql
+# Exercise the deployed Madhouse access, grace and arrears dependency chain
+# before the new forward review migration. These run only in this disposable
+# database; production migrations are never replayed by this script.
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-10-madhouse-seven-calendar-day-grace.sql
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-11-madhouse-dashboard-membership-sales.sql
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-12-madhouse-recurring-grace-lifecycle.sql
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-13-madhouse-four-category-operations-dashboard.sql
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-19-madhouse-gocardless-scheduled-retry-grace.sql
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-29-madhouse-bounded-gocardless-pending-renewals.sql
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-30-madhouse-managed-payment-exceptions.sql
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-33-madhouse-canonical-access-and-arrears.sql
 # Production has a separately reviewed helper body (MD5 1349...) while the
 # disposable chain uses the published March 30 body (MD5 ecf1...). Patch only
 # the temporary copy's expected hash so CI can execute the forward trigger and
@@ -333,6 +344,7 @@ if source.count(production_hash) != 1:
 Path(sys.argv[1]).write_text(source.replace(production_hash, disposable_hash))
 PY
 psql_db "$state_c" --single-transaction --file="$tmp_dir/2027-04-02-madhouse-payment-coverage-reconciliation.sql"
+psql_db "$state_c" --single-transaction --file=supabase/migrations/2027-04-60-madhouse-imported-recurring-renewal-attention.sql
 psql_db "$state_c" <<'SQL'
 do $$
 begin
@@ -343,6 +355,7 @@ begin
 end $$;
 SQL
 run_sql_fixture "Household billing lifecycle" tests/sql/member-household-billing-lifecycle.sql
+run_sql_fixture "Imported Madhouse recurring renewal attention" tests/sql/madhouse-imported-renewal-attention.sql
 
 # These fixtures have separate synthetic identities and each owns a BEGIN /
 # ROLLBACK boundary. Continue across independent fixture files so one SQL
